@@ -424,14 +424,14 @@ def update_window() -> None:
 
     c = use("dark")
     notes = "\n".join([
-        "## Polished, steadier, safer", "",
-        "- The tray panel keeps one size; Stop is a clear red button.",
-        "- Notifications in Windows 11's own layout.",
-        "- Zoom you can see: − 100% + in Notes and Photos.", "",
+        "## Safer, smaller, smoother", "",
+        "- Locked notes and Safari bookmarks are handled more carefully.",
+        "- New message windows in Skyfold's style.",
+        "- A smaller download: about 44 MB.", "",
         "## Smaller things", "",
-        "- Signing in looks like the first-run steps.",
-        "- Counts read naturally (\"1 photo\")."])
-    rel = Release("1.2.0", notes, "https://github.com/zoranmod/skyfold/releases/tag/v1.2.0", "", "")
+        "- Smoother Photos on large screens.",
+        "- Quit waits for a started transfer."])
+    rel = Release("1.2.1", notes, "https://github.com/zoranmod/skyfold/releases/tag/v1.2.1", "", "")
     save(dialogs.UpdateDialog(rel, True, c), "update.png")
 
 

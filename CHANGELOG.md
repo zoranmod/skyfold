@@ -2,6 +2,26 @@
 
 All notable changes to Skyfold are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.2.1] - 2026-11-28
+
+### Changed
+- **English only.** The Bosnian translation and the language choice in Settings were removed. A settings file that chose Bosnian loads as before and shows English.
+- **One message window for every question and message** ("Delete this photo?", Sign out, sync problems, iCloud Drive questions, errors, information): see-through in Skyfold's style, a tile with a line icon, a red button for destructive answers and Cancel as the default.
+- **A smaller app:** parts the packaged app never loads are left out (about 95 MB installed instead of 120 MB; the download is about 44 MB instead of 53 MB), and the Notes window does less work while it indexes and polls.
+- **Quit waits for the sync:** it hides the windows at once and ends when a started transfer has settled (at most 30 seconds); an update is installed only when no sync is running, otherwise Update now asks you to try again in a moment.
+
+### Fixed
+- **Locked notes:** a locked note's page is deleted for good only when it is byte for byte the page Skyfold wrote; a changed page goes to the Recycle Bin with a notice; a read-only export is withdrawn too; the note leaves the Notes.html index at once.
+- **Safari bookmarks:** the browser extension's copy records which Apple ID it belongs to and is only handed out for that account; signing in with another Apple ID removes it.
+- **iCloud Drive:** when a folder is no longer synced and its contents can't be fully checked, nothing in it is moved to the Recycle Bin; forgetting deselected folders is faster.
+- **Photos:** an incomplete look at an older photos folder never lets an old photo into another account's upload queue.
+- **Notes:** a change listed twice in one batch is exported once, so no outdated page stays readable.
+- **Safari bookmarks:** an incomplete answer from iCloud keeps the last good export.
+- **Photos window:** pictures on screen are never dropped from memory, so the grid no longer blinks and reloads on a large screen; a window left alone asks for nothing; the size bar never covers Years / Months / All Photos; in a narrow window the search becomes a magnifier and the title is never covered.
+- **Smooth edges:** the Photos and Notes panes' rounded corners are clean (no line past the curve at 125–175 % or maximized), focus rings are smooth on see-through windows, and the favourite heart and Live mark are antialiased.
+- **Tray panel:** a service's detail is one line, so the panel keeps one height; on a small screen at 125 % or 150 % the activity list shows whole rows only.
+- Search fields have Skyfold's own clear button, centred; the iCloud Drive folder chooser has thin chevrons.
+
 ## [1.2.0] - 2026-11-28
 
 ### Added
