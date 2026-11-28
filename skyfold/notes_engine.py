@@ -23,7 +23,7 @@ import threading
 import uuid
 from collections.abc import MutableMapping
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path, PurePosixPath
 from typing import Any, Protocol
 
@@ -1171,6 +1171,11 @@ class NotesState:
             return {r[0]: r for r in self._db.execute(
                 "SELECT id, rel_path, title, folder, modified, locked FROM notes")}
 
+    def changes(self) -> int:
+        """Goes up with every row written or removed (everything is written through this one
+        connection): while it stays the same, all() answers the same. Costs no query."""
+        return self._db.total_changes
+
     def put(self, nid: str, rel: str | None, title: str, folder: str, modified: str | None, locked: bool) -> None:
         with self._lock:
             self._db.execute("INSERT OR REPLACE INTO notes VALUES(?,?,?,?,?,?)",
@@ -1330,11 +1335,20 @@ class NotesSyncer:
 
     def _drop(self, p: Path, forever: bool) -> None:
         """To the Recycle Bin. forever: a copy of a note that is locked now is deleted outright, so
-        its text and pictures can't be read back from the Recycle Bin (the note itself stays in iCloud)."""
+        its text and pictures can't be read back from the Recycle Bin (the note itself stays in iCloud).
+        Only for a file the caller has checked to be exactly what Skyfold wrote: its read-only mark,
+        if it has one, is taken off for this (it kept the locked note readable for good)."""
         if forever:
-            os.remove(p)
+            _unlink_even_read_only(p)
         else:
             self._trash(p)
+
+    def _still_our_export(self, p: Path, nid: str) -> bool:
+        """Is this file byte for byte the page Skyfold wrote for this note? Its look doesn't say so:
+        a page you annotated, or another export put there by hand, carries Skyfold's style too. Only
+        the fingerprint written down when the page was put in place does. (Unreadable: OSError.)"""
+        recorded = self.state.get(f"page:{nid}")
+        return bool(recorded) and not _is_link(p) and stat.S_ISREG(os.lstat(p).st_mode) and _digest(p) == recorded
 
     # attachments ----------------------------------------------------------------------
     _ASSET_REF = re.compile(r"""[^"'\s()<>]*_assets[\\/][^"'\s()<>]*""")
@@ -1401,6 +1415,8 @@ class NotesSyncer:
                 left[rel] = [size, mtime_ns]  # can't be looked at now: tried again next time
                 continue
             if not stat.S_ISREG(st.st_mode) or (st.st_size, st.st_mtime_ns) != (size, mtime_ns):
+                if forever:  # of a note that is locked now: it stays readable, so it is at least written down
+                    log.warning("Notes: an attachment of a locked note was changed on this PC; left where it is: %s", rel)
                 continue  # not what the export made any more: yours now, left alone
             if not inside_root(self.root, p):  # a folder there was swapped for a link: someone else's file
                 log.warning("Notes: %s leads outside the notes folder; not removed", rel)
@@ -1692,6 +1708,9 @@ class NotesSyncer:
             log.info("Notes: the change token expired; reading all notes once")
             res.full = True
             notes = self.remote.changes(None)
+        # The paged feed is oldest first. Export only the last event for each ID: an earlier
+        # version has no separate owner in the database, and could stay readable after a lock.
+        notes = list({note.id: note for note in notes}.values())
         known = self.state.all()
         seen: set[str] = set()
         taken = {r[1].lower() for r in known.values() if r[1]}
@@ -1720,6 +1739,14 @@ class NotesSyncer:
                 elif files:
                     self._retire_assets(n.id, files, {}, forever=True)  # its pictures are as private as its text
                 self.state.put(n.id, keep, n.title, folder, None if keep else modified, True)
+                if old and not old[5]:
+                    # Readable until now: Notes.html stops linking to it right here, not at the end of a
+                    # pass that may be stopped or fail before it gets there. (The Notes window reads the
+                    # database, which has just been told.)
+                    try:
+                        self.write_index()
+                    except Exception as exc:  # noqa: BLE001 - reported by the index written at the end
+                        log.info("Notes: the index couldn't be updated right after a lock: %s", brief(exc))
                 continue
             if old and old[4] == modified and old[1] and (self.root / old[1]).exists() and old[3] == folder \
                     and old[2] == n.title:
@@ -1977,6 +2004,16 @@ class NotesSyncer:
                 if p.suffix.lower() == ".html" and not _is_our_page(p, strict=True):  # unreadable: tried again
                     log.info("Notes: %s isn't a page Skyfold wrote; left alone", row[1])
                     return True  # someone else's file now: forget the note's old path, keep the file
+                if forever and not self._still_our_export(p, row[0]):
+                    # The note is locked now, but this is no longer the page Skyfold wrote (changed here,
+                    # or another page put in its place): what was added may exist nowhere else. It leaves
+                    # the Notes folder, but to the Recycle Bin, and the user is told.
+                    self._trash(p)
+                    res.removed += 1
+                    self.cb.activity("trash", t("Notes: {name} is locked now. Its page on this PC had been changed, "
+                                                "so it went to the Recycle Bin instead of being deleted for good.",
+                                                name=row[2] or row[1]))
+                    return True
                 self._drop(p, forever)
             if count:
                 res.removed += 1
@@ -1990,7 +2027,8 @@ class NotesSyncer:
     # index page ------------------------------------------------------------------------
     def write_index(self) -> None:
         rows = sorted(self.state.all().values(), key=lambda r: (r[3] or "", (r[2] or "").lower()))
-        data = [{"t": r[2] or t("Untitled"), "f": r[3] or "", "p": r[1], "m": local_datetime(r[4]),
+        # (a locked note is listed without its page: a copy that couldn't be removed yet is never linked)
+        data = [{"t": r[2] or t("Untitled"), "f": r[3] or "", "p": None if r[5] else r[1], "m": local_datetime(r[4]),
                  "l": bool(r[5])} for r in rows]
         page = render_index(data, t("Updated {when}", when=local_datetime(datetime.now())), self.theme)
         target = self.root / INDEX
@@ -2186,7 +2224,7 @@ const notes=@@data@@;
 const S=@@strings@@;
 const $=id=>document.getElementById(id),icon=(name,cls='')=>`<svg class="icon ${cls}" aria-hidden="true"><use href="#${name}"/></svg>`;
 for(const n of notes){n.f=n.f||'Notes';n.t=n.t||S.untitled}
-function plural(n,forms){const a=n%10,b=n%100;const f=n===1?forms[0]:(S.slavic&&a===1&&b!==11)?forms[0]:(S.slavic&&a>=2&&a<=4&&(b<12||b>14))?forms[1]:forms[2];return f.replace('{n}',n)}
+function plural(n,forms){return (n===1?forms[0]:forms[1]).replace('{n}',n)}
 let selected='';const navClosed=new Set(),KEY='skyfold-collapsed';let shut=new Set();
 try{const v=JSON.parse(localStorage.getItem(KEY)||'[]');if(Array.isArray(v))shut=new Set(v.filter(x=>typeof x==='string'))}catch(e){}
 const folders=[...new Set(notes.map(n=>n.f))];
@@ -2245,8 +2283,6 @@ drawNav();draw();
 
 def render_index(data: list, updated: str, theme: str = "system") -> str:
     """The Notes.html page: the notes' data (title, folder, page, date, locked) and this UI's words."""
-    from .i18n import language
-
     words = {
         "title": t("Apple Notes"), "brand_sub": t("Notes on this PC"), "saved": t("Saved to this PC"),
         "updated": updated, "theme": t("Light / dark / OLED"), "folders": t("Folders"), "library": t("Your library"),
@@ -2261,18 +2297,15 @@ def render_index(data: list, updated: str, theme: str = "system") -> str:
         "collapse": t("Collapse all"), "expand": t("Expand all"), "none": t("No notes found"),
         "tryOther": t("Try another title or folder name."), "showAll": t("Show all notes"),
         "toOled": t("Switch to OLED theme"), "toDark": t("Switch to dark theme"), "toLight": t("Switch to light theme"),
-        "notes": [t("{n} note"), t("{n} notes (2-4)"), t("{n} notes")],
-        "folderCount": [t("{n} folder"), t("{n} folders (2-4)"), t("{n} folders")],
-        "slavic": language() == "bs",  # 1 / 2-4 / 5+ forms ("1 bilješka, 3 bilješke, 7 bilješki")
+        "notes": [t("{n} note"), t("{n} notes")],  # the form for 1, and for every other number
+        "folderCount": [t("{n} folder"), t("{n} folders")],
     }
-    if not strings["slavic"]:
-        strings["notes"][1], strings["folderCount"][1] = strings["notes"][2], strings["folderCount"][2]
 
     def js(v) -> str:
         # every "<" escaped: a note title like "<!--<script>" can't start a comment or a tag in the page
         return json.dumps(v, ensure_ascii=False).replace("<", "\\u003c")
 
-    page = INDEX_TEMPLATE.replace("@@theme_script@@", THEME_SCRIPT).replace("@@lang@@", language() or "en")
+    page = INDEX_TEMPLATE.replace("@@theme_script@@", THEME_SCRIPT).replace("@@lang@@", "en")
     page = page.replace("@@default_theme@@", _export_theme(theme))
     for k, v in words.items():
         page = page.replace(f"@@{k}@@", html.escape(v, quote=True))

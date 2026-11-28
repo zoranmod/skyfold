@@ -99,13 +99,28 @@ def test_text_for_search_and_first_line():
     assert (pos[i], pos[i + 4]) == (3, 7)  # Qt counts the emoji as two
 
 
-def test_search_snippets_stay_fast():
-    text = ("riječ " * 1750)[:10_500]
+def test_search_snippets_reuse_the_folded_text_even_for_a_match_at_the_end(monkeypatch):
+    text = "Čaj riječ " * 1100 + "Žetva"
     folded = nv.fold(text)
-    start = time.perf_counter()
-    for _ in range(240):
-        nv.snippet(text, folded, "Title", "rijec")
-    assert time.perf_counter() - start < 0.2
+    original_fold = nv.fold
+    original_index = nv._source_index
+    mapped = []
+
+    def fold_query(value):
+        assert len(value) < 40  # the indexer already folded the body
+        return original_fold(value)
+
+    def map_offset(body, i):
+        mapped.append(i)
+        return original_index(body, i)
+
+    monkeypatch.setattr(nv, "fold", fold_query)
+    monkeypatch.setattr(nv, "_source_index", map_offset)
+    assert nv.snippet(text, folded, "", "zetva") == "…" + text[-35:]
+    assert not mapped  # length-preserving folds already have the original Python offsets
+
+    decomposed = "C\u030caj " * 40 + "Žetva"
+    assert nv.snippet(decomposed, original_fold(decomposed), "", "zetva") == "…" + decomposed[-35:]
 
 
 def test_matching_ranks_title_folder_text():
@@ -404,11 +419,9 @@ def test_sort_zoom_full_screen_and_keys(qapp, library):
     w.close()
 
 
-@pytest.mark.parametrize("lang", ["en", "bs"])
-def test_fits_a_small_screen(qapp, library, lang):
+def test_fits_a_small_screen(qapp, library):
     from skyfold import i18n
     from skyfold.ui import theme
-    i18n.set_language(lang)
     c = theme.palette("light")
     qapp.setStyleSheet(theme.stylesheet(c))
     try:
@@ -1000,5 +1013,45 @@ def test_the_size_bar_follows_the_wheel_and_names_its_buttons(qapp, library):
             w.set_theme(mode)
             qapp.processEvents()
             assert not pill.grab().toImage().isNull() and w._ui["text"].name() == w.c["text"].lower()
+    finally:
+        w.close()
+
+
+def test_an_unchanged_database_is_not_read_again(qapp, library, monkeypatch):
+    """The window asks every two seconds. While nothing was written, the list isn't read and compared
+    again; any write, another database object or another folder makes it read."""
+    st, root = library
+    where = [st, root]
+    w = window(qapp, library, source=lambda: tuple(where))
+    try:
+        reads = []
+        real = nv.rows_from
+        monkeypatch.setattr(nv, "rows_from", lambda state: reads.append(state) or real(state))
+        w.refresh()
+        w.refresh()
+        assert reads == []
+        st.put("n", "Home/Old.html", "New one", "Home", "2026-11-21T10:00:00", False)
+        w.refresh()
+        assert len(reads) == 1 and "n" in ids(w)
+        w.refresh()
+        assert len(reads) == 1
+        st.set("root", str(root))  # a write that changes no note: read once, nothing rebuilt
+        w.refresh()
+        w.refresh()
+        assert len(reads) == 2 and "n" in ids(w)
+        st.drop("n")
+        w.refresh()
+        assert len(reads) == 3 and "n" not in ids(w)
+        where[1] = root.parent / "Elsewhere"  # the same database shown for another folder
+        w.refresh()
+        assert len(reads) == 4
+        other = NotesState(root.parent / "other.db")  # e.g. after signing in as someone else
+        where[0] = other
+        w.refresh()
+        assert len(reads) == 5 and ids(w) == []
+        where[:] = [SimpleNamespace(all=lambda: {}), root]  # a source without a change count: always read
+        w.refresh()
+        w.refresh()
+        assert len(reads) == 7
     finally:
         w.close()

@@ -136,6 +136,29 @@ def chevron_file(color: str) -> str:
     return path.as_posix()
 
 
+def branch_file(color: str, open_: bool) -> str:
+    """A tree's expand arrow as the app's thin chevron (right when closed, down when open), instead of
+    the style's small filled triangle. Drawn at 1x and 2x (Qt picks "@2x" on high-DPI screens)."""
+    name = f"branch_{'open' if open_ else 'closed'}_{color.lstrip('#')}"
+    base = _images() / f"{name}.png"
+    for scale, path in ((1, base), (2, _images() / f"{name}@2x.png")):
+        if path.exists():
+            continue
+        pm = QPixmap(16 * scale, 16 * scale)
+        pm.fill(Qt.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.scale(scale, scale)
+        p.setPen(QPen(QColor(color), 1.6, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        if open_:
+            p.drawPolyline([QPointF(4.5, 6.5), QPointF(8, 10), QPointF(11.5, 6.5)])
+        else:
+            p.drawPolyline([QPointF(6.5, 4.5), QPointF(10, 8), QPointF(6.5, 11.5)])
+        p.end()
+        pm.save(str(path))
+    return base.as_posix()
+
+
 def mark_file(color: str, kind: str) -> str:
     """Tick ("check") or dash ("part") for tree check boxes, drawn into a temp PNG like the chevron."""
     path = _images() / f"{kind}_{color.lstrip('#')}.png"
@@ -185,6 +208,25 @@ def accent_edges(colour: str, alpha: float = 1.0) -> str:
             f"border-bottom-color: {_rgba(base.darker(122), min(1.0, alpha + 0.1))};")
 
 
+def focus_rules(c: dict[str, str]) -> str:
+    """The keyboard focus of buttons and fields, to put last in a window's own style sheet.
+
+    A window over glass gives its controls see-through edges (`border-color: rgba(...)`), and a
+    window's own sheet wins over the app's whatever the selector: the app's `:focus` border kept its
+    2 px but took that see-through colour. Qt draws a rounded border as four sides and four corners
+    that overlap where they meet, over the control's own fill: in a see-through colour the overlaps
+    and the fill show as steps round the corners, and the ring was hardly visible. Said again here
+    in the solid colours, the ring is one smooth, clearly visible line."""
+    ring, text, accent = c["focus_ring"], c["text"], c["accent"]
+    return (
+        f"QPushButton:focus, QToolButton#Bar:focus {{ border: 2px solid {ring}; }}"
+        f"QPushButton#Primary:focus, QToolButton#Bar[primary=\"true\"]:focus, QToolButton#Bar[wide=\"true\"]:focus"
+        f" {{ border: 2px solid {text}; }}"
+        # (text-only links have no frame in the app's sheet: none here either)
+        "QPushButton#Link:focus, QPushButton#ListLink:focus { border: none; }"
+        f"QLineEdit:focus, QSpinBox:focus, QComboBox:focus, QComboBox:on {{ border-bottom: 2px solid {accent}; }}")
+
+
 def stylesheet(c: dict[str, str]) -> str:
     chev = chevron_file(c["muted"])
     tick, dash = mark_file(c["accent_text"], "check"), mark_file(c["accent_text"], "part")
@@ -193,6 +235,8 @@ QTreeView {{ background: {c['surface']}; border: 1px solid {c['border']}; border
 QTreeView {{ outline: 0; }}
 QTreeView::item {{ padding: 4px 2px; border: none; }}
 QTreeView::item:hover, QTreeView::item:selected {{ background: {c['hover']}; color: {c['text']}; border-radius: 6px; }}
+QTreeView::branch:has-children:closed {{ image: url({branch_file(c['muted'], False)}); }}
+QTreeView::branch:has-children:open {{ image: url({branch_file(c['muted'], True)}); }}
 QTreeView::indicator {{ width: 16px; height: 16px; border-radius: 4px; border: 1.5px solid {c['border_strong']}; background: transparent; }}
 QTreeView::indicator:checked {{ background: {c['accent']}; border-color: {c['accent']}; image: url({tick}); }}
 QTreeView::indicator:indeterminate {{ background: {c['accent']}; border-color: {c['accent']}; image: url({dash}); }}

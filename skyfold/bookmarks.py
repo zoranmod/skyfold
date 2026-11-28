@@ -102,6 +102,8 @@ def fetch(api) -> list[dict]:
     url = f"{base}/database/1/{CONTAINER}/production/private/changes/zone"
     body: dict = {"zones": [{"zoneID": {"zoneName": ZONE}}]}
     records: list[dict] = []
+    seen_tokens: set[str] = set()
+    incomplete = t("Safari bookmarks can't be read right now ({code}).", code="INCOMPLETE_RESPONSE")
     for _ in range(MAX_PAGES):
         try:
             r = api.session.post(url, params=api.params, json=body, timeout=60, allow_redirects=False)
@@ -112,16 +114,30 @@ def fetch(api) -> list[dict]:
                                          code=r.status_code))
         if r.status_code != 200:
             raise BookmarksUnavailable(t("Safari bookmarks can't be read right now ({code}).", code=r.status_code))
-        zone = (r.json().get("zones") or [{}])[0]
+        reply = r.json()
+        zones = reply.get("zones") if isinstance(reply, dict) and not reply.get("serverErrorCode") else None
+        if not isinstance(zones, list) or len(zones) != 1 or not isinstance(zones[0], dict):
+            raise BookmarksUnavailable(incomplete)
+        zone = zones[0]
+        zone_id = zone.get("zoneID")
+        if zone_id is not None and (not isinstance(zone_id, dict) or zone_id.get("zoneName") != ZONE):
+            raise BookmarksUnavailable(incomplete)
         code = zone.get("serverErrorCode")
-        if code == "ZONE_NOT_FOUND":
+        if code == "ZONE_NOT_FOUND" and not seen_tokens:
             return []  # Safari bookmarks aren't in iCloud (turned off on the devices)
         if code:
             raise BookmarksUnavailable(t("Safari bookmarks can't be read: iCloud answered {code}.", code=code))
-        records += zone.get("records") or []
+        batch = zone.get("records", [])
+        if not isinstance(batch, list) or (zone_id is None and "records" not in zone):
+            raise BookmarksUnavailable(incomplete)
+        records.extend(batch)
         if not zone.get("moreComing"):
             return records
-        body = {"zones": [{"zoneID": {"zoneName": ZONE}, "syncToken": zone.get("syncToken")}]}
+        token = zone.get("syncToken")
+        if not isinstance(token, str) or not token or token in seen_tokens:
+            raise BookmarksUnavailable(incomplete)
+        seen_tokens.add(token)
+        body = {"zones": [{"zoneID": {"zoneName": ZONE}, "syncToken": token}]}
     raise BookmarksUnavailable(t("Safari bookmarks can't be read: too many pages."))
 
 
@@ -219,15 +235,18 @@ def as_json(nodes: list[Item]) -> list[dict]:
 CACHE_LOCK = threading.Lock()
 
 
-def save_cache(nodes: list[Item], current: Callable[[], bool] | None = None) -> None:
+def save_cache(nodes: list[Item], current: Callable[[], bool] | None = None, *, apple_id: str = "") -> None:
     """What the extension gets (see native_host): written after every complete read.
-    current: is the account this was read for still signed in? (No: NotCurrent, nothing written.)"""
+    current: is the account this was read for still signed in? (No: NotCurrent, nothing written.)
+    apple_id: whose bookmarks these are. Only its fingerprint is kept, and the extension gets the copy
+    only while that Apple ID is the one signed in (without it, nobody gets it)."""
     from datetime import datetime, timezone
 
-    from .native_host import cache_file
+    from .native_host import cache_file, cache_owner
 
     path = cache_file()
-    data = json.dumps({"updated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    data = json.dumps({"owner": cache_owner(apple_id),
+                       "updated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                        "tree": as_json(nodes)}, ensure_ascii=False)
     with CACHE_LOCK:
         if current is not None and not current():
@@ -237,7 +256,7 @@ def save_cache(nodes: list[Item], current: Callable[[], bool] | None = None) -> 
 
 
 def remove_cache() -> None:
-    """Sign out: the extension's copy goes (never while a read is writing it)."""
+    """Sign out, or another Apple ID: the extension's copy goes (never while a read is writing it)."""
     from .native_host import cache_file
 
     with CACHE_LOCK:
@@ -248,7 +267,8 @@ def export(api, folder: Path, current: Callable[[], bool] | None = None) -> tupl
     """Read the bookmarks and write the file. Returns (file, number of bookmarks, changed?).
     current: see save_cache; checked again before the file is written."""
     nodes = build(fetch(api))
-    save_cache(nodes, current)
+    # (the owner is the session these were read with, not the settings: they may have moved on meanwhile)
+    save_cache(nodes, current, apple_id=str(getattr(api, "account_name", "") or ""))
     page = render(nodes, t("Safari Bookmarks"))
     folder.mkdir(parents=True, exist_ok=True)
     target = folder / FILE_NAME

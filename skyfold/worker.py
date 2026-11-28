@@ -10,7 +10,6 @@ from __future__ import annotations
 import copy
 import hashlib
 import logging
-import sys
 import os
 import threading
 import time
@@ -659,6 +658,10 @@ class SyncWorker(QObject):
             self._drive_thread = threading.Thread(target=self._drive_loop, name="SkyfoldDrive", daemon=True)
             self._drive_thread.start()
 
+    def working(self) -> bool:
+        """Thread-safe: is a round, or a Drive pass in its own thread, running right now?"""
+        return bool(self.busy) or self.drive_running()
+
     def drive_running(self) -> bool:
         t_ = self._drive_thread
         return t_ is not None and t_.is_alive()
@@ -1192,6 +1195,10 @@ class SyncWorker(QObject):
             pass
         from .drive_engine import in_scope
 
+        def fail_walk(exc: OSError) -> None:
+            # An unlisted subtree may hold the only copy. Abort before recycling anything.
+            raise exc
+
         root = self.drive.root
         for rel in paths:
             if in_scope(rel, True, self.settings.drive_folders):
@@ -1201,7 +1208,7 @@ class SyncWorker(QObject):
                 if not target.exists():
                     continue
                 confirmed, kept = [], []
-                for dirpath, _dirs, files in os.walk(target):
+                for dirpath, _dirs, files in os.walk(target, onerror=fail_walk):
                     for name in files:
                         p = Path(dirpath) / name
                         row = known.get(p.relative_to(root).as_posix())

@@ -15,11 +15,11 @@ import sys
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
-from .i18n import set_language, t
+from .i18n import t
 
 APP_NAME = "Skyfold"
 APP_ID = "Skyfold"
-VERSION = "1.2.0"
+VERSION = "1.2.1"
 
 
 def app_dir() -> Path:
@@ -85,17 +85,6 @@ DATA_DIR = _data_dir()
 SETTINGS_FILE = DATA_DIR / "settings.json"
 
 
-def _load_language() -> None:
-    """Pick the UI language before any module builds its labels (default: English)."""
-    try:
-        set_language(json.loads(SETTINGS_FILE.read_text(encoding="utf-8")).get("language", "en"))
-    except (OSError, ValueError, AttributeError, TypeError):
-        set_language("en")
-
-
-_load_language()
-
-
 DATABASE = "state.sqlite3"
 DATABASE_FILES = (DATABASE, DATABASE + "-wal", DATABASE + "-shm")  # one unit: never mixed between copies
 
@@ -150,20 +139,6 @@ def _copy_new(src: Path, dst: Path) -> bool:
             os.unlink(tmp)  # the private copy (already gone when it was renamed into place)
         except FileNotFoundError:
             pass
-
-
-def _move_new(src: Path, dst: Path) -> None:
-    """Move src to dst only as a new file; the source is removed only once the copy is in place."""
-    if os.name == "nt":
-        try:
-            os.rename(src, dst)  # same drive: refuses an existing name
-            return
-        except FileExistsError:
-            return
-        except OSError:
-            pass  # another drive: copied below
-    if _copy_new(src, dst):
-        src.unlink()
 
 
 def place_new(tmp: str | Path, dst: Path) -> bool:
@@ -409,7 +384,6 @@ class Settings:
     upload_buffer_mb: int = 0  # send buffer per upload connection in MB; 0 = Windows decides (automatic)
     full_check_hours: int = 24  # safety-net full read; everyday syncs only read changes
     folder_structure: str = "flat"
-    language: str = "en"
     theme: str = "system"  # system | light | dark | oled
     drive_enabled: bool = False
     drive_dir: str = field(default_factory=lambda: str(Path.home() / "iCloud Drive"))

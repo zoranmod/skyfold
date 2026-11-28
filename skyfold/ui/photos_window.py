@@ -23,15 +23,15 @@ from PySide6.QtCore import (QAbstractListModel, QMargins, QEasingCurve, QEvent, 
 from PySide6.QtGui import (QColor, QDesktopServices, QFont, QFontMetricsF, QGuiApplication, QIcon, QImage, QKeySequence,
                            QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QShortcut)
 from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QAbstractScrollArea, QApplication, QFrame, QGridLayout,
-                               QHBoxLayout, QLabel, QLineEdit, QListView, QListWidget, QListWidgetItem, QMenu, QMessageBox,
+                               QHBoxLayout, QLabel, QLineEdit, QListView, QListWidget, QListWidgetItem, QMenu,
                                QPushButton, QScrollArea, QScrollBar, QSizePolicy, QStackedWidget, QStyle,
                                QStyledItemDelegate, QStyleOptionSlider, QToolButton, QVBoxLayout, QWidget)
 from shiboken6 import isValid
 
 from .. import photo_library as lib
-from ..i18n import language, t
+from ..i18n import t
 from .icons import glyph
-from .library_frame import LibraryDialog, SearchField, count_font
+from .library_frame import LibraryDialog, PaneCorners, SearchField, count_font
 from .panel_parts import SoftCard
 from .settings_parts import NavDelegate, pressable
 from .theme import service_color
@@ -54,13 +54,12 @@ def _month(m: int) -> str:
 
 
 def _day(d: datetime) -> str:
-    return f"{d.day}. {_month(d.month)} {d.year}" if language() == "bs" else f"{d.day} {_month(d.month)} {d.year}"
+    return f"{d.day} {_month(d.month)} {d.year}"
 
 
 def _num(n: int) -> str:
-    """1,284 in English, 1.284 in Bosnian."""
-    s = f"{n:,}"
-    return s.replace(",", ".") if language() == "bs" else s
+    """1,284."""
+    return f"{n:,}"
 
 
 def _duration(sec: float | None) -> str:
@@ -156,10 +155,12 @@ class _SoftButton(QPushButton):
 
 
 class _SquareButton(QToolButton):
-    """The viewer's heart / info / delete / more: 34 × 34 squares, corners 8, a light layer."""
+    """The viewer's heart / info / delete / more: 34 × 34 squares, corners 8, a light layer. (The
+    search button in a narrow window's title band is one too, with Select's corners.)"""
 
-    def __init__(self, tip: str) -> None:
+    def __init__(self, tip: str, radius: float = 8) -> None:
         super().__init__()
+        self.radius = radius
         self.setObjectName("PhotoSquare")
         self.setToolTip(tip)
         self.setAccessibleName(tip)
@@ -171,10 +172,47 @@ class _SquareButton(QToolButton):
     def paintEvent(self, _e) -> None:  # noqa: N802
         p = QPainter(self)
         r = QRectF(self.rect()).adjusted(0, 0, 0, -1)
-        _layer_button(p, self, r, 8, self.isChecked())
+        _layer_button(p, self, r, self.radius, self.isChecked())
         box = QRect(QPoint(), self.iconSize())
         box.moveCenter(r.center().toPoint())
         self.icon().paint(p, box, Qt.AlignCenter, QIcon.Normal if self.isEnabled() else QIcon.Disabled)
+
+
+class _FitLabel(QLabel):
+    """A line of text that ends in … where its place is too narrow for it (the title and its line
+    beside Select and the search); text() is still the whole text, and so is what a screen reader
+    is given."""
+
+    def __init__(self, text: str = "", parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._whole = ""
+        self.setTextFormat(Qt.PlainText)  # (set names come from iCloud)
+        self.setText(text)
+
+    def setText(self, text: str) -> None:  # noqa: N802
+        self._whole = text
+        self.setAccessibleName(text)
+        self._fit()
+
+    def text(self) -> str:
+        return self._whole
+
+    def shown_text(self) -> str:
+        return QLabel.text(self)
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        super().resizeEvent(e)
+        self._fit()
+
+    def changeEvent(self, e) -> None:  # noqa: N802
+        super().changeEvent(e)
+        if e.type() in (QEvent.FontChange, QEvent.StyleChange):
+            self._fit()
+
+    def _fit(self) -> None:
+        shown = self.fontMetrics().elidedText(self._whole, Qt.ElideRight, max(0, self.width()))
+        if shown != QLabel.text(self):
+            QLabel.setText(self, shown)
 
 
 class _QuietButton(QToolButton):
@@ -193,6 +231,7 @@ class _QuietButton(QToolButton):
     def paintEvent(self, _e) -> None:  # noqa: N802
         u = _ui(self)
         p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)  # (the focus ring too, also without the hover layer)
         r = QRectF(self.rect())
         if self.underMouse() or self.isDown():
             _round(p, r, u["hover"], None, 6)
@@ -355,67 +394,6 @@ class _OverlayBar(QScrollBar):
         _round(p, r, u["text2"] if wide else u["text3"], None, w / 2)
 
 
-class _Corners(QObject):
-    """The content pane's rounded corners over the photos that reach its edges: a child widget can't
-    be clipped to a rounded shape, so the four corners are drawn again on top, smooth, with the window's
-    own tint around them (cut out and put back, so the material still shows through)."""
-
-    def __init__(self, pane: "SoftCard") -> None:
-        super().__init__(pane)
-        self.pane = pane
-        self.parts = [_Corner(pane, k) for k in range(4)]
-        pane.installEventFilter(self)
-
-    def eventFilter(self, obj, e):  # noqa: N802
-        if e.type() in (QEvent.Resize, QEvent.Show):
-            self.place()
-        return False
-
-    def place(self) -> None:
-        w, h = self.pane.width(), self.pane.height()
-        s = _Corner.SIZE
-        for k, part in enumerate(self.parts):
-            part.setGeometry(0 if k in (0, 2) else w - s, 0 if k < 2 else h - s, s, s)
-            part.raise_()
-
-    def refresh(self) -> None:
-        for part in self.parts:
-            part.update()
-
-
-class _Corner(QWidget):
-    SIZE = 12
-
-    def __init__(self, pane, k: int) -> None:
-        super().__init__(pane)
-        self.k = k
-        self.setAttribute(Qt.WA_TransparentForMouseEvents)
-
-    def paintEvent(self, _e) -> None:  # noqa: N802
-        pane = self.parentWidget()
-        u = _ui(self)
-        path = pane.card_path().translated(-self.x(), -self.y())
-        box = QPainterPath()
-        box.addRect(QRectF(self.rect()))
-        outside = box.subtracted(path)
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        tint = u["tint"]
-        if tint.alpha() >= 255:
-            p.fillPath(outside, tint)
-        else:  # the photo out, the window's tint in (partly, along the smooth edge)
-            p.setCompositionMode(QPainter.CompositionMode_DestinationOut)
-            p.fillPath(outside, QColor(0, 0, 0, 255))
-            p.setCompositionMode(QPainter.CompositionMode_Plus)
-            p.fillPath(outside, tint)
-            p.setCompositionMode(QPainter.CompositionMode_SourceOver)
-        stroke = pane.stroke
-        if stroke.alpha():
-            p.setPen(QPen(stroke, 1))
-            p.setBrush(Qt.NoBrush)
-            p.drawPath(path)
-
-
 class _HeaderBand(QWidget):
     """The title over the photos: the material fading out downwards, so the photos pass softly under it."""
 
@@ -477,14 +455,26 @@ class Thumbs:
     # never pushes out the whole grid. Coming back to pictures already gone is quick all the same:
     # Windows keeps its own previews on disk (see photo_images).
     BUDGET = {False: 200 * 1024 * 1024, True: 100 * 1024 * 1024}  # big: True
+    # A big screen needs more than that: a 4K screen full of photos is 60 to 85 MB of pictures, and
+    # the screens above and below are kept ready too. So a pool may grow to AHEAD times what is on
+    # screen, up to CAP, and both pools together stay within TOTAL (the other one gives way). What
+    # is on screen is never dropped, whatever the numbers say: dropping it only makes the window ask
+    # for it again, which drops another, and the photos flicker for ever (as 1.2 did on a 4K screen).
+    AHEAD = 3.5  # a screen above, a screen below, and some slack for pictures of different shapes
+    CAP = 320 * 1024 * 1024
+    TOTAL = 400 * 1024 * 1024
     STEP = 80  # pictures are made in sizes of 160, 240, … 640 pixels: never much more than shown
 
-    def __init__(self, loader: ImageLoader) -> None:
+    def __init__(self, loader: ImageLoader, on_screen=None) -> None:
         self.loader = loader
+        self.on_screen = on_screen  # callable: the keys of the photos on screen right now
         self.cache: dict[bool, OrderedDict[tuple[str, int], QPixmap]] = {False: OrderedDict(), True: OrderedDict()}
         self.used = {False: 0, True: 0}
         self.missing: set[tuple[str, int]] = set()
         self.seen: set[str] = set()
+        self.shown: set[tuple[str, int]] = set()  # pictures a painter asked for (key, size)
+        self.ahead: set[tuple[str, int]] = set()  # pictures kept ready around the screen
+        self._full: dict[bool, frozenset[str]] = {}  # a pool with no room for more look-ahead: the screen then
 
     @classmethod
     def bucket(cls, px: float) -> int:
@@ -498,6 +488,8 @@ class Thumbs:
         b = self.bucket(px)
         key = (it.key, b)
         self.seen.add(it.key)
+        if not ahead:
+            self.shown.add(key)
         pool = self.cache[self._big(b)]
         pm = pool.get(key)
         if pm is not None:
@@ -512,6 +504,38 @@ class Thumbs:
             self.loader.request(it.key, it.path, b, ahead=ahead)
         return best[1] if best else None
 
+    def look_ahead(self, items: list[lib.PhotoItem], px: float) -> None:
+        """Keep these ready too (the photos around the screen, the nearest first): asked for after
+        everything on screen, and only as many as there is room for. A full pool asks for nothing
+        more until the screen shows other photos, so a window left alone comes to rest."""
+        b = self.bucket(px)
+        big = self._big(b)
+        pool = self.cache[big]
+        screen = self._screen()
+        self.ahead = {(it.key, b) for it in items}
+        if self._full.get(big) != screen:
+            self._full.pop(big, None)
+        have = [it for it in items if (it.key, b) in pool]
+        want = [it for it in items if (it.key, b) not in pool and (it.key, b) not in self.missing]
+        if big in self._full:
+            want = []
+        elif want:
+            held = self._held(big, screen)
+            on_screen = sum(self._bytes(pool[k]) for k in held)
+            each = on_screen // len(held) if held else b * b * 8  # (about a 4:3 picture with its slack)
+            room = self._limit(big, on_screen) - on_screen - sum(self._bytes(pool[(it.key, b)]) for it in have)
+            want = want[:max(0, room // max(1, each))]
+        # the farthest first: the loader makes the latest request first, and dropping starts with the oldest
+        for it in reversed(have):
+            pool.move_to_end((it.key, b))
+        for it in reversed(want):
+            self.get(it, px, ahead=True)
+
+    def new_size(self) -> None:
+        """The photos are shown at another size: the old pictures are no longer the ones on screen."""
+        self.shown.clear()
+        self._full.clear()
+
     def put(self, key: str, size: int, img: QImage) -> None:
         if img.isNull():
             self.missing.add((key, size))
@@ -525,9 +549,47 @@ class Thumbs:
         pm = QPixmap.fromImage(img)
         pool[(key, size)] = pm
         self.used[big] += self._bytes(pm)
-        while self.used[big] > self.BUDGET[big] and len(pool) > 1:
-            _k, gone = pool.popitem(last=False)
-            self.used[big] -= self._bytes(gone)
+        if self.used[big] > self.BUDGET[big] or self.used[big] + self.used[not big] > self.TOTAL:
+            self._make_room(big, (key, size))
+
+    def _screen(self) -> frozenset[str]:
+        keys = frozenset(self.on_screen()) if self.on_screen is not None else frozenset()
+        if len(self.shown) > 4 * len(keys) + 256:  # (what scrolled away long ago)
+            self.shown = {k for k in self.shown if k[0] in keys}
+        return keys
+
+    def _held(self, big: bool, screen: frozenset[str]) -> list[tuple[str, int]]:
+        """The pictures on screen: never dropped. Of a photo painted already, the size it was painted
+        at; of one that only just came into view (not painted yet), whatever there is."""
+        painted = {k[0] for k in self.shown}
+        return [k for k in self.cache[big] if k[0] in screen and (k in self.shown or k[0] not in painted)]
+
+    def _limit(self, big: bool, on_screen: int) -> int:
+        return max(self.BUDGET[big], min(self.CAP, int(self.AHEAD * on_screen)))
+
+    def _make_room(self, big: bool, new: tuple[str, int]) -> None:
+        screen = self._screen()
+        held = self._held(big, screen)
+        limit = self._limit(big, sum(self._bytes(self.cache[big][k]) for k in held))
+        self._trim(big, limit, set(held) | {new}, screen)  # (never the one that just came: it was asked for)
+        other = not big
+        rest = min(self.BUDGET[other], max(0, self.TOTAL - limit))
+        if self.used[other] > rest:
+            self._trim(other, rest, set(self._held(other, screen)), screen)
+
+    def _trim(self, big: bool, limit: int, keep: set[tuple[str, int]], screen: frozenset[str]) -> None:
+        """Drop the oldest pictures down to limit: first those neither on screen nor kept ready,
+        then the look-ahead (and then no more of it is asked for: see look_ahead)."""
+        pool = self.cache[big]
+        for ready in (False, True):
+            if self.used[big] <= limit:
+                return
+            for k in [k for k in pool if k not in keep and (k in self.ahead) == ready]:
+                if self.used[big] <= limit:
+                    break
+                self.used[big] -= self._bytes(pool.pop(k))
+            if ready:
+                self._full[big] = screen
 
     @staticmethod
     def _bytes(pm: QPixmap) -> int:
@@ -542,6 +604,9 @@ class Thumbs:
             self.cache[big].clear()
             self.used[big] = 0
         self.missing.clear()
+        self.shown.clear()
+        self.ahead.clear()
+        self._full.clear()
 
 
 def _cover(p: QPainter, pm: QPixmap, r: QRectF) -> None:
@@ -615,7 +680,9 @@ class TileDelegate(QStyledItemDelegate):
         p.save()
         p.setRenderHint(QPainter.SmoothPixmapTransform)
         dpr = win.devicePixelRatioF()
-        pm = win.thumbs.get(it, r.width() * dpr)
+        # (the size of every tile, also for the last in a row, a few pixels wider: one picture per
+        # photo, the one kept ready before it scrolled into view)
+        pm = win.thumbs.get(it, (win.tile - GAP) * dpr)
         if pm is None:
             p.fillRect(r, QColor(c["tile"]))
         else:
@@ -637,12 +704,16 @@ class TileDelegate(QStyledItemDelegate):
                 p.setPen(white)
                 p.drawText(tr, Qt.AlignRight | Qt.AlignBottom, text)
         if not small and r.width() >= 90:
+            # the Live mark and the heart are curves: smooth (only here: the photos keep their hard
+            # edges, or neighbouring tiles would blend along their seams at 125 % and 150 %)
+            p.setRenderHint(QPainter.Antialiasing)
             if it.live:
                 _live_mark(p, QPointF(r.left() + 13, r.top() + 13), 7, white)
             if it.favorite:
                 p.setPen(Qt.NoPen)
                 p.setBrush(white)
                 p.drawPath(_heart(QRectF(r.left() + 6, r.bottom() - 18, 13, 12)))
+            p.setRenderHint(QPainter.Antialiasing, False)
         if selected:
             p.fillRect(r, QColor(255, 255, 255, 50))
         if win.selecting or selected:
@@ -1367,7 +1438,8 @@ class PhotosWindow(LibraryDialog):
 
         self.loader = ImageLoader(self, threads=max(3, min(6, (os.cpu_count() or 4) // 2)))
         self.loader.loaded.connect(self._loaded)
-        self.thumbs = Thumbs(self.loader)
+        self.thumbs = Thumbs(self.loader, self._on_screen)
+        self._arrived: set[str] = set()  # pictures that came since the last repaint
         self._signed_out = False
         try:
             src = source()
@@ -1410,7 +1482,7 @@ class PhotosWindow(LibraryDialog):
         pane = self.pane = SoftCard()
         pane.setObjectName("LibraryPane")
         layer = QVBoxLayout(pane)
-        layer.setContentsMargins(1, 1, 1, 2)  # the photos reach the pane's hairline (the corners: _Corners)
+        layer.setContentsMargins(1, 1, 1, 2)  # the photos reach the pane's hairline (the corners: PaneCorners)
         layer.addWidget(self.pages)
         root.addWidget(pane, 1)
 
@@ -1445,8 +1517,8 @@ class PhotosWindow(LibraryDialog):
         self.fold = _QuietButton(t("Show or hide the sidebar") + " (Ctrl+B)")
         self.fold.setParent(self.header)
         self.fold.clicked.connect(self.toggle_sidebar)
-        self.title = QLabel(t("Library"), self.header)
-        self.subtitle = QLabel(self.header)
+        self.title = _FitLabel(t("Library"), self.header)
+        self.subtitle = _FitLabel("", self.header)
         self.title.setObjectName("PhotosTitle")
         self.subtitle.setObjectName("PhotosSubtitle")
         self.search = QLineEdit()
@@ -1459,6 +1531,15 @@ class PhotosWindow(LibraryDialog):
         self._search_timer = QTimer(self, singleShot=True, interval=220)
         self._search_timer.timeout.connect(self._apply_search)
         self.search.returnPressed.connect(lambda: (self._search_timer.stop(), self._apply_search()))
+        self.search.installEventFilter(self)
+        # In a narrow window the field would push the title under Select: it is a button there (the
+        # magnifier), and opens over the title when it is clicked or Ctrl+F is pressed.
+        self._search_open = False
+        self.search_btn = _SquareButton(t("Search") + " (Ctrl+F)", radius=6)
+        self.search_btn.setAccessibleName(t("Search"))
+        self.search_btn.setParent(self.header)
+        self.search_btn.clicked.connect(self.open_search)
+        self.search_btn.hide()
         self.select_btn = _SoftButton(t("Select"), height=34, radius=6)
         self.select_btn.setParent(self.header)
         self.select_btn.clicked.connect(lambda: self.set_selecting(not self.selecting))
@@ -1591,7 +1672,7 @@ class PhotosWindow(LibraryDialog):
         self.strip = FilmStrip(self)
         self.strip.picked.connect(self.show_row)
         vl.addWidget(self.strip)
-        self.corners = _Corners(pane)  # (last: over everything in the pane)
+        self.corners = PaneCorners(pane)  # (last: over everything in the pane)
 
         # keys
         def key(seq, fn):
@@ -1599,7 +1680,7 @@ class PhotosWindow(LibraryDialog):
             s.activated.connect(fn)
             return s
 
-        key("Ctrl+F", lambda: (self.close_viewer(), self.search.setFocus(), self.search.selectAll()))
+        key("Ctrl+F", lambda: (self.close_viewer(), self.open_search()))
         key("Ctrl+B", self.toggle_sidebar)
         key(QKeySequence.ZoomIn, lambda: self._zoom_key(-1))
         key("Ctrl+=", lambda: self._zoom_key(-1))
@@ -1664,6 +1745,7 @@ class PhotosWindow(LibraryDialog):
         self.search_field.apply_palette(c)
         self.hearts = (glyph("heart", c["text"], 16), _favorite_icon(service_color(c, "photo")))
         for button, name, colour, size in ((self.fold, "layout", u["text"], 16), (self.back, "back", u["text"], 14),
+                                           (self.search_btn, "search", u["text"], 16),
                                            (self.v_info, "info", u["text"], 16), (self.v_del, "trash", u["text"], 16),
                                            (self.v_more, "more", u["text"], 16)):
             button.setIcon(glyph(name, colour.name(), size))
@@ -1691,7 +1773,26 @@ class PhotosWindow(LibraryDialog):
             # without the sidebar the pane keeps the same 8 px of material on its left as on its right
             self._base_margins = QMargins(0 if not self.side.isHidden() else 8, 4, 8, 8)
             self._fit_maximized()  # (maximized: a gap under the title bar as well)
+        if (obj is getattr(self, "search", None) and e.type() == QEvent.FocusOut and self._search_open
+                and e.reason() not in (Qt.PopupFocusReason, Qt.ActiveWindowFocusReason)):
+            # left empty: a button again in a narrow window (its own menu, or another program in
+            # front, is not leaving it). After this event: the field isn't hidden while focus moves.
+            QTimer.singleShot(0, self, self._search_left)
         return super().eventFilter(obj, e)
+
+    COMPACT_SEARCH = 480  # photos narrower than this: the search is a button until it is used
+
+    def open_search(self) -> None:
+        """Ctrl+F or the magnifier: the search field, opened first where it is a button."""
+        self._search_open = True
+        self._place_overlays()
+        self.search.setFocus(Qt.ShortcutFocusReason)
+        self.search.selectAll()
+
+    def _search_left(self) -> None:
+        if self._search_open and not self.search.hasFocus() and not self.search.text():
+            self._search_open = False
+            self._place_overlays()
 
     NARROW = 820  # below this the sidebar steps aside by itself (the ☰ button still opens it)
 
@@ -1719,17 +1820,37 @@ class PhotosWindow(LibraryDialog):
         # the title band: the sidebar switch, the title and its line, then Select and the search
         self.fold.move(10, 15)
         right = W - 18
-        sw = max(120, min(220, W - 360))
-        self.search_field.setFixedWidth(sw)
-        self.search_field.setGeometry(right - sw, 14, sw, 34)
-        right -= sw + 8
-        if not self.select_btn.isHidden():
-            bw = self.select_btn.sizeHint().width()
-            self.select_btn.setGeometry(right - bw, 14, bw, 34)
-            right -= bw + 8
         x0 = 46
-        self.title.setGeometry(x0, 9, max(40, right - x0), 32)
-        self.subtitle.setGeometry(x0, 36, max(40, right - x0), 20)
+        select_w = 0 if self.select_btn.isHidden() else self.select_btn.sizeHint().width() + 8
+        compact = W < self.COMPACT_SEARCH
+        if compact and self.search.hasFocus():
+            self._search_open = True  # (the window was made narrow while typing: the field stays)
+        # a search in progress keeps the field open, also after the keyboard has left it
+        opened = compact and (self._search_open or bool(self.search.text()))
+        if opened:  # over the title, from the sidebar switch to Select
+            sw = max(60, right - select_w - x0)
+            sx = x0
+        elif compact:
+            sw, sx = 34, right - 34
+        else:
+            sw = max(120, min(220, W - 360))
+            sx = right - sw
+        self.search_btn.setVisible(compact and not opened)
+        self.search_field.setVisible(not compact or opened)
+        self.search_btn.setGeometry(right - 34, 14, 34, 34)
+        if not compact or opened:
+            self.search_field.setFixedWidth(sw)
+            self.search_field.setGeometry(sx, 14, sw, 34)
+        right = (right if opened else sx - 8)
+        if select_w:
+            self.select_btn.setGeometry(right - (select_w - 8), 14, select_w - 8, 34)
+            right -= select_w
+        # the title and its line take what is left and end in … there: never under a button. (With
+        # the search open over them in a narrow window they are away until it closes.)
+        self.title.setVisible(not opened)
+        self.subtitle.setVisible(not opened)
+        self.title.setGeometry(x0, 9, max(0, right - x0), 32)
+        self.subtitle.setGeometry(x0, 36, max(0, right - x0), 20)
         self.header.raise_()
         for bar, area in ((self.grid_bar, self.grid), (self.cards_bar, self.cards_area)):
             bar.setGeometry(W - bar.WIDTH, HEAD - 6, bar.WIDTH, max(0, H - HEAD + 2))
@@ -1750,12 +1871,23 @@ class PhotosWindow(LibraryDialog):
             self.selbar.adjustSize()
         y = H - self.pill.height() - 14
         if not self.pill.isHidden():
-            x = (W - self.pill.width()) // 2  # the switch in the middle, − + beside it
-            self.pill.move(x, y)
+            x = (W - self.pill.width()) // 2  # the switch in the middle, − 100% + beside it
+            zw, zy = self.zoom_pill.width(), y
             zx = x + self.pill.width() + 8
-            if zx + self.zoom_pill.width() > W - 8:
-                zx = max(8, W - 8 - self.zoom_pill.width())
-            self.zoom_pill.move(zx, y)
+            if zx + zw > W - 8:
+                # No room beside the switch in the middle. The size bar keeps the right edge (as under
+                # a note) and never lies over the switch (it covered "All Photos" in a narrow window):
+                # the switch moves left for it or, when the two are wider than the photos together,
+                # stays in the middle with the size bar on a row of its own above it.
+                zx = max(8, W - 8 - zw)
+                if self.zoom_pill.isHidden():  # (Years, Months: the switch alone, in the middle)
+                    pass
+                elif self.pill.width() + 8 + zw <= W - 16:
+                    x = zx - 8 - self.pill.width()
+                else:
+                    zy = y - self.zoom_pill.height() - 8
+            self.pill.move(max(8, x), y)
+            self.zoom_pill.move(zx, zy)
         else:
             self.zoom_pill.move((W - self.zoom_pill.width()) // 2, y)
         self.selbar.move((W - self.selbar.width()) // 2, H - self.selbar.height() - 14)
@@ -2036,6 +2168,7 @@ class PhotosWindow(LibraryDialog):
         size = max(40, (w - 4) // cols)  # (Qt wraps a few pixels before the end)
         if size != self.tile or self.grid.gridSize().width() != size:
             self.tile = size
+            self.thumbs.new_size()
             self.grid.setGridSize(QSize(size, size))
 
     def _anchor(self):
@@ -2118,8 +2251,7 @@ class PhotosWindow(LibraryDialog):
             if d1.date() == d2.date():
                 return _day(d1)
             if (d1.year, d1.month) == (d2.year, d2.month):
-                return (f"{d1.day}.–{d2.day}. {_month(d1.month)} {d1.year}" if language() == "bs" else
-                        f"{d1.day}–{d2.day} {_month(d1.month)} {d1.year}")
+                return f"{d1.day}–{d2.day} {_month(d1.month)} {d1.year}"
             return f"{_day(d1)} – {_day(d2)}"
         if (d1.year, d1.month) == (d2.year, d2.month):
             return f"{_month(d1.month)} {d1.year}"
@@ -2304,23 +2436,57 @@ class PhotosWindow(LibraryDialog):
                 self.picture.set_picture(pm, True)
             return
         self.thumbs.put(key, size, img)
+        self._arrived.add(key)
         self._repaint.start()
+
+    def _grid_showing(self) -> bool:
+        return (self.pages.currentWidget() is self.browse and self.inner.currentWidget() is self.grid
+                and self.tile > 0)
+
+    def _rows_on_screen(self) -> tuple[int, int]:
+        """The photos of the grid's rows on screen (also the ones only partly): from, up to."""
+        vp = self.grid.viewport()
+        cols = max(1, vp.width() // self.tile)
+        top = self.grid.verticalScrollBar().value()  # (starts at -HEAD: the first row sits under the band)
+        first = max(0, top // self.tile) * cols
+        last = max(0, (top + vp.height() - 1) // self.tile + 1) * cols
+        n = len(self.model.items)
+        return min(first, n), min(last, n)
+
+    def _on_screen(self) -> set[str]:
+        """The photos whose pictures are on screen right now: Thumbs never drops these, and the
+        loader keeps making them."""
+        if self.closed:
+            return set()
+        if self.pages.currentWidget() is self.viewer:
+            if not self.viewer_items:
+                return set()
+            lo, hi = self.strip.span()
+            lo, hi = min(lo, self.viewer_row - 1), max(hi, self.viewer_row + 1)  # (the neighbours: want_full)
+            return {it.key for it in self.viewer_items[max(0, lo):hi + 1]}
+        if self._grid_showing():
+            first, last = self._rows_on_screen()
+            return {it.key for it in self.model.items[first:last]}
+        w = self.cards_area.widget()
+        if w is not None and self.pages.currentWidget() is self.browse and self.inner.currentWidget() is self.cards_area:
+            return {it.key for card in w.findChildren(Card) if not card.visibleRegion().isEmpty()
+                    for it in card.covers}
+        return set()
 
     def _prefetch(self) -> None:
         """Ask for the pictures a screen above and below too, after the ones on screen, so they are
         ready before you scroll to them."""
         items = self.model.items
-        if (not items or self.inner.currentWidget() is not self.grid or self.pages.currentWidget() is not self.browse
-                or self.tile <= 0):
+        if not items or not self._grid_showing():
             return
-        vp = self.grid.viewport()
-        cols = max(1, vp.width() // self.tile)
-        rows = vp.height() // self.tile + 2
-        first = (self.grid.verticalScrollBar().value() // self.tile) * cols
-        screen = rows * cols
-        px = (self.tile - GAP) * self.devicePixelRatioF()  # (as TileDelegate)
-        for r in range(max(0, first - screen), min(len(items), first + 2 * screen)):
-            self.thumbs.get(items[r], px, ahead=True)
+        first, last = self._rows_on_screen()
+        around = []  # the nearest first, below and above in turn
+        for k in range(last - first):
+            if last + k < len(items):
+                around.append(items[last + k])
+            if first - 1 - k >= 0:
+                around.append(items[first - 1 - k])
+        self.thumbs.look_ahead(around, (self.tile - GAP) * self.devicePixelRatioF())  # (the size as TileDelegate)
 
     def _repaint_now(self) -> None:
         if self.closed:
@@ -2328,20 +2494,37 @@ class PhotosWindow(LibraryDialog):
         self._prefetch()
         seen = self.thumbs.seen
         self.thumbs.seen = set()
-        self.loader.keep_only(seen | ({self.viewer_items[self.viewer_row].key}
-                                      if self.viewer_items else set()))
-        self.grid.viewport().update()
+        # What is on screen stays wanted even when nothing painted it lately (only the tiles whose
+        # picture came are painted again, below).
+        self.loader.keep_only(seen | self._on_screen() | ({self.viewer_items[self.viewer_row].key}
+                                                          if self.viewer_items else set()))
+        arrived, self._arrived = self._arrived, set()
+        if not arrived:
+            return  # only the place changed (scrolling paints by itself)
+        if self._grid_showing():
+            # Just the tiles whose picture came, not the whole grid: on a big screen that is the
+            # difference between a still window and one that repaints every photo 30 times a second.
+            vp = self.grid.viewport()
+            first, last = self._rows_on_screen()
+            for row in range(first, last):
+                if self.model.items[row].key in arrived:
+                    r = self.grid.visualRect(self.model.index(row))
+                    if r.right() + self.tile > vp.width():
+                        r.setRight(vp.width())  # (the last in its row is painted to the edge: TileDelegate)
+                    r.setBottom(r.bottom() + 1)
+                    vp.update(r)
         w = self.cards_area.widget()
         if w is not None and self.inner.currentWidget() is self.cards_area:
-            w.update()
             for card in w.findChildren(Card):
-                card.update()
-        self.strip.update()
-        if self.pages.currentWidget() is self.viewer and self.picture.pm is None and self.viewer_items:
-            it = self.viewer_items[self.viewer_row]
-            pm = self.thumbs.get(it, 640)
-            if pm is not None:
-                self.picture.set_picture(pm, False)
+                if any(it.key in arrived for it in card.covers):
+                    card.update()
+        if self.pages.currentWidget() is self.viewer:
+            self.strip.update()
+            if self.picture.pm is None and self.viewer_items:
+                it = self.viewer_items[self.viewer_row]
+                pm = self.thumbs.get(it, 640)
+                if pm is not None:
+                    self.picture.set_picture(pm, False)
 
     # --- selection -----------------------------------------------------------------------------
     def set_selecting(self, on: bool) -> None:
@@ -2498,22 +2681,23 @@ class PhotosWindow(LibraryDialog):
         s = self.settings()
         to_cloud = bool(getattr(s, "delete_pc_to_cloud", True))
         n = len(items)
-        box = QMessageBox(self)
-        box.setTextFormat(Qt.PlainText)  # (file names from iCloud: never HTML)
-        box.setIcon(QMessageBox.Warning)
-        box.setWindowTitle(t("Delete"))
-        box.setText(t("Delete {name}?", name=items[0].name) if n == 1 else t("Delete {n} items?", n=n))
-        box.setInformativeText(
-            t("They go to the Recycle Bin on this PC and to Recently Deleted in iCloud, where they stay for "
-              "30 days.") if to_cloud else
-            t("They go to the Recycle Bin on this PC. They stay in iCloud (Settings → Photos)."))
-        delete = box.addButton(t("Delete"), QMessageBox.DestructiveRole)
-        cancel = box.addButton(t("Cancel"), QMessageBox.RejectRole)
-        box.setDefaultButton(cancel)
-        box.setEscapeButton(cancel)
-        cancel.setFocus()
-        box.exec()
-        if box.clickedButton() is not delete:
+        from .dialogs import choose
+
+        videos = sum(1 for it in items if it.is_video)
+        if n == 1:
+            heading = t("Delete this video?") if videos else t("Delete this photo?")
+            text = (t("It goes to the Recycle Bin on this PC and to Recently Deleted in iCloud, where it stays "
+                      "for 30 days.") if to_cloud else
+                    t("It goes to the Recycle Bin on this PC. It stays in iCloud (Settings → Photos)."))
+        else:
+            heading = (t("Delete {n} photos?", n=n) if not videos else t("Delete {n} videos?", n=n)
+                       if videos == n else t("Delete {n} items?", n=n))
+            text = (t("They go to the Recycle Bin on this PC and to Recently Deleted in iCloud, where they stay "
+                      "for 30 days.") if to_cloud else
+                    t("They go to the Recycle Bin on this PC. They stay in iCloud (Settings → Photos)."))
+        # Delete is red and never the answer Enter gives by itself: Cancel has the focus, Esc cancels
+        if choose(self, t("Delete"), text, [("cancel", t("Cancel"), "cancel"), ("delete", t("Delete"), "danger")],
+                  heading=heading, detail=items[0].name if n == 1 else "", kind="delete") != "delete":
             return
         src = self.source()
         if src is None:
@@ -2764,8 +2948,10 @@ class PhotosWindow(LibraryDialog):
                 return
             return
         if k == Qt.Key_Escape:
-            if self.search.hasFocus() or self.query:
+            if self.search.hasFocus() or self.query or self._search_open:
                 self.search.clear()
+                self._search_open = False
+                self._place_overlays()  # (a narrow window: the field is a button again)
                 self.grid.setFocus()
             elif self.selecting:
                 self.set_selecting(False)

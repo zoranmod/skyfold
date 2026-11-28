@@ -22,7 +22,7 @@ def _isolate_profile(root, monkeypatch):
 
 @pytest.hookimpl(tryfirst=True)
 def pytest_configure(config):
-    # config probes its portable folder and loads the language while modules are being imported.
+    # config probes its portable folder while modules are being imported.
     # Set the roots before collection, and let subprocesses inherit them.
     session_folder = TemporaryDirectory(prefix="skyfold-tests-", ignore_cleanup_errors=True)
     config.add_cleanup(session_folder.cleanup)
@@ -41,9 +41,10 @@ def pytest_sessionfinish(session, exitstatus):
     if app is None:
         return
     QThreadPool.globalInstance().waitForDone(10_000)
-    for w in app.topLevelWidgets():
-        w.close()
-        w.deleteLater()
+    if isinstance(app, QApplication):
+        for w in app.topLevelWidgets():
+            w.close()
+            w.deleteLater()
     app.processEvents()
     if hasattr(app, "shutdown"):  # PySide6: deletes the application object and its children now
         app.shutdown()

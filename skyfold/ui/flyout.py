@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import sys
 import time
 
 import logging
@@ -30,6 +29,8 @@ from .icons import STATE_COLORS, glyph
 from .panel_parts import (CenteredButton, LogoTile, RowScroll, SoftCard, StateBadge, Thumbs, TintTile, TwoLineLabel,
                           rounded, tint)
 from .glow import GlowTile, animations_on
+from .safe_text import plain_tip
+from .settings_parts import ElidedLabel
 from .theme import OLED, service_color, state_color
 
 log = logging.getLogger(__name__)
@@ -177,8 +178,6 @@ def _short_time(ts: str) -> str:
 
     from PySide6.QtCore import QDate, QLocale, QTime
 
-    from ..i18n import language
-
     try:
         dt = datetime.fromisoformat(ts).astimezone()
     except (TypeError, ValueError):
@@ -187,8 +186,7 @@ def _short_time(ts: str) -> str:
     secs = (now - dt).total_seconds()
     if secs < 60:
         return t("now")
-    loc = QLocale(QLocale.Bosnian, QLocale.BosniaAndHerzegowina) if language() == "bs" else QLocale(
-        QLocale.English, QLocale.UnitedKingdom)
+    loc = QLocale(QLocale.English, QLocale.UnitedKingdom)  # the app's own English: "Sat", "18 Nov", 24 h
     if dt.date() == now.date():
         return loc.toString(QTime(dt.hour, dt.minute), "HH:mm")
     day = QDate(dt.year, dt.month, dt.day)
@@ -400,6 +398,20 @@ class StorageBar(QFrame):
         super().keyPressEvent(e)
 
 
+class _RowDetail(ElidedLabel):
+    """A service row's quiet line: always one line, ending in "…" when there is no room for all of it
+    (a line that wrapped made its row, and the whole panel, taller). The row's tooltip then has it whole."""
+
+    def __init__(self) -> None:
+        super().__init__("", Qt.ElideRight)
+
+    def clipped(self) -> bool:
+        return self.fontMetrics().horizontalAdvance(self.text()) > self.contentsRect().width()
+
+    def _update_tip(self) -> None:
+        pass  # (no tooltip of its own: the row has one, wherever the pointer is on it)
+
+
 class ServiceRow(QFrame):
     """One service in the services group: icon tile, name, one line of detail, a chevron. A coloured
     dot appears only when the service needs attention."""
@@ -422,9 +434,9 @@ class ServiceRow(QFrame):
         col.setSpacing(2)
         self.name = QLabel(name)
         self.name.setObjectName("RowTitle")
-        self.detail = QLabel("")
+        self._checked = ""
+        self.detail = _RowDetail()
         self.detail.setObjectName("Muted")
-        self.detail.setWordWrap(True)
         col.addWidget(self.name)
         col.addWidget(self.detail)
         self.dot = QLabel()
@@ -444,13 +456,23 @@ class ServiceRow(QFrame):
 
     def set(self, detail: str, state: str | None, checked: str = "") -> None:
         """detail: the one quiet line; checked: when it was last checked (tooltip and screen readers)."""
-        self.detail.setText(break_at_dots(detail))
-        self.setToolTip(checked)
+        self._checked = checked
+        self.detail.setText(detail)
+        self._tip()
         self.setAccessibleName(f"{self.name.text()}: {detail}" + (f", {checked}" if checked else ""))
         if state in (None, "idle", "syncing"):  # nothing to flag: the row stays quiet
             self.dot.setStyleSheet("background: transparent;")
         else:
             self.dot.setStyleSheet(f"background: {state_color(self.c, state)}; border-radius: 4px;")
+
+    def _tip(self) -> None:
+        """The detail in full when it is cut short, then when the service was last checked."""
+        lines = [self.detail.text()] if self.detail.clipped() else []
+        self.setToolTip(plain_tip("\n".join(lines + ([self._checked] if self._checked else []))))
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        super().resizeEvent(e)
+        self._tip()  # (more or less room: the detail may be cut short now, or fit again)
 
     def mousePressEvent(self, e) -> None:  # noqa: N802
         if e.button() == Qt.LeftButton:  # (a middle or right click opened the service too)
@@ -700,7 +722,6 @@ class Flyout(QWidget):
     findMy = Signal()
     serviceClicked = Signal(str)  # "photos" | "drive" | "notes"
     folderClicked = Signal(str)  # the folder of "photos" | "drive" | "notes"
-    quitApp = Signal()
     openUpdate = Signal()
 
     WIDTH = 376
@@ -1004,7 +1025,7 @@ class Flyout(QWidget):
             self.setStyleSheet("")
             return
         from .backdrop import glass_colours
-        from .theme import accent_edges, accent_fill
+        from .theme import accent_edges, accent_fill, focus_rules
 
         g = glass_colours(self.c, QColor(self.c["bg"]).lightness() < 128)
         self.setStyleSheet(
@@ -1028,7 +1049,9 @@ class Flyout(QWidget):
             f" {accent_edges(self.c['btn'], 0.95)} }}"
             f"QToolButton#Bar[primary=\"true\"]:hover {{ background: {accent_fill(self.c['btn_hover'], 0.95)};"
             f" {accent_edges(self.c['btn_hover'], 1.0)} }}"
-            f"QFrame#Sep {{ background: {g['stroke']}; }}")
+            f"QFrame#Sep {{ background: {g['stroke']}; }}"
+            # last: the keyboard focus in its solid colours (the see-through edges above tinted it)
+            + focus_rules(self.c))
 
     def paintEvent(self, e) -> None:  # noqa: N802
         if self.glass:
@@ -1325,9 +1348,6 @@ class Flyout(QWidget):
         self._last_sync_ts = stats.get("last_sync")
         self.refresh_times()
 
-    def _service_state(self) -> str | None:
-        return None if self.state == "idle" else self.state
-
     def _render_services(self) -> None:
         s = getattr(self, "_stats", {}) or {}
         from ..ui_text import count_text as n
@@ -1421,7 +1441,7 @@ class Flyout(QWidget):
     MAX_ROWS_VISIBLE = 6
     TARGET_HEIGHT = 624  # the panel's height (less on a small screen): the same in every state
     MIN_LIST_HEIGHT = 104  # the panel keeps a calm, steady height instead of jumping with each entry
-    HELD_LIST_MIN = 56  # while open, the list may shrink this far to keep the panel's height
+    MIN_ROWS = 1  # a small screen, or a banner while open: the list gives up whole rows, down to this many
 
     def _activity_rows(self) -> list["ActivityRow"]:
         return [self._rows.itemAt(i).widget() for i in range(self._rows.count() - 1)]
@@ -1454,31 +1474,25 @@ class Flyout(QWidget):
                 row.set_thumb(img)
 
     def _error_details(self, row: "ActivityRow") -> None:
-        from PySide6.QtWidgets import QApplication, QMessageBox
+        from PySide6.QtWidgets import QApplication
 
-        box = QMessageBox(self)
-        box.setWindowTitle(t("Sync problem"))
-        box.setIcon(QMessageBox.Warning)
-        box.setTextFormat(Qt.PlainText)  # (the message names files from iCloud: never HTML)
-        box.setText(row.message)
+        from .dialogs import choose
+
         when = fmt_time(row.ts) + (f"  (×{row.count})" if row.count > 1 else "")
         network = any(w in row.message.lower() for w in ("connection", "timed out", "reach", "network",
                                                             "veza", "dohvatiti"))
-        box.setInformativeText(t("Last seen: {when}", when=when) + "\n\n" + (t(
+        text = t("Last seen: {when}", when=when) + "\n\n" + (t(
             "Skyfold tries again by itself. Most problems like this are a short break in the connection to "
-            "Apple and go away on the next sync.") if network else t("Skyfold tries again by itself.")))
-        again = box.addButton(t("Try again now"), QMessageBox.AcceptRole)
-        again.setObjectName("Primary")
-        again.style().unpolish(again)
-        again.style().polish(again)
-        copy = box.addButton(t("Copy text"), QMessageBox.ActionRole)
-        box.addButton(t("Close"), QMessageBox.RejectRole)
-        box.setDefaultButton(again)
+            "Apple and go away on the next sync.") if network else t("Skyfold tries again by itself."))
         self.hide()  # the panel closes on focus loss anyway; the dialog stands on its own
-        box.exec()
-        if box.clickedButton() is again:
+        # (the message names files from iCloud: the dialog shows plain text only, never HTML)
+        got = choose(None, t("Sync problem"), text,
+                     [("copy", t("Copy text"), ""), ("close", t("Close"), "cancel"),
+                      ("again", t("Try again now"), "primary")],
+                     heading=t("Sync problem"), detail=row.message, kind="warning", palette=self.c)
+        if got == "again":
             self.syncNow.emit()
-        elif box.clickedButton() is copy:
+        elif got == "copy":
             QApplication.clipboard().setText(f"{row.message}\n{row.ts}")
 
     def _clear_activity(self) -> None:
@@ -1529,15 +1543,21 @@ class Flyout(QWidget):
         filler.setFixedHeight(shown)  # the same height with or without entries
         room = self._limit() - (self._needed_height() - filler.height())
         if filler.height() > room:  # the list gives way first; below that the panel content scrolls
-            filler.setFixedHeight(max(room, min(filler.height(), 120)))
+            # (whole rows here too: the room left on a small screen is any number of pixels, e.g. 80 for
+            # 45 px rows on a 640 px screen at 125 %, and the list took exactly that, the last row cut)
+            filler.setFixedHeight(max(self.MIN_ROWS, room // step) * step)
+            # what is left under the last whole row: the panel fills the screen's room, and so has
+            # nowhere to grow to (one height) when a banner then takes a row
+            self._list_pad.setFixedHeight(max(0, room - filler.height()))
         held = getattr(self, "_held", None)
         if held and self.isVisible():
             # Open: the panel keeps the height it opened with, whatever comes or goes (a banner, the
             # storage details, the first entry and its "Clear"). The list gives up whole rows for what
             # needs more room; what is left over lies under it.
+            self._list_pad.setFixedHeight(0)
             over = self._needed_height() - held
             if over > 0:
-                filler.setFixedHeight(max(self.HELD_LIST_MIN, filler.height() - -(-over // step) * step))
+                filler.setFixedHeight(max(self.MIN_ROWS * step, filler.height() - -(-over // step) * step))
                 over = self._needed_height() - held
             if over < 0:
                 self._list_pad.setFixedHeight(-over)

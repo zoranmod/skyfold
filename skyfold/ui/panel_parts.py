@@ -155,10 +155,6 @@ class Thumbs(QObject):
         self._asked.clear()
 
 
-def thumb_size() -> QSize:
-    return QSize(32, 32)
-
-
 class FootTime(QWidget):
     """Beside the panel's main button: a small caption over its value ("Last checked" over
     "just now", "Started" over "22:04"), left-aligned and centred on the buttons' height."""
@@ -418,7 +414,10 @@ class SoftCard(QFrame):
         return path
 
     def paintEvent(self, _e) -> None:  # noqa: N802
-        p = QPainter(self)
+        self.paint_card(QPainter(self))
+
+    def paint_card(self, p: QPainter) -> None:
+        """The card itself, in its own coordinates (also drawn again by library_frame.PaneCorners)."""
         p.setRenderHint(QPainter.Antialiasing)
         path = self.card_path()
         if self._shade.alpha():  # a faint shadow along the bottom edge, outside the card only

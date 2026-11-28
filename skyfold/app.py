@@ -9,18 +9,17 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QThread, QTimer, Qt, QUrl, Signal
-from PySide6.QtGui import QAction, QCursor, QDesktopServices
+from PySide6.QtGui import QAction, QDesktopServices
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
-from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
+from PySide6.QtWidgets import QApplication, QMessageBox, QSystemTrayIcon
 
 from . import auth
 from .config import (APP_ID, APP_NAME, VERSION, LOG_FILE, Settings, migrate_private_files, set_start_with_windows,
                      starts_with_windows)
-from .i18n import set_language, t
+from .i18n import t
 from .ui import theme
 from .ui.dialogs import ask, inform, warn
-from .ui.dialogs import (FindMyDialog, FolderSetupDialog, LoginDialog, PendingDialog, SettingsDialog, UpdateDialog,
-                         make_popup_round)
+from .ui.dialogs import FindMyDialog, FolderSetupDialog, LoginDialog, PendingDialog, SettingsDialog, UpdateDialog
 from .ui.flyout import STATE_TITLES, Flyout
 from .ui.glow import animations_on
 from .ui.icons import app_icon, tray_icon
@@ -181,6 +180,41 @@ class _RedactEmails(logging.Filter):
 
 _MUTEX = None
 
+# How long Quit waits for work the sync worker had already started (a file on its way) once it has
+# been told to stop. The windows keep answering meanwhile. An update waits this long for the worker to
+# come to rest before it is handed to the installer; if it doesn't, the update is put off instead.
+QUIT_WAIT = 30.0
+UPDATE_WAIT = 30.0
+
+
+def _when(ready, seconds: float, then, late) -> None:
+    """Call then() as soon as ready() is true, or late() if it still isn't after `seconds`. Never
+    blocks: it looks again from the event loop every 50 ms, so the windows stay responsive."""
+    import time
+
+    deadline = time.monotonic() + seconds
+
+    def look() -> None:
+        if ready():
+            then()
+        elif time.monotonic() >= deadline:
+            late()
+        else:
+            QTimer.singleShot(50, look)
+
+    look()
+
+
+def _exit_now() -> None:
+    """Leave although the sync worker is still inside a request that doesn't end. Going through Qt's
+    normal exit would tear its thread down while it runs (a crash); this ends the process like a
+    power cut instead, which every file Skyfold writes is made for: the databases are SQLite (a
+    change that wasn't finished is rolled back when they are next opened), settings and pages are
+    written under another name and renamed, and a file half downloaded is a .skyfold-tmp- file that a
+    later sync removes."""
+    logging.shutdown()  # (the log's last lines reach the file)
+    os._exit(0)
+
 
 def _single_instance_mutex(name: str):
     """A named mutex per Windows user: the one sure "already running" signal (two quick launches can
@@ -195,25 +229,6 @@ def _single_instance_mutex(name: str):
     if handle and ctypes.get_last_error() == 183:  # ERROR_ALREADY_EXISTS
         return False
     return handle
-
-
-def _wait_for_exit(pid: int, seconds: float = 60.0) -> bool:
-    """Wait (bounded) until the process with this id has ended; False if it is still running."""
-    if sys.platform != "win32":
-        return True
-    import ctypes
-
-    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    k32.OpenProcess.restype = ctypes.c_void_p
-    k32.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
-    k32.CloseHandle.argtypes = [ctypes.c_void_p]
-    handle = k32.OpenProcess(0x00100000, False, pid)  # SYNCHRONIZE
-    if not handle:
-        return True  # already gone
-    try:
-        return k32.WaitForSingleObject(handle, int(seconds * 1000)) == 0  # WAIT_OBJECT_0
-    finally:
-        k32.CloseHandle(handle)
 
 
 def _instance_name() -> str:
@@ -589,21 +604,55 @@ class Controller(QObject):
         from . import updater
 
         dlg = UpdateDialog(self._release, updater.can_install())
+        dlg.ready.connect(lambda new: Controller._install_update(self, dlg, new))
+        self._show_dialog("update", dlg)
 
-        def ready(new) -> None:
+    def _install_update(self, dlg, new) -> None:
+        """The new version is downloaded and checked. It is handed to the installer (which swaps the
+        files once Skyfold has closed) only when the sync worker has come to rest: the running round is
+        stopped like Stop does, and what it had started gets UPDATE_WAIT seconds to end. If it is still
+        busy then, nothing is handed over: this version keeps running and syncing, and the window says
+        so. Never blocks the windows while it waits."""
+        from . import updater
+
+        worker = getattr(self, "worker", None)  # (none for a test double of the controller)
+
+        def at_rest() -> bool:
+            return worker is None or not worker.working()
+
+        def hand_over() -> None:
+            if getattr(dlg, "_cancel", False):
+                log.info("Update: the window was closed while waiting; not installed")
+                return
+            if worker is not None:
+                worker._closing = True  # from here on nothing new starts (a round beginning now ends at once)
+                if worker.working():  # one began in that very moment: put off like any busy worker
+                    worker._closing = False
+                    return put_off()
             try:
                 updater.start_install(new)
             except Exception as exc:  # noqa: BLE001
                 from .safelog import brief, describe
 
+                if worker is not None:
+                    worker._closing = False  # this version keeps running: it syncs on
                 log.error("Update couldn't be started: %s", describe(exc))
                 dlg.install_failed(t("The update couldn't be done: {error}", error=brief(exc)))
                 warn(dlg, APP_NAME, t("The update couldn't be done: {error}", error=brief(exc)))
                 return
             self.quit()
 
-        dlg.ready.connect(ready)
-        self._show_dialog("update", dlg)
+        def put_off() -> None:
+            log.warning("Update put off: the sync worker was still busy after %d s", UPDATE_WAIT)
+            dlg.install_failed(t("Skyfold is still finishing a transfer, so the update isn't installed yet. "
+                                 "Try again in a moment."))
+            req = getattr(self, "req", None)
+            if req is not None:
+                req.syncNow.emit(False)  # the round stopped for the update is taken up again
+
+        if worker is not None:
+            worker.cancel()
+        _when(at_rest, UPDATE_WAIT, hand_over, put_off)
 
     # actions --------------------------------------------------------------------
     def open_folder(self, which: str = "photos") -> None:
@@ -791,6 +840,7 @@ class Controller(QObject):
             if apple_id.lower() != (self.settings.apple_id or "").lower():
                 _close_stale_settings(self)  # it shows the other account's settings
             if self.settings.apple_id and apple_id.lower() != self.settings.apple_id.lower():
+                Controller._drop_bookmarks_copy(self)  # the other account's bookmarks: never this one's
                 turned_off = [t("Photos")] + [name for on, name in ((self.settings.drive_enabled, t("iCloud Drive")),
                                                                     (self.settings.notes_enabled, t("Notes"))) if on]
                 self.settings.drive_enabled = False
@@ -862,7 +912,6 @@ class Controller(QObject):
             # the photos folder confirmed): kept as they are now, never rolled back
             new.update_told = self.settings.update_told
             new.photos_dir_confirmed = self.settings.photos_dir_confirmed
-            language_changed = new.language != self.settings.language
             theme_changed = new.theme != self.settings.theme
             self.settings = new
             self.settings.save()
@@ -872,12 +921,6 @@ class Controller(QObject):
                 self.req.trashDrivePaths.emit(list(dlg.drive_trash))
             if theme_changed:
                 self._on_theme_changed()  # applies at once, no restart needed
-            if language_changed:
-                # labels are built once at start-up, so a new language needs a restart
-                set_language(new.language)
-                ans = ask(None, APP_NAME, t("Restart to change the language?"))
-                if ans == QMessageBox.Yes:
-                    self.restart()
 
         dlg.accepted.connect(saved)
         dlg.signOut.connect(self.sign_out)
@@ -914,20 +957,26 @@ class Controller(QObject):
 
         avatar.forget_all()  # the account picture leaves with the account
         netdiag.delete()  # and the connection diagnostics file
-        try:  # and the copy of the Safari bookmarks the browser extension reads
-            from . import bookmarks
-
-            # (under the cache's lock, after account_gen moved on in _close_photos: a read finishing
-            # now either wrote before this or sees the account is gone and writes nothing)
-            bookmarks.remove_cache()
-        except OSError as exc:
-            log.info("Bookmarks copy not removed: %s", exc.__class__.__name__)
+        # and the copy of the Safari bookmarks the browser extension reads
+        # (under the cache's lock, after account_gen moved on in _close_photos: a read finishing
+        # now either wrote before this or sees the account is gone and writes nothing)
+        Controller._drop_bookmarks_copy(self)
         self._login_api = None
         self.worker.cancel()  # stop the running pass now; the rest happens on the worker thread
         # Right now, not queued: a sign-in made while the worker is still busy must never be undone by it.
         auth.logout()
         self.req.signOut.emit()
         self.flyout.set_account("")
+
+    def _drop_bookmarks_copy(self) -> None:
+        """The browser extension's copy of the Safari bookmarks leaves with the account it was read for.
+        (If it can't be removed now, it still names its owner: the extension never gets it as another's.)"""
+        try:
+            from . import bookmarks
+
+            bookmarks.remove_cache()
+        except OSError as exc:
+            log.info("Bookmarks copy not removed: %s", exc.__class__.__name__)
 
     def open_log(self) -> None:
         """Select the log file in Explorer (robust even if no app is set up for .log files)."""
@@ -977,6 +1026,13 @@ class Controller(QObject):
         self._show_dialog("pending", dlg)
 
     def quit(self) -> None:
+        """Stop the worker, let what it had started come to an end, and only then leave. The wait
+        never blocks the windows (it used to: 3 s, after which Skyfold left with a transfer still
+        running). A worker that is still busy after QUIT_WAIT is written to the log and left behind
+        by _exit_now, which see."""
+        if getattr(self, "_quitting", False):
+            return  # (Quit again while the first one waits for the worker)
+        self._quitting = True
         self.worker._closing = True  # first: a cycle still finishing must not start new work
         from .ui.dialogs import stop_tasks
 
@@ -987,24 +1043,29 @@ class Controller(QObject):
         if toasts is not None:
             toasts.close_all()
         self.tray.hide()
-        self.thread.quit()
-        self.thread.wait(3000)
-        self.app.quit()
+        Controller._hide_windows(self)  # nothing of Skyfold stays on screen while the worker finishes
+        self.thread.quit()  # (its event loop ends once the slot running now returns)
+        drive_running = getattr(self.worker, "drive_running", lambda: False)
 
-    def restart(self) -> None:
-        """Start a fresh copy and quit this one (used after changing the language)."""
-        from PySide6.QtCore import QProcess
+        def stopped() -> bool:
+            # wait(0) only asks. Drive has a thread of its own, which has to have ended as well.
+            return bool(self.thread.wait(0)) and not drive_running()
 
-        if self.server is not None:
-            self.server.close()  # free the single-instance name for the new copy
-        # The lock itself is kept until this process has ended (Windows lets go of it then), so no
-        # other copy can start while this one is still finishing its work.
-        handover = ["--tray", "--after", str(os.getpid())]  # the new copy waits until this one has quit
-        if getattr(sys, "frozen", False):
-            QProcess.startDetached(sys.executable, handover)
-        else:
-            QProcess.startDetached(sys.executable, [str(Path(__file__).resolve().parent.parent / "run.py"), *handover])
-        self.quit()
+        def stuck() -> None:
+            log.warning("Quit: the sync worker was still busy after %d s; closing without it", QUIT_WAIT)
+            _exit_now()
+
+        _when(stopped, QUIT_WAIT, self.app.quit, stuck)
+
+    def _hide_windows(self) -> None:
+        from shiboken6 import isValid
+
+        flyout = getattr(self, "flyout", None)
+        if flyout is not None and isValid(flyout):
+            flyout.hide()
+        for dlg in list(getattr(self, "_dialogs", {}).values()):
+            if dlg is not None and isValid(dlg):
+                dlg.hide()
 
     def open_setup(self) -> None:
         """First run: ask where the gallery should live before anything is downloaded."""
@@ -1104,12 +1165,6 @@ def main() -> int:
         return 0
 
     global _MUTEX
-    if "--after" in sys.argv:  # started by a restart: the old copy must have ended first
-        try:
-            if not _wait_for_exit(int(sys.argv[sys.argv.index("--after") + 1])):
-                return 0  # it is still running: never two copies at once
-        except (IndexError, ValueError):
-            pass
     _MUTEX = _single_instance_mutex(instance)
     if _MUTEX is False:
         return _tell_running()  # Skyfold already runs for this user: show it (or quit it)
@@ -1154,7 +1209,7 @@ def main() -> int:
     for problem in _config.MIGRATION_PROBLEMS:
         log.warning("Earlier sync database not taken over: %s", problem)
     if not QSystemTrayIcon.isSystemTrayAvailable():
-        QMessageBox.critical(None, APP_NAME, t("The system tray is not available."))
+        warn(None, APP_NAME, t("The system tray is not available."), kind="error")
         return 1
 
     if _config.JOURNAL_PROBLEMS:  # opening the database now would overwrite a journal: never
@@ -1187,6 +1242,8 @@ def main() -> int:
                 if bytes(conn.readAll()).strip() == b"quit":  # `Skyfold.exe --quit`: close cleanly
                     log.info("Quit requested by another Skyfold process")
                     ctl.quit()
+                elif getattr(ctl, "_quitting", False):
+                    pass  # closing, only waiting for the worker: the panel doesn't come back
                 else:
                     ctl.flyout.show_at(ctl.tray.geometry())
 

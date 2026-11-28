@@ -530,24 +530,6 @@ class Syncer:
         if self.cancel_flag.is_set() or self.closing.is_set():
             raise Cancelled()
 
-    def _upload_progress(self, path: Path, total: int) -> Callable[[int], None]:
-        """Shows how much of a photo or video has gone, the speed and the time left (like
-        downloads); Stop works in the middle of a big video too."""
-        from .ui_text import Rate
-
-        rate, sent, shown = Rate(), [0], [0.0]
-
-        def on_bytes(k: int) -> None:
-            self._check_cancel()
-            sent[0] += k
-            now = time.monotonic()
-            if now - shown[0] < 0.5 and sent[0] < total:
-                return
-            shown[0] = now
-            rate.add(sent[0], 0)
-            self.cb.progress(sent[0], max(total, 1), upload_text(path.name, sent[0], total, rate))
-        return on_bytes
-
     def _rel_for(self, asset: RemoteAsset, res: RemoteResource) -> str:
         local = asset.date.astimezone()
         fs = self.settings.folder_structure
@@ -929,19 +911,7 @@ class Syncer:
                 # Apple ID could have used it). Files in it that this database doesn't track can't be told
                 # apart: they are never sent - by their file id and by their name.
                 tracked = self.state.paths()
-                held = []
-                for dirname, dirs, files in os.walk(self.root):
-                    dirs[:] = [d for d in dirs if not _is_link(Path(dirname) / d)]
-                    for name in files:
-                        p = Path(dirname) / name
-                        rel = p.relative_to(self.root).as_posix().lower()
-                        if rel in tracked:
-                            continue
-                        try:
-                            st = p.lstat()
-                        except OSError:
-                            continue
-                        held.append([st.st_dev, st.st_ino, rel])
+                held = self._legacy_upload_holds(tracked)
                 old = json.loads(self.state.get("upload_legacy:held") or "[]")
                 self.state.set("upload_legacy:held", json.dumps(old + held))
             with open(owner_file, "x", encoding="utf-8") as fh:
@@ -956,6 +926,26 @@ class Syncer:
                               "same drive letter, or an older copy). Syncing has stopped so nothing gets deleted "
                               "by mistake; choose the folder again in Settings."))
         self.state.set("library", library)
+
+    def _legacy_upload_holds(self, tracked: set[str]) -> list[list]:
+        """The owner marker seals this inventory. Retry if any entry cannot be classified."""
+        held = []
+        folders = [self.root]
+        while folders:
+            with os.scandir(folders.pop()) as entries:
+                for entry in entries:
+                    path = Path(entry.path)
+                    st = path.lstat()  # links, including junctions, are never followed
+                    if stat.S_ISLNK(st.st_mode) or (os.name == "nt"
+                            and st.st_reparse_tag == stat.IO_REPARSE_TAG_MOUNT_POINT):
+                        continue
+                    if stat.S_ISDIR(st.st_mode):
+                        folders.append(path)
+                    else:
+                        rel = path.relative_to(self.root).as_posix().lower()
+                        if rel not in tracked:
+                            held.append([st.st_dev, st.st_ino, rel])
+        return held
 
     def _held_ids(self) -> set:
         """(dev, ino) and ("path", rel) of files that were in an older photos folder when it was taken over."""
