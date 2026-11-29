@@ -502,3 +502,30 @@ def test_a_long_name_never_widens_the_window(shown):
     QApplication.instance().processEvents()
     assert w.minimumSizeHint().width() < 1000
     w.title_bar.grab()  # (drawn cut short with an ellipsis: no error)
+
+
+def test_settings_has_the_same_title_row_without_maximize(qapp=None):
+    """Settings draws its own title row too (one piece with its material), with minimize and close
+    only: it never had a maximize button."""
+    from skyfold.config import Settings
+    from skyfold.ui import dialogs
+
+    app = QApplication.instance() or QApplication([])
+    d = dialogs.SettingsDialog(Settings(), theme.DARK)
+    try:
+        bar = d.title_bar
+        assert isinstance(bar, wc.TitleBar) and isinstance(d, wc.OwnTitleBar)
+        assert bar.name == "Settings" and not bar.maximizable
+        d.show()
+        app.processEvents()
+        assert bar.isVisible() and bar.mapTo(d, QPoint(0, 0)) == QPoint(0, 0)
+        assert not bar.max_button.isVisible() and bar.min_button.isVisible() and bar.close_button.isVisible()
+        assert bar.zone(bar.max_button.geometry().center()) != "max"
+        bar.toggle_maximized()
+        app.processEvents()
+        assert not d.isMaximized()
+        d.apply_palette(theme.LIGHT)
+        assert bar.c is theme.LIGHT and bar.close_button.c is theme.LIGHT
+        assert bar.minimumSizeHint().width() == 2 * wc.BUTTON_WIDTH
+    finally:
+        d.close()

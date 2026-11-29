@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import ctypes
 
-from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QFontMetricsF, QPainter, QPen
 from PySide6.QtWidgets import QAbstractButton, QHBoxLayout, QSizePolicy, QWidget
 
@@ -213,10 +213,11 @@ class TitleBar(QWidget):
     """The window's title row: its icon and name, then minimize, maximize / restore and close. It has
     no background of its own: the window's material (or its plain theme colour) shows through."""
 
-    def __init__(self, window: QWidget, name: str, palette: dict | None = None) -> None:
+    def __init__(self, window: QWidget, name: str, palette: dict | None = None, maximizable: bool = True) -> None:
         super().__init__(window)
         self.setObjectName("TitleRow")
         self.name = name
+        self.maximizable = maximizable  # (Settings: no maximize button, as before)
         self.c: dict = palette or {}
         self.setFixedHeight(TITLE_HEIGHT)
         self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)  # (the name never widens the window)
@@ -232,10 +233,11 @@ class TitleBar(QWidget):
         self.min_button.clicked.connect(window.showMinimized)
         self.max_button.clicked.connect(self.toggle_maximized)
         self.close_button.clicked.connect(window.close)
+        self.max_button.setVisible(maximizable)
         self.apply_palette(self.c)
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802
-        return QSize(3 * BUTTON_WIDTH, TITLE_HEIGHT)
+        return QSize((3 if self.maximizable else 2) * BUTTON_WIDTH, TITLE_HEIGHT)
 
     def apply_palette(self, palette: dict) -> None:
         self.c = palette
@@ -245,6 +247,8 @@ class TitleBar(QWidget):
 
     def toggle_maximized(self) -> None:
         win = self.window()
+        if not self.maximizable:
+            return
         if win.isMaximized():
             win.showNormal()
         else:
@@ -512,7 +516,7 @@ class NativeChrome:
         maximized = bool(u.IsZoomed(hwnd))
         on, off = 0x0, 0x1  # MF_ENABLED, MF_GRAYED (by command)
         for command, enabled in ((0xF120, maximized), (0xF010, not maximized), (0xF000, not maximized),
-                                 (0xF020, True), (0xF030, not maximized), (0xF060, True)):
+                                 (0xF020, True), (0xF030, not maximized and self.bar.maximizable), (0xF060, True)):
             u.EnableMenuItem(menu, command, on if enabled else off)  # SC_RESTORE, MOVE, SIZE, MINIMIZE, MAXIMIZE, CLOSE
         u.SetMenuDefaultItem(menu, 0xF060, False)
         command = u.TrackPopupMenu(menu, 0x0100 | 0x0002, x, y, 0, hwnd, None)  # TPM_RETURNCMD | TPM_RIGHTBUTTON
@@ -531,3 +535,66 @@ class NativeChrome:
                 _user32().SetWindowPos(hwnd, None, 0, 0, 0, 0, flags)
         except Exception:  # noqa: BLE001 - Windows' own title bar stays
             pass
+
+
+# --- a window with the title row ---------------------------------------------------------------------
+class OwnTitleBar:
+    """Mixin for a top-level window (before its Qt base class) that draws its own title row: Photos,
+    Notes and Settings. The window calls make_title_bar(name) and puts the row at the top of its layout."""
+
+    title_bar: TitleBar | None = None
+    _chrome: NativeChrome | None = None
+
+    def make_title_bar(self, name: str, maximizable: bool = True) -> TitleBar:
+        self.title_bar = TitleBar(self, name, getattr(self, "c", None), maximizable=maximizable)
+        self._chrome = NativeChrome(self, self.title_bar)
+        return self.title_bar
+
+    def nativeEvent(self, event_type, message):  # noqa: N802
+        chrome = self._chrome
+        if chrome is not None and event_type == b"windows_generic_MSG":
+            try:
+                answer = chrome.handle(message)
+            except Exception:  # noqa: BLE001 - never out of a Windows message: Windows' own answer stands
+                answer = None
+            if answer is not None:
+                return True, answer
+        return False, 0
+
+    def changeEvent(self, event) -> None:  # noqa: N802
+        super().changeEvent(event)
+        bar = self.title_bar
+        if bar is None:
+            return
+        if event.type() == QEvent.WindowStateChange:
+            bar.sync()
+        elif event.type() == QEvent.ActivationChange:
+            bar.update()  # (in the background: a quieter name and signs, as Windows' own title bars)
+            for button in (bar.min_button, bar.max_button, bar.close_button):
+                button.update()
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        if self.title_bar is not None:
+            self.title_bar.sync()
+            self._keep_asked_size()
+
+    def setVisible(self, visible: bool) -> None:  # noqa: N802
+        if visible and not self.testAttribute(Qt.WA_WState_Created):
+            self._asked_size = self.size()  # (Windows' window is made now: see _keep_asked_size)
+        super().setVisible(visible)
+
+    def _keep_asked_size(self) -> None:
+        """Qt makes Windows' window as tall as the size it was given and a Windows title bar together.
+        Without that title bar the content came out a title bar taller than asked: put back here,
+        before the window is first seen (from then on Qt measures the frame as it really is)."""
+        asked, self._asked_size = getattr(self, "_asked_size", None), None
+        if asked is None or not native_window() or self.isMaximized() or self.isFullScreen():
+            return
+        if self.width() == asked.width() and 0 < self.height() - asked.height() <= 80:
+            self.resize(asked)
+
+    def event(self, event) -> bool:
+        if event.type() == QEvent.WinIdChange and self._chrome is not None:
+            self._chrome.frame_changed()  # Windows' window was just made: without its caption from the start
+        return super().event(event)
