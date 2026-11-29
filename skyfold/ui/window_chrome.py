@@ -108,6 +108,7 @@ class CaptionButton(QAbstractButton):
         self.kind = kind
         self.c: dict = {}
         self._nc_hover = self._nc_down = False  # (the maximize button: driven by Windows' messages)
+        self._keyboard = False  # the keyboard brought the focus here (Tab): only then the ring shows
         self.setFixedSize(BUTTON_WIDTH, TITLE_HEIGHT)
         self.setFocusPolicy(Qt.TabFocus)
         self.setAttribute(Qt.WA_Hover)
@@ -135,6 +136,16 @@ class CaptionButton(QAbstractButton):
 
     def pressed(self) -> bool:
         return self._nc_down or self.isDown()
+
+    def focusInEvent(self, e) -> None:  # noqa: N802
+        self._keyboard = e.reason() in (Qt.TabFocusReason, Qt.BacktabFocusReason)
+        super().focusInEvent(e)
+        self.update()
+
+    def focusOutEvent(self, e) -> None:  # noqa: N802
+        self._keyboard = False
+        super().focusOutEvent(e)
+        self.update()
 
     def enterEvent(self, e) -> None:  # noqa: N802
         self.update()
@@ -173,7 +184,7 @@ class CaptionButton(QAbstractButton):
         layer, sign = self.colours()
         if layer is not None:
             p.fillRect(self.rect(), layer)
-        if self.hasFocus():  # (reached with Tab only: the ring of the app's quiet buttons)
+        if self.hasFocus() and self._keyboard:  # (reached with Tab only: the ring of the app's quiet buttons)
             p.setRenderHint(QPainter.Antialiasing)
             p.setPen(QPen(QColor(self.c.get("focus_ring", "#ffffff")), 1.5))
             p.setBrush(Qt.NoBrush)
@@ -260,6 +271,12 @@ class TitleBar(QWidget):
         win = self.window()
         self.max_button.set_kind("restore" if win.isMaximized() else "max")
         self.max_button.set_nc_state(False, False)
+        for button in (self.min_button, self.max_button, self.close_button):
+            # (minimized from its button, the window never heard the pointer leave it: back on the
+            # screen, minimize still looked hovered. The next move over a button lights it again.)
+            button.setAttribute(Qt.WA_UnderMouse, False)
+            button.setDown(False)
+            button.update()
         self.setVisible(not win.isFullScreen())
         self.update()
 
@@ -540,7 +557,9 @@ class NativeChrome:
 # --- a window with the title row ---------------------------------------------------------------------
 class OwnTitleBar:
     """Mixin for a top-level window (before its Qt base class) that draws its own title row: Photos,
-    Notes and Settings. The window calls make_title_bar(name) and puts the row at the top of its layout."""
+    Notes and Settings. The window calls make_title_bar(name) AFTER building its content and inserts
+    the row at the top of its layout: made last, its buttons are last for Tab, so the window never
+    opens with the keyboard (and a ring) on minimize."""
 
     title_bar: TitleBar | None = None
     _chrome: NativeChrome | None = None

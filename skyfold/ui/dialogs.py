@@ -1135,8 +1135,6 @@ class SettingsDialog(OwnTitleBar, _Dialog):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
-        # its own title row on the window's material, as in Photos and Notes (no Windows title bar)
-        outer.addWidget(self.make_title_bar(t("Settings"), maximizable=False))
         main = QHBoxLayout()
         main.setSpacing(0)
         outer.addLayout(main, 1)
@@ -1190,6 +1188,9 @@ class SettingsDialog(OwnTitleBar, _Dialog):
         for b in self.findChildren(QPushButton):  # Enter in a field never presses a button by itself
             b.setAutoDefault(False)
             b.setDefault(False)
+        # its own title row on the window's material, as in Photos and Notes (no Windows title bar);
+        # made last so its buttons come last for Tab (see window_chrome.OwnTitleBar)
+        outer.insertWidget(0, self.make_title_bar(t("Settings"), maximizable=False))
         self._fit_to_pages(nav_pane, footer)
 
     def keyPressEvent(self, e) -> None:  # noqa: N802
