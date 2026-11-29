@@ -2,6 +2,16 @@
 
 All notable changes to Skyfold are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.2.3] - 2026-11-29
+
+### Changed
+- **A new tray menu (right-click on the icon)** in the tray panel's style: a header with Skyfold's tile and the sync status in its colour, the items in groups with tinted icon tiles (Photos, Notes and Find My in their colours), a Quit that turns red only under the pointer, on the panel's see-through material in every theme. It still works with the keyboard and screen readers.
+- **The menu and the panel open in the same place:** centred on the click, just above the taskbar (10 px from the work area's edges, scaled for that monitor), never in or on the taskbar. Opened from the keyboard (Win+B, Enter), the panel opens at the icon.
+- **Settings in one piece:** like Photos and Notes, Settings draws its own title row (minimize and close) on its material instead of Windows' title bar. It is no taller on the screen than before.
+
+### Fixed
+- A window with its own title row opens with the keyboard in its content: Settings no longer opened with minimize highlighted, and back from minimized no caption button still looks hovered.
+
 ## [1.2.2] - 2026-11-29
 
 ### Changed
