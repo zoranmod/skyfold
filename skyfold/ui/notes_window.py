@@ -1091,7 +1091,11 @@ class NotesWindow(LibraryDialog):
         self.indexer.done.connect(self._on_index_done)
 
         # the design's frame: the sidebar on the window's material, the content on one raised layer
-        lay = QVBoxLayout(self)
+        # (above them the window's own title row: there is no Windows title bar)
+        frame = QVBoxLayout(self)
+        frame.setContentsMargins(0, 0, 0, 0)
+        frame.setSpacing(0)
+        lay = QVBoxLayout()
         lay.setContentsMargins(0, 0, 8, 8)
         lay.setSpacing(0)
         self.search = QLineEdit()
@@ -1237,6 +1241,9 @@ class NotesWindow(LibraryDialog):
         QWidget.setTabOrder(self.search, self.notes)
         QWidget.setTabOrder(self.notes, self.sorter)
         lay.addWidget(self.split, 1)
+        frame.addLayout(lay, 1)
+        # (made last: Tab reaches minimize, maximize and close after everything else)
+        frame.insertWidget(0, self.make_title_bar(t("Notes")))
         self.resize(1120, 720)
 
         self.folders.currentItemChanged.connect(self._on_folder)
@@ -1910,6 +1917,7 @@ class NotesWindow(LibraryDialog):
     def _apply(self, palette: dict[str, str]) -> None:
         c = self.c = palette
         self.search_field.apply_palette(c)
+        self.title_bar.apply_palette(c)
         self.notes.setStyleSheet("QListWidget{background:transparent;border:none;outline:0}"
                                  "QListWidget::item{border:none;background:transparent}")
         self.reader.setStyleSheet(f"QTextBrowser{{background:transparent;border:none;padding:0;"

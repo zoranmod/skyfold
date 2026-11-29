@@ -178,7 +178,7 @@ def test_panel_keeps_the_reason_a_pass_ended(panel):
 
     panel.set_state("idle", t("Everything is in sync."))  # the usual end: the usual look
     assert panel.status_title.text() == t("Up to date")
-    assert panel.status_text.text() == t("{names} and {last} are in step with iCloud.",
+    assert panel.status_text.text() == t("{names} and {last} are in sync.",
                                          names=", ".join([t("Photos"), t("iCloud Drive")]), last=t("Notes"))
 
 

@@ -2,6 +2,13 @@
 
 All notable changes to Skyfold are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.2.2] - 2026-11-29
+
+### Changed
+- **Photos and Notes in one piece.** The windows no longer have Windows' separate title bar: they draw their own title row (icon, name, minimize, maximize and close) on the same see-through material as the rest of the window. Dragging, double-click to maximize, Snap and Snap Layouts, Win+arrow keys, resizing from every edge and the window menu (right-click or Alt+Space) work as before.
+- **A taller tray panel.** About five entries of recent activity fit instead of three.
+- **A one-row status card.** "Up to date" is as tall as a service row, and its text stays on one line ("Photos, iCloud Drive and Notes are in sync."); a longer text ends in "…" and shows in full in its tooltip.
+
 ## [1.2.1] - 2026-11-28
 
 ### Changed

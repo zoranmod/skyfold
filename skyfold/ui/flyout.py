@@ -851,19 +851,21 @@ class Flyout(QWidget):
         card.setObjectName("Card")
         self.status_card = card
         cl = QVBoxLayout(card)
-        cl.setContentsMargins(12, 10, 12, 10)
+        cl.setContentsMargins(12, 8, 12, 8)
         cl.setSpacing(8)
-        card.setFixedHeight(72)  # one height in every state: the panel never moves
+        # one height in every state, the same as a service row below it: the panel never moves, and the
+        # room goes to the recent activity
+        card.setFixedHeight(58)
         row = QHBoxLayout()
         row.setSpacing(12)
-        self.badge = StateBadge(palette)
+        self.badge = StateBadge(palette, 38)
         row.addWidget(self.badge, 0, Qt.AlignVCenter)
         txt = QVBoxLayout()
         txt.setSpacing(1)
         txt.addStretch(1)
         self.status_title = QLabel(STATE_TITLES["idle"])
         self.status_title.setObjectName("HeroTitle")
-        self.status_text = TwoLineLabel("")  # two lines at most; the whole text in its tooltip
+        self.status_text = TwoLineLabel("", lines=1)  # one line, ending in "…"; the whole text in its tooltip
         self.status_text.setObjectName("HeroText")
         txt.addWidget(self.status_title)
         txt.addWidget(self.status_text)
@@ -1225,9 +1227,9 @@ class Flyout(QWidget):
             names = [t("Photos")] + ([t("iCloud Drive")] if s.get("drive_enabled") else []) + \
                 ([t("Notes")] if s.get("notes_enabled") else [])
             if len(names) == 1:
-                self.status_text.setText(t("Your photos are in step with iCloud."))
+                self.status_text.setText(t("Your photos are in sync."))
             else:
-                self.status_text.setText(t("{names} and {last} are in step with iCloud.",
+                self.status_text.setText(t("{names} and {last} are in sync.",
                                            names=", ".join(names[:-1]), last=names[-1]))
             self.status_text.show()
 
@@ -1439,7 +1441,7 @@ class Flyout(QWidget):
         self._size_list()
 
     MAX_ROWS_VISIBLE = 6
-    TARGET_HEIGHT = 624  # the panel's height (less on a small screen): the same in every state
+    TARGET_HEIGHT = 720  # the panel's height (less on a small screen): the same in every state
     MIN_LIST_HEIGHT = 104  # the panel keeps a calm, steady height instead of jumping with each entry
     MIN_ROWS = 1  # a small screen, or a banner while open: the list gives up whole rows, down to this many
 

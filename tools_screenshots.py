@@ -18,7 +18,9 @@ from PySide6.QtGui import QFontDatabase  # noqa: E402
 from PySide6.QtWidgets import QApplication, QTreeWidgetItem  # noqa: E402
 
 app = QApplication([])
-for f in ("SegUIVar.ttf", "segoeui.ttf", "segoeuib.ttf", "seguisb.ttf", "seguisym.ttf", "seguiemj.ttf"):
+# (SegoeIcons / segmdl2: Windows' icon fonts, for the caption buttons of Photos and Notes)
+for f in ("SegUIVar.ttf", "segoeui.ttf", "segoeuib.ttf", "seguisb.ttf", "seguisym.ttf", "seguiemj.ttf",
+          "SegoeIcons.ttf", "segmdl2.ttf"):
     p = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts" / f
     if p.exists():
         QFontDatabase.addApplicationFont(str(p))
@@ -190,7 +192,8 @@ def save(widget, name: str) -> None:
         light = QColor(c.get("bg", "#000000")).lightness() > 128
         oled = c.get("bg") == "#000000"
         framed = not bool(widget.windowFlags() & Qt.FramelessWindowHint)
-        title = widget.windowTitle() if framed else None
+        # (Photos and Notes draw their own title row: no Windows title bar is added above them)
+        title = widget.windowTitle() if framed and getattr(widget, "title_bar", None) is None else None
         veil = None if framed else backdrop.rgba(backdrop.glass_colours(c, not light)["tint"])
         _on_glass(shot, title, light, oled, veil).save(str(OUT / name))
         print(name, widget.width(), widget.height(), "(on glass)")
@@ -222,7 +225,9 @@ def flyout(mode: str) -> None:
     f.set_account(EMAIL)
     for kind, msg, mins in reversed([("download", "Drive: downloaded: Projects/Budget 2026.xlsx", 0),
                                      ("upload", "Drive: uploaded: Documents/Letter.docx", 4),
-                                     ("trash", "Deleted on this PC (Recycle Bin): 2026/11/IMG_2048.HEIC", 52)]):
+                                     ("download", "Drive: downloaded: Recipes/Pancakes.pdf", 18),
+                                     ("trash", "Deleted on this PC (Recycle Bin): 2026/11/IMG_2048.HEIC", 52),
+                                     ("download", "Drive: downloaded: Garden/Spring planting.docx", 75)]):
         f.add_activity((NOW - timedelta(minutes=mins)).isoformat(), kind, msg, "C:/x")
     f.set_state("idle", "")
     f._anchor = None
@@ -354,7 +359,7 @@ def notes_window(mode: str, name: str) -> None:
             f.write_text(polish_note_html(body.replace("../_assets", up + "_assets"), up + "Notes.html",
                                           "All notes", nid), encoding="utf-8")
     w = NotesWindow(c, lambda: (st, root))
-    w.resize(1180, 720)
+    w.resize(1180, 752)  # (its own 32 px title row and 720 px under it: the picture's size as before)
     w.show()
     end = time.time() + 5
     while w.indexing and time.time() < end:
@@ -406,7 +411,7 @@ def photos_window(mode: str, name: str) -> None:
             img.save(str(root / rel))
         st.add_file(FileRow(f"A{i}", "original", rel, 1000, False, when.isoformat()), when.isoformat())
     w = PhotosWindow(c, lambda: (st, root), lambda: SimpleNamespace(delete_pc_to_cloud=True))
-    w.resize(1180, 720)
+    w.resize(1180, 752)  # (its own 32 px title row and 720 px under it: the picture's size as before)
     w.show()
     end = time.time() + 6
     while time.time() < end and len(getattr(w.model, "items", [])) < 48:
@@ -424,15 +429,18 @@ def update_window() -> None:
 
     c = use("dark")
     notes = "\n".join([
-        "## Safer, smaller, smoother", "",
-        "- Locked notes and Safari bookmarks are handled more carefully.",
-        "- New message windows in Skyfold's style.",
-        "- A smaller download: about 44 MB.", "",
-        "## Smaller things", "",
-        "- Smoother Photos on large screens.",
-        "- Quit waits for a started transfer."])
-    rel = Release("1.2.1", notes, "https://github.com/zoranmod/skyfold/releases/tag/v1.2.1", "", "")
-    save(dialogs.UpdateDialog(rel, True, c), "update.png")
+        "## One-piece windows", "",
+        "- Photos and Notes draw their own title row on the same see-through material.",
+        "- Snap, Snap Layouts and resizing work as before.", "",
+        "## A taller tray panel", "",
+        "- More of your recent activity fits.",
+        "- The status card is one row, its text one line."])
+    rel = Release("1.2.2", notes, "https://github.com/zoranmod/skyfold/releases/tag/v1.2.2", "", "")
+    have, dialogs.VERSION = dialogs.VERSION, "1.2.1"  # (the version before it, as a user would see it)
+    try:
+        save(dialogs.UpdateDialog(rel, True, c), "update.png")
+    finally:
+        dialogs.VERSION = have
 
 
 flyout("light")
