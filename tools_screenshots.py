@@ -429,15 +429,18 @@ def update_window() -> None:
 
     c = use("dark")
     notes = "\n".join([
-        "## Safer, smaller, smoother", "",
-        "- Locked notes and Safari bookmarks are handled more carefully.",
-        "- New message windows in Skyfold's style.",
-        "- A smaller download: about 44 MB.", "",
-        "## Smaller things", "",
-        "- Smoother Photos on large screens.",
-        "- Quit waits for a started transfer."])
-    rel = Release("1.2.1", notes, "https://github.com/zoranmod/skyfold/releases/tag/v1.2.1", "", "")
-    save(dialogs.UpdateDialog(rel, True, c), "update.png")
+        "## One-piece windows", "",
+        "- Photos and Notes draw their own title row on the same see-through material.",
+        "- Snap, Snap Layouts and resizing work as before.", "",
+        "## A taller tray panel", "",
+        "- More of your recent activity fits.",
+        "- The status card is one row, its text one line."])
+    rel = Release("1.2.2", notes, "https://github.com/zoranmod/skyfold/releases/tag/v1.2.2", "", "")
+    have, dialogs.VERSION = dialogs.VERSION, "1.2.1"  # (the version before it, as a user would see it)
+    try:
+        save(dialogs.UpdateDialog(rel, True, c), "update.png")
+    finally:
+        dialogs.VERSION = have
 
 
 flyout("light")
