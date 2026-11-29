@@ -222,7 +222,9 @@ def flyout(mode: str) -> None:
     f.set_account(EMAIL)
     for kind, msg, mins in reversed([("download", "Drive: downloaded: Projects/Budget 2026.xlsx", 0),
                                      ("upload", "Drive: uploaded: Documents/Letter.docx", 4),
-                                     ("trash", "Deleted on this PC (Recycle Bin): 2026/11/IMG_2048.HEIC", 52)]):
+                                     ("download", "Drive: downloaded: Recipes/Pancakes.pdf", 18),
+                                     ("trash", "Deleted on this PC (Recycle Bin): 2026/11/IMG_2048.HEIC", 52),
+                                     ("download", "Drive: downloaded: Garden/Spring planting.docx", 75)]):
         f.add_activity((NOW - timedelta(minutes=mins)).isoformat(), kind, msg, "C:/x")
     f.set_state("idle", "")
     f._anchor = None
