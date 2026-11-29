@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 from ..config import APP_NAME
 from ..i18n import t
 from ..worker import fmt_time
+from . import placement
 from .icons import STATE_COLORS, glyph
 from .panel_parts import (CenteredButton, LogoTile, RowScroll, SoftCard, StateBadge, Thumbs, TintTile, TwoLineLabel,
                           rounded, tint)
@@ -1573,17 +1574,19 @@ class Flyout(QWidget):
 
     # placement -----------------------------------------------------------------
     def _screen(self):
-        """The screen the panel opens on: the tray icon's, not wherever the window was last."""
-        anchor = getattr(self, "_anchor", None)
-        screen = QGuiApplication.screenAt(anchor.center()) if anchor else None
-        return screen or self.screen() or QGuiApplication.primaryScreen()
+        """The screen the panel opens on: the one the tray icon was clicked on, not wherever the
+        window was last."""
+        click = getattr(self, "_click", None)
+        if click is not None:
+            return placement.screen_at(click)
+        return self.screen() or QGuiApplication.primaryScreen()
 
     def _limit(self) -> int:
-        return self._screen().availableGeometry().height() - 24
+        return self._screen().availableGeometry().height() - 2 * placement.GAP
 
     def _fit_width(self) -> None:
         """At most 376 px, never wider than the screen (e.g. a small display at 225 %)."""
-        w = max(200, min(Flyout.WIDTH, self._screen().availableGeometry().width() - 24))
+        w = max(200, min(Flyout.WIDTH, self._screen().availableGeometry().width() - 2 * placement.GAP))
         if w != self.WIDTH or self.width() != w:
             self.WIDTH = w
             self.setFixedWidth(w)
@@ -1608,35 +1611,33 @@ class Flyout(QWidget):
             self._place()
             QTimer.singleShot(0, self, self._place)  # again once Qt has applied the new size
 
-    def _place(self, anchor: QRect | None = None) -> None:
+    def _place(self, anchor: QPoint | QRect | None = None) -> None:
+        """The one rule for what opens from the tray icon (placement.place): centred on the click,
+        above it, inside the work area of the click's screen with a 10 px gap. anchor: a new click
+        (a QPoint) or the tray icon's rectangle; None keeps the point the panel opened at."""
         if anchor is not None:
-            self._anchor = anchor
-        anchor = getattr(self, "_anchor", None)
+            self._click = self._click_from(anchor)
         screen = self._screen()
         avail = screen.availableGeometry()
-        full = screen.geometry()
-        if self.height() > avail.height() - 24:  # (adjustSize() would undo the exact size _fit() set)
-            self.resize(self.width(), avail.height() - 24)
-        w, h = self.width(), self.height()
-        margin = 12
-        # Taskbar position decides which corner we pop out of.
-        if avail.bottom() < full.bottom():  # taskbar at bottom
-            x = (anchor.center().x() - w // 2) if anchor else avail.right() - w - margin
-            y = avail.bottom() - h - margin
-        elif avail.top() > full.top():  # top
-            x = (anchor.center().x() - w // 2) if anchor else avail.right() - w - margin
-            y = avail.top() + margin
-        elif avail.left() > full.left():  # left
-            x = avail.left() + margin
-            y = avail.bottom() - h - margin
-        else:
-            x = avail.right() - w - margin
-            y = avail.bottom() - h - margin
-        x = max(avail.left() + margin, min(x, avail.right() - w - margin))
-        y = max(avail.top() + margin, min(y, avail.bottom() - h - margin))
-        self.move(QPoint(x, y))
+        limit = avail.height() - 2 * placement.GAP
+        if self.height() > limit:  # (adjustSize() would undo the exact size _fit() set)
+            self.resize(self.width(), limit)
+        click = getattr(self, "_click", None)
+        if click is None:  # opened with nothing to point at: the work area's bottom right corner
+            click = placement.click_point(None, screen)
+        self.move(placement.place(self.size(), click, avail))
 
-    def toggle(self, anchor: QRect | None) -> None:
+    @staticmethod
+    def _click_from(anchor: QPoint | QRect | None) -> QPoint | None:
+        """The click itself, or the centre of the tray icon's rectangle; None for neither (also a
+        rectangle Windows did not give: empty or invalid)."""
+        if isinstance(anchor, QPoint):
+            return QPoint(anchor)
+        if isinstance(anchor, QRect) and anchor.isValid() and not anchor.isEmpty():
+            return anchor.center()
+        return None
+
+    def toggle(self, anchor: QPoint | QRect | None) -> None:
         """Tray click: open, or close if open. Clicking the tray icon first takes focus away from
         the panel (which hides it), so a click right after that means "close", not "open again"."""
         if self.isVisible():
@@ -1644,13 +1645,14 @@ class Flyout(QWidget):
         elif time.monotonic() - getattr(self, "_hidden_at", 0.0) > 0.4:
             self.show_at(anchor)
 
-    def show_at(self, anchor: QRect | None) -> None:
-        if anchor is not None and anchor.isValid() and not anchor.isEmpty():
-            self._anchor = anchor  # sized for the screen it opens on
+    def show_at(self, anchor: QPoint | QRect | None) -> None:
+        """anchor: where the tray icon was clicked (a QPoint), or, opened without a click (the menu's
+        "Show", a notification, start-up), the tray icon's rectangle."""
+        self._click = self._click_from(anchor)  # first: the panel is sized for the screen it opens on
         self.refresh_times()
         self.refresh_activity_times()
         self._size_list()
-        self._place(anchor if anchor and anchor.isValid() and not anchor.isEmpty() else None)
+        self._place()
         if self.glass:
             from .backdrop import blur_behind, glass_colours
 

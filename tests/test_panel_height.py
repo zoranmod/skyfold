@@ -217,7 +217,7 @@ def test_on_any_screen_the_list_shows_whole_rows_and_the_panel_keeps_one_height(
     f._screen = lambda: screen
     f.show_at(None)
     _pump(qapp)
-    limit = screen.availableGeometry().height() - 24
+    limit = screen.availableGeometry().height() - 20  # (10 px above and below: ui/placement.py)
     seen = {}
 
     def check(name: str) -> None:

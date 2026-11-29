@@ -47,6 +47,7 @@ from ..safelog import brief, describe
 from .icons import app_icon, draw_logo, glyph
 from .panel_parts import SoftCard
 from .safe_text import plain_tip
+from .window_chrome import TITLE_HEIGHT, OwnTitleBar
 
 log = logging.getLogger(__name__)
 
@@ -1105,7 +1106,7 @@ def _nav_color(c: dict[str, str], glyph_name: str) -> str:
     return service_color(c, glyph_name) or c["muted"]
 
 
-class SettingsDialog(_Dialog):
+class SettingsDialog(OwnTitleBar, _Dialog):
     """Left navigation (General · Syncing · Photos · iCloud Drive · Notes · Bookmarks · About) with one
     page each, every option on its own card, as in Windows 11's Settings."""
 
@@ -1187,6 +1188,9 @@ class SettingsDialog(_Dialog):
         for b in self.findChildren(QPushButton):  # Enter in a field never presses a button by itself
             b.setAutoDefault(False)
             b.setDefault(False)
+        # its own title row on the window's material, as in Photos and Notes (no Windows title bar);
+        # made last so its buttons come last for Tab (see window_chrome.OwnTitleBar)
+        outer.insertWidget(0, self.make_title_bar(t("Settings"), maximizable=False))
         self._fit_to_pages(nav_pane, footer)
 
     def keyPressEvent(self, e) -> None:  # noqa: N802
@@ -1217,10 +1221,15 @@ class SettingsDialog(_Dialog):
             hint = body.sizeHint()
             need_w = max(need_w, nav_pane.width() + hint.width() + 24)
             need_h = max(need_h, hint.height() + footer.sizeHint().height() + 4)
-        self.resize(*_fit_screen(need_w, need_h))
+        # (the title row is the window's own now: it takes the room Windows' title bar took above the
+        # window, so the window is no taller on the screen than before)
+        w, h = _fit_screen(need_w, need_h)
+        self.resize(w, h + TITLE_HEIGHT)
 
     def apply_palette(self, palette: dict[str, str]) -> None:
         self.c = palette
+        if self.title_bar is not None:
+            self.title_bar.apply_palette(palette)
         if self.glass and self.isVisible():
             self._material()
         for i in range(self.nav.count()):

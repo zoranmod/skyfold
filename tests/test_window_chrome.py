@@ -502,3 +502,60 @@ def test_a_long_name_never_widens_the_window(shown):
     QApplication.instance().processEvents()
     assert w.minimumSizeHint().width() < 1000
     w.title_bar.grab()  # (drawn cut short with an ellipsis: no error)
+
+
+def test_settings_has_the_same_title_row_without_maximize(qapp=None):
+    """Settings draws its own title row too (one piece with its material), with minimize and close
+    only: it never had a maximize button."""
+    from skyfold.config import Settings
+    from skyfold.ui import dialogs
+
+    app = QApplication.instance() or QApplication([])
+    d = dialogs.SettingsDialog(Settings(), theme.DARK)
+    try:
+        bar = d.title_bar
+        assert isinstance(bar, wc.TitleBar) and isinstance(d, wc.OwnTitleBar)
+        assert bar.name == "Settings" and not bar.maximizable
+        d.show()
+        app.processEvents()
+        assert bar.isVisible() and bar.mapTo(d, QPoint(0, 0)) == QPoint(0, 0)
+        # it opens with the keyboard in its content, not on minimize (with a ring): the buttons are last
+        buttons = [bar.min_button, bar.max_button, bar.close_button]
+        assert app.focusWidget() not in buttons and d.focusWidget() not in buttons
+        chain, widget = [], d.nextInFocusChain()
+        while widget is not d and widget not in chain:
+            chain.append(widget)
+            widget = widget.nextInFocusChain()
+        stops = [x for x in chain if x.focusPolicy() & Qt.TabFocus and x.isVisibleTo(d)]
+        assert stops[-2:] == [bar.min_button, bar.close_button] and len(stops) > 2
+        bar.min_button.setFocus(Qt.MouseFocusReason)  # (not the keyboard: no ring)
+        assert not bar.min_button._keyboard
+        d.nav.setFocus(Qt.OtherFocusReason)
+        bar.min_button.setFocus(Qt.TabFocusReason)
+        app.processEvents()
+        assert bar.min_button._keyboard
+        assert not bar.max_button.isVisible() and bar.min_button.isVisible() and bar.close_button.isVisible()
+        assert bar.zone(bar.max_button.geometry().center()) != "max"
+        bar.toggle_maximized()
+        app.processEvents()
+        assert not d.isMaximized()
+        d.apply_palette(theme.LIGHT)
+        assert bar.c is theme.LIGHT and bar.close_button.c is theme.LIGHT
+        assert bar.minimumSizeHint().width() == 2 * wc.BUTTON_WIDTH
+    finally:
+        d.close()
+
+
+def test_minimize_does_not_stay_lit_after_the_window_comes_back(shown):
+    """Minimized from its button, the window never hears the pointer leave it: shown again, the
+    button must not still look hovered."""
+    app = QApplication.instance()
+    w = shown("photos")
+    bar = w.title_bar
+    bar.min_button.setAttribute(Qt.WA_UnderMouse, True)
+    assert bar.min_button.hot()
+    w.showMinimized()
+    app.processEvents()
+    w.showNormal()
+    app.processEvents()
+    assert not bar.min_button.hot() and bar.min_button.colours()[0] is None

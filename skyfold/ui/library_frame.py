@@ -12,6 +12,7 @@ from .panel_parts import SoftCard
 from .pills import _ui
 from .settings_parts import IconLabel
 from .theme import focus_rules
+from .window_chrome import OwnTitleBar
 
 
 def count_font(base: QFont) -> QFont:
@@ -21,71 +22,15 @@ def count_font(base: QFont) -> QFont:
     return font
 
 
-class LibraryDialog(_Dialog):
+class LibraryDialog(OwnTitleBar, _Dialog):
+    """Photos and Notes: their own title row (window_chrome.OwnTitleBar) on the window's material."""
+
     GLASS = True
 
     def __init__(self, title: str) -> None:
         super().__init__(title)
         self.title_bar = None
         self._chrome = None
-
-    def make_title_bar(self, name: str):
-        """The window's own title row (see window_chrome): its icon and name, minimize, maximize and
-        close, on the window's material. The window puts it at the top of its layout."""
-        from .window_chrome import NativeChrome, TitleBar
-
-        self.title_bar = TitleBar(self, name, getattr(self, "c", None))
-        self._chrome = NativeChrome(self, self.title_bar)
-        return self.title_bar
-
-    def nativeEvent(self, event_type, message):  # noqa: N802
-        chrome = getattr(self, "_chrome", None)
-        if chrome is not None and event_type == b"windows_generic_MSG":
-            try:
-                answer = chrome.handle(message)
-            except Exception:  # noqa: BLE001 - never out of a Windows message: Windows' own answer stands
-                answer = None
-            if answer is not None:
-                return True, answer
-        return False, 0
-
-    def changeEvent(self, event) -> None:  # noqa: N802
-        super().changeEvent(event)
-        bar = getattr(self, "title_bar", None)
-        if bar is None:
-            return
-        if event.type() == QEvent.WindowStateChange:
-            bar.sync()
-        elif event.type() == QEvent.ActivationChange:
-            bar.update()  # (in the background: a quieter name and signs, as Windows' own title bars)
-            for button in (bar.min_button, bar.max_button, bar.close_button):
-                button.update()
-
-    def showEvent(self, event) -> None:  # noqa: N802
-        super().showEvent(event)
-        if self.title_bar is not None:
-            self.title_bar.sync()
-            self._keep_asked_size()
-
-    def setVisible(self, visible: bool) -> None:  # noqa: N802
-        if visible and not self.testAttribute(Qt.WA_WState_Created):
-            self._asked_size = self.size()  # (Windows' window is made now: see _keep_asked_size)
-        super().setVisible(visible)
-
-    def _keep_asked_size(self) -> None:
-        """Qt makes Windows' window as tall as the size it was given and a Windows title bar together.
-        Without that title bar the content came out a title bar taller than asked: put back here,
-        before the window is first seen (from then on Qt measures the frame as it really is)."""
-        asked, self._asked_size = getattr(self, "_asked_size", None), None
-        if asked is None or not native_window() or self.isMaximized() or self.isFullScreen():
-            return
-        if self.width() == asked.width() and 0 < self.height() - asked.height() <= 80:
-            self.resize(asked)
-
-    def event(self, event) -> bool:
-        if event.type() == QEvent.WinIdChange and getattr(self, "_chrome", None) is not None:
-            self._chrome.frame_changed()  # Windows' window was just made: without its caption from the start
-        return super().event(event)
 
     def _glass_style(self) -> None:
         # _Dialog owns the native backdrop. These windows have their own pane and controls.

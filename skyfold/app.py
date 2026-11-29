@@ -9,7 +9,7 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QThread, QTimer, Qt, QUrl, Signal
-from PySide6.QtGui import QAction, QDesktopServices
+from PySide6.QtGui import QCursor, QDesktopServices
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication, QMessageBox, QSystemTrayIcon
 
@@ -392,18 +392,18 @@ class Controller(QObject):
     def _build_menu(self) -> None:
         from .ui.menus import Menu
 
-        # the 1.1 design: rounded, 32 px items with 16 px line icons, hairline separators; it takes a
-        # new theme by itself (refresh_palette reaches it: it is a window of its own)
-        m = Menu(self.c)
-        self.m_status = QAction(t("Everything is in sync"), m)
-        self.m_status.setEnabled(False)
-        m.addAction(self.m_status)
-        m.set_glyph(self.m_status, "cloud")
+        # in the tray panel's language (see ui/menus.py): a header with the app's tile and the sync
+        # status, then the items in groups, on the panel's see-through material. It opens where the
+        # panel opens (ui/placement.py) and takes a new theme by itself (refresh_palette reaches it:
+        # it is a window of its own)
+        m = Menu(self.c, tray=True)
+        self.m_status = m.header(APP_NAME, t("Everything is in sync"))
         m.addSeparator()
         m.add("window", t("Show"), lambda: self.flyout.show_at(self.tray.geometry()))
         m.add("sync", t("Sync now"), lambda: self.req.syncNow.emit(True))
         m.add("search", t("Full library check"), lambda: self.req.fullCheck.emit())
         self.m_pause = m.add("pause", t("Pause"), self.toggle_pause)
+        m.addSeparator()
         m.add("photo", t("Photos"), self.open_photos_or_folder)
         m.add("note", t("Notes"), self.open_notes)
         m.add("pin", t("Find My devices…"), self.open_find_my)
@@ -411,7 +411,7 @@ class Controller(QObject):
         m.add("gear", t("Settings…"), self.open_settings)
         m.add("file", t("Open log"), self.open_log)
         m.addSeparator()
-        m.add("power", t("Quit"), self.quit)
+        m.add("power", t("Quit"), self.quit, tone="danger")
         self.menu = m
         self.tray.setContextMenu(m)
         self._sync_pause_label()
@@ -424,7 +424,12 @@ class Controller(QObject):
     # events -------------------------------------------------------------------
     def _on_tray(self, reason) -> None:
         if reason in (QSystemTrayIcon.Trigger, QSystemTrayIcon.DoubleClick):
-            self.flyout.toggle(self.tray.geometry())
+            # the click itself: the panel opens centred on it, exactly where the right-click menu
+            # does (the tray icon's rectangle only stands in when nothing was clicked)
+            # (opened from the keyboard, Win+B then Enter, the pointer may be anywhere: the icon then)
+            click, icon = QCursor.pos(), self.tray.geometry()
+            near = icon.isValid() and not icon.isEmpty() and icon.adjusted(-32, -32, 32, 32).contains(click)
+            self.flyout.toggle(click if near or not icon.isValid() or icon.isEmpty() else icon)
 
     def _on_message_clicked(self) -> None:
         if self._last_msg == "update" and self._release is not None:
@@ -447,6 +452,11 @@ class Controller(QObject):
             first = text.split(". ")[0].rstrip(".")
             title = first if len(first) <= 48 else first[:47].rstrip() + "…"
         self.m_status.setText(title)
+        menu = getattr(self, "menu", None)
+        if hasattr(menu, "set_state"):  # the header's line in the state's colour, as on the panel
+            waiting = state == "idle" and getattr(self, "_pending", None)
+            plain = state != "idle" or title == STATE_TITLES.get("idle")
+            menu.set_state("attention" if waiting else state if plain else "note")
         self.tray.setToolTip(f"{APP_NAME}\n{text or title}"[:120])
         if state == "syncing":
             if not animations_on():  # Windows' animation effects are off: the syncing mark stands still
