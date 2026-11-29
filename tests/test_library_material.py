@@ -34,20 +34,26 @@ def test_translucent_client_has_no_click_through_pixels(kind, monkeypatch):
 
 
 @pytest.mark.parametrize("kind", ["notes", "photos"])
-def test_maximized_the_content_keeps_a_gap_under_the_title_bar(kind):
+def test_maximized_the_content_stays_under_the_windows_own_title_row(kind):
+    """The window draws its title row itself (see test_window_chrome): maximized or not, the row keeps
+    its height and the content starts right under it, with the same margins."""
+    from skyfold.ui.window_chrome import TITLE_HEIGHT
+
     app = QApplication.instance() or QApplication([])
     window = (NotesWindow(theme.DARK, lambda: None) if kind == "notes" else
               PhotosWindow(theme.DARK, lambda: None, lambda: None))
     try:
         window.show()
         app.processEvents()
-        normal = window.layout().contentsMargins()
+        top = window.pane.mapTo(window, window.pane.rect().topLeft()).y()
+        assert top >= TITLE_HEIGHT
         window.showMaximized()
         app.processEvents()
-        assert window.layout().contentsMargins().top() >= 10  # (not right up under Windows' caption buttons)
+        assert window.title_bar.height() == TITLE_HEIGHT and window.title_bar.y() == 0
+        assert window.pane.mapTo(window, window.pane.rect().topLeft()).y() == top
         window.showNormal()
         app.processEvents()
-        assert window.layout().contentsMargins() == normal
+        assert window.pane.mapTo(window, window.pane.rect().topLeft()).y() == top
     finally:
         window.close()
         app.processEvents()

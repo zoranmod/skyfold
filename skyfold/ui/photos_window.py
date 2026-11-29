@@ -1461,7 +1461,11 @@ class PhotosWindow(LibraryDialog):
 
     # --- building ------------------------------------------------------------------------------
     def _build(self) -> None:
-        root = QHBoxLayout(self)
+        # the window's own title row (no Windows title bar), then the sidebar and the content pane
+        frame = QVBoxLayout(self)
+        frame.setContentsMargins(0, 0, 0, 0)
+        frame.setSpacing(0)
+        root = self.body = QHBoxLayout()
         root.setContentsMargins(0, 4, 8, 8)
         root.setSpacing(0)
 
@@ -1673,6 +1677,9 @@ class PhotosWindow(LibraryDialog):
         self.strip.picked.connect(self.show_row)
         vl.addWidget(self.strip)
         self.corners = PaneCorners(pane)  # (last: over everything in the pane)
+        frame.addLayout(root, 1)
+        # (made last: Tab reaches minimize, maximize and close after everything else)
+        frame.insertWidget(0, self.make_title_bar(t("Photos")))
 
         # keys
         def key(seq, fn):
@@ -1743,6 +1750,7 @@ class PhotosWindow(LibraryDialog):
             f"QScrollBar#PhotoOverlayBar::handle:vertical {{background:transparent;min-height:30px}}")
         self.empty.setStyleSheet(f"color:{_css(u['text2'])};font-size:15px;background:transparent")
         self.search_field.apply_palette(c)
+        self.title_bar.apply_palette(c)
         self.hearts = (glyph("heart", c["text"], 16), _favorite_icon(service_color(c, "photo")))
         for button, name, colour, size in ((self.fold, "layout", u["text"], 16), (self.back, "back", u["text"], 14),
                                            (self.search_btn, "search", u["text"], 16),
@@ -1771,8 +1779,7 @@ class PhotosWindow(LibraryDialog):
     def eventFilter(self, obj, e):  # noqa: N802
         if obj is getattr(self, "side", None) and e.type() in (QEvent.Show, QEvent.Hide):
             # without the sidebar the pane keeps the same 8 px of material on its left as on its right
-            self._base_margins = QMargins(0 if not self.side.isHidden() else 8, 4, 8, 8)
-            self._fit_maximized()  # (maximized: a gap under the title bar as well)
+            self.body.setContentsMargins(QMargins(0 if not self.side.isHidden() else 8, 4, 8, 8))
         if (obj is getattr(self, "search", None) and e.type() == QEvent.FocusOut and self._search_open
                 and e.reason() not in (Qt.PopupFocusReason, Qt.ActiveWindowFocusReason)):
             # left empty: a button again in a narrow window (its own menu, or another program in
