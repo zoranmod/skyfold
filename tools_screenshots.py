@@ -443,15 +443,41 @@ def update_window() -> None:
         dialogs.VERSION = have
 
 
-flyout("light")
-flyout("dark")
-photos_window("dark", "photos-window.png")
-notes_window("dark", "notes-window.png")
-first_run()
-settings_page(0, "settings-general.png")
-settings_page(2, "settings-drive.png")
-settings_page(4, "settings-bookmarks.png")
-drive_folders()
-delete_confirm()
-find_my()
-update_window()
+def tray_menu(mode: str) -> None:
+    """The tray icon's right-click menu, with the items the app gives it (app.Controller._build_menu)."""
+    from PySide6.QtCore import QPoint
+
+    from skyfold.config import APP_NAME
+    from skyfold.ui.menus import Menu
+
+    c = use(mode)
+    t = i18n.t
+    m = Menu(c, tray=True)
+    m.header(APP_NAME, t("Everything is in sync"))
+    m.addSeparator()
+    for group in ((("window", "Show"), ("sync", "Sync now"), ("search", "Full library check"), ("pause", "Pause")),
+                  (("photo", "Photos"), ("note", "Notes"), ("pin", "Find My devices…")),
+                  (("gear", "Settings…"), ("file", "Open log"))):
+        for icon, text in group:
+            m.add(icon, t(text))
+        m.addSeparator()
+    m.add("power", t("Quit"), tone="danger")
+    m.popup(QPoint(0, 0))
+    save(m, f"tray-menu-{mode}.png")
+
+
+# SKYFOLD_SHOT_ONLY=tray-menu,flyout renders only the pictures whose name starts with one of these
+SHOTS = [("flyout-light", lambda: flyout("light")), ("flyout-dark", lambda: flyout("dark")),
+         ("tray-menu-light", lambda: tray_menu("light")), ("tray-menu-dark", lambda: tray_menu("dark")),
+         ("photos-window", lambda: photos_window("dark", "photos-window.png")),
+         ("notes-window", lambda: notes_window("dark", "notes-window.png")),
+         ("first-run", first_run),
+         ("settings-general", lambda: settings_page(0, "settings-general.png")),
+         ("settings-drive", lambda: settings_page(2, "settings-drive.png")),
+         ("settings-bookmarks", lambda: settings_page(4, "settings-bookmarks.png")),
+         ("drive-folders", drive_folders), ("delete-confirm", delete_confirm), ("find-my", find_my),
+         ("update", update_window)]
+ONLY = [x.strip() for x in os.environ.get("SKYFOLD_SHOT_ONLY", "").split(",") if x.strip()]
+for shot, render in SHOTS:
+    if not ONLY or any(shot.startswith(x) for x in ONLY):
+        render()

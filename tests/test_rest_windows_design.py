@@ -156,28 +156,51 @@ def test_notifications_list_groups_today_and_earlier(app):
 
 
 def test_menus_have_icons_and_take_a_new_theme(app):
+    from PySide6.QtGui import QColor, QImage
+
+    from skyfold.ui import menus
     from skyfold.ui.menus import Menu
+
+    def tile(m, a) -> QImage:
+        img = QImage(m.size(), QImage.Format_ARGB32)
+        img.fill(0)
+        m.render(img)
+        r = m.actionGeometry(a)
+        return img.copy(r.left() + menus.TILE_X, r.top(), menus.TILE, r.height())
 
     m = Menu(theme.LIGHT)
     ran = []
     a = m.add("sync", "Sync now", lambda: ran.append(1))
-    before = a.icon().pixmap(16, 16).toImage()
-    dialogs.refresh_palette(theme.DARK)  # (a menu is a window of its own: reached like the others)
-    assert m.c is theme.DARK and a.icon().pixmap(16, 16).toImage() != before
-    assert "border-radius: 8px" in m.styleSheet()
-    a.trigger()
-    assert ran == [1]
+    assert a.property(menus.GLYPH) == "sync" and m.item_look(a)["icon"] == QColor(theme.LIGHT["accent_fg"])
     m.popup(QPoint(10, 10))
     app.processEvents()
-    assert m.actionGeometry(a).height() >= 30  # about 32 px
+    before = tile(m, a)
+    assert m.actionGeometry(a).height() >= 30  # a 34 px row with a 24 px tile
+    solid = m.grab().toImage()
+    assert solid.pixelColor(0, 0).alpha() == 0  # a rounded card (8 px corners) ...
+    assert solid.pixelColor(m.width() // 2, 2) == QColor(theme.LIGHT["surface"])  # ... in the theme's surface
+    dialogs.refresh_palette(theme.DARK)  # (a menu is a window of its own: reached like the others)
+    app.processEvents()
+    assert m.c is theme.DARK and m.item_look(a)["icon"] == QColor(theme.DARK["accent_fg"])
+    assert tile(m, a) != before
     m.close()
+    a.trigger()
+    assert ran == [1]
 
 
 def test_the_tray_menu_is_see_through_like_the_panel(app, monkeypatch):
     """With Windows' transparency effects on, the menu has no fill of its own: Windows blurs the
     desktop behind it with the theme's tint and draws its rounded edge and shadow."""
+    from PySide6.QtGui import QColor, QImage
+
     from skyfold.ui import backdrop, flyout
     from skyfold.ui.menus import Menu
+
+    def ground(m) -> QColor:
+        img = QImage(m.size(), QImage.Format_ARGB32)
+        img.fill(0)
+        m.render(img)
+        return img.pixelColor(m.width() // 2, 2)  # (above the items: only the menu's own ground)
 
     tints, rounded = [], []
     monkeypatch.setattr(backdrop, "glass_supported", lambda: True)
@@ -188,15 +211,22 @@ def test_the_tray_menu_is_see_through_like_the_panel(app, monkeypatch):
     m.popup(QPoint(10, 10))
     app.processEvents()
     try:
-        assert m.glass and "rgba(0, 0, 0, 2)" in m.styleSheet() and rounded == [m]
+        assert m.glass and rounded == [m]
+        # all but invisible, yet not fully see-through (a click there still reaches the menu)
+        assert 0 < ground(m).alpha() <= 2
         assert tints == [backdrop.rgba(backdrop.glass_colours(theme.DARK, True)["tint"]).getRgb()]
         dialogs.refresh_palette(theme.OLED)  # (a new theme keeps it see-through)
-        assert "rgba(0, 0, 0, 2)" in m.styleSheet()
+        assert m.glass and 0 < ground(m).alpha() <= 2
     finally:
         m.close()
         dialogs.refresh_palette(theme.DARK)
+    monkeypatch.setattr(backdrop, "blur_behind", lambda w, tint=None: False)
+    m.popup(QPoint(10, 10))  # Windows refused the blur: the solid menu
+    app.processEvents()
+    assert not m.glass and ground(m).alpha() == 255
+    m.close()
     monkeypatch.setattr(backdrop, "glass_supported", lambda: False)
     m.popup(QPoint(10, 10))  # transparency effects switched off: the solid menu
     app.processEvents()
-    assert not m.glass and "rgba(0, 0, 0, 2)" not in m.styleSheet()
+    assert not m.glass and ground(m) == QColor(theme.DARK["surface"])
     m.close()
