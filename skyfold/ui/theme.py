@@ -252,9 +252,8 @@ SoftCard {{ qproperty-fill: {c['group']}; qproperty-stroke: {c['border']};
   qproperty-shade: {'rgba(0, 0, 0, 16)' if QColor(c['bg']).lightness() > 128 else 'rgba(0, 0, 0, 70)'}; }}
 SoftCard[hot="true"] {{ qproperty-fill: {c['hover']}; }}
 SoftCard#SetCard[hot="true"] {{ qproperty-fill: {c['surface2'] if c['bg'] != c['group'] else c['hover']}; }}
-QFrame#Row {{ background: transparent; border: none; border-radius: 6px; }}
-QFrame#Row:hover {{ background: {c['hover']}; }}
-QFrame#Row:focus {{ border: 2px solid {c['focus_ring']}; }}
+QFrame#Row {{ background: transparent; border: none;
+  qproperty-hoverFill: {c['hover']}; qproperty-ringColor: {c['focus_ring']}; }}
 QFrame#Storage {{ background: transparent; border: 2px solid transparent; border-radius: 8px; }}
 QFrame#Storage:focus {{ border-color: {c['focus_ring']}; }}
 QLabel#Brand {{ background: {c['accent_soft']}; border-radius: 10px; }}

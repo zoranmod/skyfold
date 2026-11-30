@@ -7,8 +7,8 @@ import time
 
 import logging
 
-from PySide6.QtCore import QEvent, QPoint, QRect, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter, QPen, QPixmap
+from PySide6.QtCore import Property, QEvent, QPoint, QRect, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -415,12 +415,36 @@ class _RowDetail(ElidedLabel):
 
 class ServiceRow(QFrame):
     """One service in the services group: icon tile, name, one line of detail, a chevron. A coloured
-    dot appears only when the service needs attention."""
+    dot appears only when the service needs attention.
+
+    The row paints its own hover and focus ring, in the shape of the card it sits in: straight across
+    between rows, rounded only where the card itself is rounded. (A style sheet gave every row its own
+    rounded corners, which showed in the middle of the card and stuck out past the card's corners.)
+    The colours come from the style sheet: qproperty-hoverFill and qproperty-ringColor."""
 
     clicked = Signal()
 
+    def _get_hover_fill(self) -> QColor:
+        return self._hover_fill
+
+    def _set_hover_fill(self, c) -> None:
+        self._hover_fill = QColor(c)
+        self.update()
+
+    def _get_ring_color(self) -> QColor:
+        return self._ring_color
+
+    def _set_ring_color(self, c) -> None:
+        self._ring_color = QColor(c)
+        self.update()
+
+    hoverFill = Property(QColor, _get_hover_fill, _set_hover_fill)  # noqa: N815 - a style sheet name
+    ringColor = Property(QColor, _get_ring_color, _set_ring_color)  # noqa: N815
+
     def __init__(self, glyph_name: str, name: str, palette: dict[str, str]) -> None:
         super().__init__()
+        self._hover_fill = QColor(0, 0, 0, 0)
+        self._ring_color = QColor(0, 0, 0, 0)
         self.setObjectName("Row")
         self.setCursor(Qt.PointingHandCursor)
         self.setFocusPolicy(Qt.StrongFocus)  # Tab reaches it; Enter or Space opens it, like a button
@@ -480,21 +504,55 @@ class ServiceRow(QFrame):
             self.clicked.emit()
         super().mousePressEvent(e)
 
+    def shape_in_card(self) -> QPainterPath:
+        """Where the hover goes: this row's part of the card, just inside the card's edge line."""
+        mine = QPainterPath()
+        mine.addRect(QRectF(self.rect()))
+        card = self.parentWidget()
+        if not isinstance(card, SoftCard):
+            return mine
+        inner = QPainterPath()
+        r = max(card.radius - 1.0, 0.0)
+        inner.addRoundedRect(QRectF(card.rect()).adjusted(1, 1, -1, -2), r, r)
+        return mine.intersected(inner.translated(-self.x(), -self.y()))
+
+    def paintEvent(self, e) -> None:  # noqa: N802
+        super().paintEvent(e)
+        hover = self.underMouse() and self._hover_fill.alpha()
+        ring = self.hasFocus() and self._ring_color.alpha()
+        if not (hover or ring):
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        path = self.shape_in_card()
+        if hover:
+            p.fillPath(path, self._hover_fill)
+        if ring:  # 2 px inside the shape: a 4 px line along its edge, clipped to the inside half
+            p.setClipPath(path)
+            p.setPen(QPen(self._ring_color, 4))
+            p.setBrush(Qt.NoBrush)
+            p.drawPath(path)
+        p.end()
+
     def enterEvent(self, e) -> None:  # noqa: N802 - the tile glows while the row is under the pointer
         self.icon.set_hot(True)
         super().enterEvent(e)
+        self.update()
 
     def leaveEvent(self, e) -> None:  # noqa: N802
         self.icon.set_hot(self.hasFocus())
         super().leaveEvent(e)
+        self.update()
 
     def focusInEvent(self, e) -> None:  # noqa: N802 - and while it has keyboard focus
         self.icon.set_hot(True)
         super().focusInEvent(e)
+        self.update()
 
     def focusOutEvent(self, e) -> None:  # noqa: N802
         self.icon.set_hot(self.underMouse())
         super().focusOutEvent(e)
+        self.update()
 
     def keyPressEvent(self, e) -> None:  # noqa: N802
         if e.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space):
@@ -1037,7 +1095,8 @@ class Flyout(QWidget):
             f"SoftCard {{ qproperty-fill: {g['card']}; qproperty-stroke: {g['stroke']}; qproperty-shade: {g['shade']}; }}"
             f"SoftCard[hot=\"true\"] {{ qproperty-fill: {g['hover']}; }}"
             f"QFrame#BottomBar {{ background: {g['foot']}; border-top: 1px solid {g['stroke']}; }}"
-            f"QFrame#Row:hover, QFrame#ActRow[link=\"true\"]:hover {{ background: {g['hover']}; }}"
+            f"QFrame#Row {{ qproperty-hoverFill: {g['hover']}; }}"
+            f"QFrame#ActRow[link=\"true\"]:hover {{ background: {g['hover']}; }}"
             f"QToolButton#Bar {{ background: {g['control']}; border-color: {g['stroke2']}; }}"
             # Stop: the same kind of button in red (the same text colour rule as the blue one: white in
             # Light, dark in Dark and OLED, as on Windows 11), as see-through as the blue one.
