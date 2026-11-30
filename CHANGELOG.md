@@ -2,6 +2,11 @@
 
 All notable changes to Skyfold are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.2.4] - 2026-11-30
+
+### Fixed
+- **The tray panel's Photos, iCloud Drive and Notes light up in their card's shape.** Each row drew its own rounded hover, whose corners showed in the middle of the card and stuck out past the card's corners. The hover, and the keyboard focus ring, now run straight across between rows and are rounded only at the card's own corners.
+
 ## [1.2.3] - 2026-11-29
 
 ### Changed

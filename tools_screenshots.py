@@ -429,13 +429,11 @@ def update_window() -> None:
 
     c = use("dark")
     notes = "\n".join([
-        "## A new tray menu", "",
-        "- In the tray panel's style: a header with the sync status and coloured icons.",
-        "- The menu and the panel open centred on your click, just above the taskbar.", "",
-        "## Settings in one piece", "",
-        "- Settings draws its own title row, as Photos and Notes do."])
-    rel = Release("1.2.3", notes, "https://github.com/zoranmod/skyfold/releases/tag/v1.2.3", "", "")
-    have, dialogs.VERSION = dialogs.VERSION, "1.2.2"  # (the version before it, as a user would see it)
+        "## Smoother hover", "",
+        "- Photos, iCloud Drive and Notes light up in the shape of their card:",
+        "  straight across between rows, rounded only at the card's corners."])
+    rel = Release("1.2.4", notes, "https://github.com/zoranmod/skyfold/releases/tag/v1.2.4", "", "")
+    have, dialogs.VERSION = dialogs.VERSION, "1.2.3"  # (the version before it, as a user would see it)
     try:
         save(dialogs.UpdateDialog(rel, True, c), "update.png")
     finally:
