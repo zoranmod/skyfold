@@ -318,7 +318,7 @@ QLabel#Section {{ font-size: 7.75pt; font-weight: 600; color: {c['muted']}; }}
 QLabel#Small {{ font-size: 9pt; }}
 QLabel#Legend {{ font-size: 9pt; color: {c['muted']}; }}
 QLabel#FootCap {{ font-size: 8.25pt; color: {c['muted']}; }}
-QLabel#FootVal {{ font-size: 9.5pt; font-weight: 600; color: {c['text']}; }}
+QLabel#FootVal {{ font-size: 8.25pt; color: {c['muted']}; }}
 QFrame#ActRow {{ background: transparent; border: none; border-radius: 6px; }}
 QFrame#ActRow[link="true"]:hover {{ background: {c['hover']}; }}
 QFrame#ActRow:focus {{ border: 2px solid {c['focus_ring']}; }}
