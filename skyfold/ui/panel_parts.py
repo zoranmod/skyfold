@@ -157,7 +157,8 @@ class Thumbs(QObject):
 
 class FootTime(QWidget):
     """Beside the panel's main button: a small caption over its value ("Last checked" over
-    "just now", "Started" over "22:04"), left-aligned and centred on the buttons' height."""
+    "just now", "Started" over "22:04"), both in the same quiet text, centred in the space left of
+    the button and on the buttons' height. (A bold value, left-aligned, stood out from the panel.)"""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -172,6 +173,7 @@ class FootTime(QWidget):
         lay.addStretch(1)
         for lbl in (self.caption, self.value):
             lbl.setTextFormat(Qt.PlainText)
+            lbl.setAlignment(Qt.AlignCenter)
             lbl.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
             lay.addWidget(lbl)
         lay.addStretch(1)

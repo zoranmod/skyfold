@@ -78,3 +78,14 @@ def test_a_hovered_middle_row_is_lit_into_its_corners(panel, qapp):  # noqa: F81
     row.render(calm)
     # 2 px in from the top-left corner: lit when hovered (a 6 px rounded corner left it unlit)
     assert lit.pixelColor(2, 1) != calm.pixelColor(2, 1)
+
+
+def test_last_checked_is_quiet_and_centred(panel):
+    """The footer's "Last checked" over "just now": one quiet style for both lines, centred."""
+    f, _ = panel
+    lab = f.checked_label
+    cap, val = lab.caption, lab.value
+    assert cap.alignment() & Qt.AlignHCenter and val.alignment() & Qt.AlignHCenter
+    assert val.font().weight() == cap.font().weight()
+    assert val.font().pointSizeF() == cap.font().pointSizeF()
+    assert val.palette().color(val.foregroundRole()) == cap.palette().color(cap.foregroundRole())
