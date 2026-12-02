@@ -466,14 +466,58 @@ class ICloudRemote:
         except Exception as exc:  # noqa: BLE001
             raise _translate(exc) from exc
 
+    def _whole_file_stream(self, url: str) -> Iterator[bytes] | None:
+        """The file asked for "from its first byte" (Range: bytes=0-), or None to use the plain request.
+
+        Apple's servers answer a plain GET for some photos with 410 Gone (seen for photos added to
+        iCloud before mid-2019, on every pass), but send the whole file when it is asked for as a
+        range starting at 0 - as icloudpd always asks. Only a whole file is taken: a 200, or a 206 whose
+        Content-Range covers every byte. Anything else (or a pyicloud without this client) goes to the
+        plain request, whose answers and errors are handled as before. (Reported in issue #1.)"""
+        try:
+            http = self.photos.private_client._client._http  # pyicloud's CloudKit HTTP (its session)
+            session, timeout = http._session, getattr(http, "_timeout", 120)
+        except AttributeError:
+            return None
+        try:
+            resp = session.get(url, headers={"Range": "bytes=0-"}, stream=True, timeout=timeout)
+        except Exception:  # noqa: BLE001 - the plain request tries again and reports any error
+            log.debug("Ranged download request failed", exc_info=True)
+            return None
+        status = getattr(resp, "status_code", 0)
+        whole = status == 200
+        if status == 206:
+            import re
+
+            m = re.fullmatch(r"bytes\s+0-(\d+)/(\d+)", str(resp.headers.get("Content-Range", "")).strip())
+            whole = bool(m) and int(m.group(1)) + 1 == int(m.group(2))
+        if not whole:
+            log.info("Ranged download answered %s; trying the plain request", status)
+            close = getattr(resp, "close", None)
+            if callable(close):
+                close()
+            return None
+
+        def chunks() -> Iterator[bytes]:
+            try:
+                for chunk in resp.iter_content(chunk_size=1 << 20):
+                    if chunk:
+                        yield chunk
+            finally:
+                resp.close()
+
+        return chunks()
+
     def download(self, resource: RemoteResource, dest: Path, on_bytes: Callable[[int], None]) -> None:
         if not resource.url:
             raise ValueError("resource has no download URL")
-        try:
-            client = self.photos.private_client._client  # typed CloudKit client
-            stream = client.download_asset_stream(resource.url, chunk_size=1 << 20)
-        except AttributeError:
-            stream = None
+        stream = self._whole_file_stream(resource.url)
+        if stream is None:
+            try:
+                client = self.photos.private_client._client  # typed CloudKit client
+                stream = client.download_asset_stream(resource.url, chunk_size=1 << 20)
+            except AttributeError:
+                stream = None
         try:
             with open(dest, "wb") as fh:
                 if stream is not None:

@@ -429,11 +429,11 @@ def update_window() -> None:
 
     c = use("dark")
     notes = "\n".join([
-        "## A calmer footer", "",
-        "- \"Last checked\" and its time share one quiet style,",
-        "  centred beside Sync now."])
-    rel = Release("1.2.5", notes, "https://github.com/zoranmod/skyfold/releases/tag/v1.2.5", "", "")
-    have, dialogs.VERSION = dialogs.VERSION, "1.2.4"  # (the version before it, as a user would see it)
+        "## Bug fix, thanks to @RobIrizarry: missing older photos", "",
+        "- Some photos added to iCloud before mid-2019 never downloaded.",
+        "  Skyfold now asks for them the way Apple accepts."])
+    rel = Release("1.2.6", notes, "https://github.com/zoranmod/skyfold/releases/tag/v1.2.6", "", "")
+    have, dialogs.VERSION = dialogs.VERSION, "1.2.5"  # (the version before it, as a user would see it)
     try:
         save(dialogs.UpdateDialog(rel, True, c), "update.png")
     finally:

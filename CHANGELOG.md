@@ -2,6 +2,11 @@
 
 All notable changes to Skyfold are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.2.6] - 2026-12-02
+
+### Fixed
+- **Older iCloud photos that never downloaded now do.** Apple's servers answered a plain download of some photos (seen for photos added to iCloud before mid-2019) with 410 Gone on every pass, so they stayed in iCloud only while the panel said everything was in sync. Downloads now ask for the whole file from its first byte (`Range: bytes=0-`), as icloudpd does, and take only a whole file; anything else falls back to the previous request. Photos that failed before are tried again at the next full library check (daily, or *Full library check* in the tray icon's menu). Reported, diagnosed and tested on a real library by @RobIrizarry ([#1](https://github.com/zoranmod/skyfold/issues/1)).
+
 ## [1.2.5] - 2026-12-02
 
 ### Changed
