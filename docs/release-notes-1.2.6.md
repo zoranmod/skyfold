@@ -1,8 +1,8 @@
-**Skyfold 1.2.6 (public beta): older iCloud photos that never downloaded now do.**
+**Skyfold 1.2.6 (public beta): a bug fix, thanks to @RobIrizarry.**
 
-- **Missing older photos.** Apple refused a plain download of some photos (seen for photos added to iCloud before mid-2019) with "410 Gone", every time, so they never reached your PC. Skyfold now asks for them the way Apple accepts, and only a whole file is kept. Photos that failed before are tried again at the next full library check: once a day, or right away with *Full library check* in the tray icon's right-click menu.
+- **Bug fix, thanks to @RobIrizarry: missing older photos.** Apple refused a plain download of some photos (seen for photos added to iCloud before mid-2019) with "410 Gone", every time, so they never reached your PC. Skyfold now asks for them the way Apple accepts, and only a whole file is kept. Photos that failed before are tried again at the next full library check: once a day, or right away with *Full library check* in the tray icon's right-click menu.
 
-Thanks to @RobIrizarry for reporting, diagnosing and testing this ([#1](https://github.com/zoranmod/skyfold/issues/1)).
+Thank you, @RobIrizarry, for reporting, diagnosing and testing this ([#1](https://github.com/zoranmod/skyfold/issues/1)).
 
 Full list: [CHANGELOG](https://github.com/zoranmod/skyfold/blob/main/CHANGELOG.md).
 

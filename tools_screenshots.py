@@ -429,7 +429,7 @@ def update_window() -> None:
 
     c = use("dark")
     notes = "\n".join([
-        "## Missing older photos", "",
+        "## Bug fix, thanks to @RobIrizarry: missing older photos", "",
         "- Some photos added to iCloud before mid-2019 never downloaded.",
         "  Skyfold now asks for them the way Apple accepts."])
     rel = Release("1.2.6", notes, "https://github.com/zoranmod/skyfold/releases/tag/v1.2.6", "", "")
