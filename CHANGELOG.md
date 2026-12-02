@@ -2,6 +2,11 @@
 
 All notable changes to Skyfold are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.2.5] - 2026-12-02
+
+### Changed
+- **"Last checked" in the tray panel's footer is quieter:** the time under it was larger, bold and brighter than the rest of the panel, and both lines hugged the left edge. Both lines now share one quiet style and are centred in the space beside Sync now (also "Started" while a sync runs).
+
 ## [1.2.4] - 2026-11-30
 
 ### Fixed
