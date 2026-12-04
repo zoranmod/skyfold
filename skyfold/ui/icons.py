@@ -23,6 +23,7 @@ STATE_COLORS = {
 LOGO_LINE = "#3b82f6"  # exactly the app accent (theme.ACCENT)
 LOGO_BG_TOP = "#1e293b"
 LOGO_BG_BOTTOM = "#0b1220"
+LOGO_MONO = False  # Stealth: the logo in greys (set by theme.stylesheet)
 
 
 # Cloud = chain of four circles (left end, small bump, big bump, right end) over a flat base,
@@ -130,12 +131,12 @@ def draw_logo(p: QPainter, size: float, glyph_only: bool = False) -> None:
     s = size
     if not glyph_only:
         grad = QLinearGradient(0, 0, 0, s)
-        grad.setColorAt(0, QColor(LOGO_BG_TOP))
-        grad.setColorAt(1, QColor(LOGO_BG_BOTTOM))
+        grad.setColorAt(0, QColor("#26272a" if LOGO_MONO else LOGO_BG_TOP))
+        grad.setColorAt(1, QColor("#121214" if LOGO_MONO else LOGO_BG_BOTTOM))
         p.setPen(Qt.NoPen)
         p.setBrush(grad)
         p.drawRoundedRect(QRectF(0, 0, s, s), s * 0.23, s * 0.23)
-    draw_mark(p, s, LOGO_LINE, line_w=max(1.1, s * 0.045), arrow_w=max(0.9, s * 0.027), inset=0.13)
+    draw_mark(p, s, "#d9dadd" if LOGO_MONO else LOGO_LINE, line_w=max(1.1, s * 0.045), arrow_w=max(0.9, s * 0.027), inset=0.13)
 
 
 def app_icon() -> QIcon:

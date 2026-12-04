@@ -32,7 +32,7 @@ from .panel_parts import (CenteredButton, LogoTile, RowScroll, SoftCard, StateBa
 from .glow import GlowTile, animations_on
 from .safe_text import plain_tip
 from .settings_parts import ElidedLabel
-from .theme import OLED, service_color, state_color
+from .theme import OLED, monochrome, service_color, state_color
 
 log = logging.getLogger(__name__)
 
@@ -232,13 +232,14 @@ class StatusDot(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         p.setPen(Qt.NoPen)
-        fill = state_color(self.c, self.state) if self.c is OLED else STATE_COLORS.get(self.state, "#22c55e")
+        own = self.c is OLED or monochrome(self.c)  # (these two take the status colours from their palette)
+        fill = state_color(self.c, self.state) if own else STATE_COLORS.get(self.state, "#22c55e")
         p.setBrush(QColor(fill))
         p.drawEllipse(1, 1, BADGE - 2, BADGE - 2)
         name = {"idle": "check", "syncing": "sync", "paused": "pause", "error": "error",
                 "auth": "error", "offline": "cloud", "setup": "folder", "attention": "error"}.get(self.state, "check")
         g = 16
-        glyph(name, self.c["accent_text"] if self.c is OLED else "#ffffff", g).paint(p, QRect((BADGE - g) // 2, (BADGE - g) // 2, g, g))
+        glyph(name, self.c["accent_text"] if own else "#ffffff", g).paint(p, QRect((BADGE - g) // 2, (BADGE - g) // 2, g, g))
 
 
 class StorageRing(QWidget):
@@ -262,7 +263,7 @@ class StorageRing(QWidget):
         p.setPen(QPen(QColor(self.c["track"]), w))
         p.drawEllipse(r)
         full = self.fraction >= 0.9
-        warning = self.c["err"] if self.c is OLED else "#ef4444"
+        warning = self.c["err"] if self.c is OLED or monochrome(self.c) else "#ef4444"
         p.setPen(QPen(QColor(warning if full else self.c["accent"]), w, Qt.SolidLine, Qt.RoundCap))
         p.drawArc(r, 90 * 16, -int(360 * 16 * self.fraction))
         p.setPen(QColor(self.c["text"]))

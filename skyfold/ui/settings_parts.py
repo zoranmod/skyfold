@@ -62,9 +62,11 @@ class Avatar(QWidget):
             p.setClipPath(clip)
             p.drawImage(r, self.picture)
             return
+        from . import icons
+
         g = QLinearGradient(r.topLeft(), r.bottomRight())
-        g.setColorAt(0, QColor("#6fa8ff"))
-        g.setColorAt(1, QColor("#b6a3ff"))
+        g.setColorAt(0, QColor("#d9dadd" if icons.LOGO_MONO else "#6fa8ff"))  # (greys in Stealth)
+        g.setColorAt(1, QColor("#8f9196" if icons.LOGO_MONO else "#b6a3ff"))
         p.setPen(Qt.NoPen)
         p.setBrush(g)
         p.drawEllipse(r)

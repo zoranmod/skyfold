@@ -157,7 +157,7 @@ class ToolTips(QObject):
                 colours = getattr(owner.window(), "c", None)
                 if not isinstance(colours, dict) or "surface" not in colours:
                     background = self.app.palette().color(QPalette.Window).name()
-                    colours = next((c for c in (theme.LIGHT, theme.DARK, theme.OLED)
+                    colours = next((c for c in (theme.LIGHT, theme.DARK, theme.OLED, theme.STEALTH)
                                     if c["bg"] == background), theme.palette())
                 if self.popup is None:
                     self.popup = TipWindow(colours)

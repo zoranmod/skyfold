@@ -13,7 +13,7 @@ def test_oled_is_independent_of_windows_and_the_original_palettes(monkeypatch):
         assert theme.palette("system") is (theme.DARK if dark else theme.LIGHT)
         assert theme.palette("light") is theme.LIGHT and theme.palette("dark") is theme.DARK
         assert theme.palette("oled")["bg"] == "#000000"
-    assert list(theme.THEMES) == ["system", "light", "dark", "oled"]
+    assert list(theme.THEMES) == ["system", "light", "dark", "oled", "stealth"]
 
 
 def test_oled_label_contrast():
