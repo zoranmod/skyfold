@@ -824,6 +824,11 @@ class SyncWorker(QObject):
             self._set_state("error", problems[0])
         elif self.settings.paused:
             self._set_state("paused", t("Syncing is paused."))
+        elif getattr(self, "_photos_failed", 0):
+            n = self._photos_failed
+            self._set_state("idle", (t("1 photo couldn't be downloaded") if n == 1
+                                     else t("{n} photos couldn't be downloaded", n=f"{n:,}"))
+                            + ". " + t("Retried daily, or now with Full library check."))
         elif getattr(self, "_photos_uploads_waiting", False):
             self._set_state("idle", t("Downloads are up to date. Uploads to iCloud Photos are waiting."))
         elif getattr(self, "_notes_more", False):
@@ -917,7 +922,19 @@ class SyncWorker(QObject):
         if res.errors:
             problems.append(t("Finished with {n} errors. Will retry.", n=res.errors))
         self._photos_uploads_waiting = bool(getattr(self.syncer, "uploads_waiting", False))
+        self._photos_failed = SyncWorker._failed_photos(self)  # (also for a test double of the worker)
         return True
+
+    def _failed_photos(self) -> int:
+        """Photos whose download failed and waits for the next full library check ("failed:<asset>#<file>"
+        marks in the Photos database): the panel says so instead of "Everything is in sync". (Issue #1:
+        1,400 photos failed every pass while the panel said all was in sync.)"""
+        try:
+            return len({key.split(":", 1)[1].split("#", 1)[0]
+                        for key, _ in self.state.items("failed:") if "#" in key})
+        except Exception:  # noqa: BLE001 - only a message: never a reason for the sync to fail
+            log.debug("Couldn't count failed downloads", exc_info=True)
+            return 0
 
     def _refresh_storage(self, force: bool = False) -> None:
         """iCloud storage use for the panel; one small request, at most every 30 minutes."""
