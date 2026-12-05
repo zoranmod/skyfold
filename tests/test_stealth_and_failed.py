@@ -113,3 +113,50 @@ def test_a_failed_mark_of_a_photo_gone_from_icloud_is_dropped_at_a_full_read(env
     assert s.state.get("failed:GONE#original") is None
     assert s.state.get("failed:A1#original") is None  # downloaded this time: its mark is cleared
     assert (root / "IMG_1.JPG").exists() or any(root.rglob("IMG_1.JPG"))
+
+
+def test_oled_stealth_is_stealth_on_true_black():
+    c = theme.palette("oled_stealth")
+    assert c is theme.OLED_STEALTH and c["bg"] == "#000000"
+    assert theme.monochrome(c) and theme.theme_kind(c) == "stealth"
+    for key, value in c.items():
+        if not key.startswith("err") and value.startswith("#"):
+            assert _saturation(value) < 0.04, (key, value)
+
+
+def test_stealth_glass_is_a_neutral_grey():
+    from skyfold.ui.backdrop import glass_colours
+
+    assert glass_colours(theme.STEALTH, True)["tint"] == "rgba(14, 14, 15, 200)"
+    assert glass_colours(theme.OLED_STEALTH, True)["tint"] == glass_colours(theme.OLED, True)["tint"]
+
+
+@pytest.mark.parametrize("mode, grey", [("dark", False), ("stealth", True), ("oled_stealth", True)])
+def test_activity_photos_are_grey_in_stealth(qapp, mode, grey):  # noqa: F811
+    from PySide6.QtGui import QImage
+
+    from skyfold.ui import flyout
+
+    c = theme.palette(mode)
+    f = flyout.Flyout(c)
+    f.add_activity("2026-12-01T08:00:00+00:00", "download", "Downloaded: 2026/12/IMG_0001.HEIC", "C:/x/IMG_0001.HEIC")
+    row = next(r for r in f.findChildren(flyout.ActivityRow))
+    img = QImage(64, 64, QImage.Format_RGB32)
+    img.fill(QColor("#e0306a"))  # a strongly coloured "photo"
+    row.set_thumb(img)
+    shown = row.icon.pixmap().toImage()
+    px = shown.pixelColor(shown.width() // 2, shown.height() // 2)
+    assert (abs(px.red() - px.green()) < 6 and abs(px.green() - px.blue()) < 6) == grey
+    f.deleteLater()
+
+
+@pytest.mark.parametrize("mode", ["dark", "stealth"])
+def test_a_drive_entry_keeps_its_arrow_in_stealth(qapp, mode):  # noqa: F811
+    """Every service has the same grey in Stealth: a Drive download is still an arrow, not a note."""
+    from skyfold.ui import flyout
+
+    f = flyout.Flyout(theme.palette(mode))
+    f.add_activity("2026-12-01T08:00:00+00:00", "download", "Drive: downloaded: Projects/Budget.xlsx", "C:/x/Budget.xlsx")
+    row = next(r for r in f.findChildren(flyout.ActivityRow))
+    assert row._service_key() == "folder"
+    f.deleteLater()

@@ -80,7 +80,16 @@ STEALTH = {
     "ok": "#d9dadd", "warn": "#a3a5aa", "err": "#ef8a8a", "offline": "#8c8e94",
     "track": "#2f3034",
     "c_photos": "#d0d1d4", "c_drive": "#8f9196", "c_other": "#5c5e63",  # the storage bar: three greys
+    "glass_tint": "rgba(14, 14, 15, 200)",  # (Dark's tint is a little blue: this one is a neutral grey)
 }
+
+# OLED Stealth: the same, on true black (the OLED material), for OLED screens.
+OLED_STEALTH = {
+    **STEALTH,
+    "bg": "#000000", "surface": "#121214", "surface2": "#18181a", "hover": "#202023",
+    "group": "#0e0e10", "tile": "#1c1c1f", "border": "#232326",
+}
+del OLED_STEALTH["glass_tint"]  # (black glass, as OLED's)
 
 
 # Each service keeps one colour everywhere (panel tiles, Settings, the website): Photos pink, Drive
@@ -96,14 +105,14 @@ SERVICE_COLORS = {
 def theme_kind(c: dict[str, str]) -> str:
     if c is OLED:
         return "oled"
-    if c is STEALTH:
+    if c is STEALTH or c is OLED_STEALTH:
         return "stealth"
     return "light" if c is LIGHT or c.get("bg") == LIGHT["bg"] else "dark"
 
 
 def monochrome(c: dict[str, str]) -> bool:
     """Stealth: no colour of its own anywhere (status colours come from the palette, not fixed ones)."""
-    return c is STEALTH
+    return c is STEALTH or c is OLED_STEALTH
 
 
 def service_color(c: dict[str, str], glyph_name: str) -> str | None:
@@ -125,7 +134,8 @@ def is_dark() -> bool:
         return False
 
 
-THEMES = {"system": "System", "light": "Light", "dark": "Dark", "oled": "OLED", "stealth": "Stealth"}  # English keys, translated where shown
+THEMES = {"system": "System", "light": "Light", "dark": "Dark", "oled": "OLED", "stealth": "Stealth",
+          "oled_stealth": "OLED Stealth"}  # English keys, translated where shown
 
 
 def palette(mode: str = "system") -> dict[str, str]:
@@ -133,6 +143,8 @@ def palette(mode: str = "system") -> dict[str, str]:
         return OLED
     if mode == "stealth":
         return STEALTH
+    if mode == "oled_stealth":
+        return OLED_STEALTH
     if mode == "light":
         return LIGHT
     if mode == "dark":
@@ -262,7 +274,7 @@ def focus_rules(c: dict[str, str]) -> str:
 def stylesheet(c: dict[str, str]) -> str:
     from . import icons
 
-    icons.LOGO_MONO = c is STEALTH  # (the logo follows the theme the app is styled with)
+    icons.LOGO_MONO = monochrome(c)  # (the logo follows the theme the app is styled with)
     chev = chevron_file(c["muted"])
     tick, dash = mark_file(c["accent_text"], "check"), mark_file(c["accent_text"], "part")
     return f"""
@@ -445,4 +457,4 @@ QDialog QFrame#Card {{ border-color: transparent; background: {c['group']}; }}
 SoftCard {{ qproperty-stroke: transparent; }}
 QFrame#BottomBar {{ background: {c['bg']}; }}
 QLabel#DotOn {{ background: {c['accent_text']}; }}
-""" if c is OLED else "")
+""" if c is OLED or c is OLED_STEALTH else "")
