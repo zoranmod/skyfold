@@ -1248,3 +1248,31 @@ def test_the_narrow_window_holds_at_larger_display_scales(scale):
                           str(Path(__file__))], cwd=Path(__file__).resolve().parents[1], env=env,
                          capture_output=True, text=True, timeout=300)
     assert run.returncode == 0, run.stdout[-3000:] + run.stderr[-1000:]
+
+
+@pytest.mark.parametrize("while_hidden", ["viewer", "minimized"])
+def test_the_grid_follows_a_size_change_it_did_not_see(qapp, made_up, while_hidden):
+    """Made larger while a photo was open (or the grid page wasn't on screen), the photos still
+    spread over the whole window on the way back: the grid, its bars and the title band follow the
+    size of their own page, not only the window's resize. (Seen: maximized, the photos stayed in the
+    old width, the bottom bars and the scroll bar at their old places.)"""
+    w = window(qapp, made_up)
+    try:
+        if while_hidden == "viewer":
+            w.open_viewer(len(w.model.items) - 1)
+            pump(qapp, lambda: w.pages.currentWidget() is w.viewer)
+            w.resize(1700, 950)
+            pump(qapp, lambda: False, 0.2)
+            w.close_viewer()
+        else:
+            w.browse.hide()  # (a page Qt doesn't lay out while it isn't shown)
+            w.resize(1700, 950)
+            pump(qapp, lambda: False, 0.2)
+            w.browse.show()
+        pump(qapp, lambda: w.inner.width() == w.browse.width(), 2.0)
+        assert w.inner.width() == w.browse.width() and w.inner.height() == w.browse.height()
+        assert w.grid_bar.geometry().right() == w.browse.width() - 1
+        cols = w.grid.viewport().width() // w.grid.gridSize().width()
+        assert w.grid.gridSize().width() * (cols + 1) > w.grid.viewport().width() - 4  # the rows reach the edge
+    finally:
+        w.close()
