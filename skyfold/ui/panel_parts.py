@@ -241,12 +241,14 @@ class TwoLineLabel(QLabel):
             if fm.horizontalAdvance(nxt) <= width or not cur:
                 cur = nxt
                 continue
+            if len(lines) == self._lines - 1:  # the last line: the rest goes on it, ending in "…"
+                cur = " ".join([cur] + words[i:])
+                break
             lines.append(cur)
             cur = w
-            if len(lines) == self._lines - 1:
-                cur = " ".join([w] + words[i + 1:])
-                break
-        lines.append(fm.elidedText(cur, Qt.ElideRight, width) if len(lines) == self._lines - 1 else cur)
+        # (the last line always ends in "…" when too long: with lines=1 the text wrapped on instead,
+        # and the status card showed two lines cut in half by its own edges)
+        lines.append(fm.elidedText(cur, Qt.ElideRight, width))
         shown = "\n".join(x for x in lines if x)
         super().setText(shown)
         from .safe_text import plain_tip
