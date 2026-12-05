@@ -136,12 +136,12 @@ def glass_colours(c: dict[str, str], dark: bool) -> dict[str, str]:
     The tint is about as dense as the design's material (80 % over the blurred desktop): enough for
     small text to stay readable over a bright wallpaper. OLED is its own, much blacker material,
     so it stays clearly apart from Dark."""
-    if c.get("bg") == "#000000":  # OLED: nearly black glass
+    if c.get("bg") == "#000000":  # OLED (and OLED Stealth): nearly black glass
         return {"tint": "rgba(0, 0, 0, 220)", "card": "rgba(255, 255, 255, 12)", "stroke": "rgba(255, 255, 255, 20)",
                 "stroke2": "rgba(255, 255, 255, 30)", "shade": "rgba(0, 0, 0, 90)", "foot": "rgba(0, 0, 0, 90)",
                 "hover": "rgba(255, 255, 255, 20)", "control": "rgba(255, 255, 255, 16)"}
     if dark:
-        return {"tint": "rgba(30, 33, 39, 185)", "card": "rgba(255, 255, 255, 13)", "stroke": "rgba(255, 255, 255, 20)",
+        return {"tint": c.get("glass_tint", "rgba(30, 33, 39, 185)"), "card": "rgba(255, 255, 255, 13)", "stroke": "rgba(255, 255, 255, 20)",
                 "shade": "rgba(0, 0, 0, 70)",
                 "stroke2": "rgba(255, 255, 255, 30)", "foot": "rgba(0, 0, 0, 34)", "hover": "rgba(255, 255, 255, 20)",
                 "control": "rgba(255, 255, 255, 18)"}

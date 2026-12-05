@@ -32,7 +32,7 @@ from .panel_parts import (CenteredButton, LogoTile, RowScroll, SoftCard, StateBa
 from .glow import GlowTile, animations_on
 from .safe_text import plain_tip
 from .settings_parts import ElidedLabel
-from .theme import OLED, service_color, state_color
+from .theme import OLED, monochrome, service_color, state_color
 
 log = logging.getLogger(__name__)
 
@@ -232,13 +232,14 @@ class StatusDot(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         p.setPen(Qt.NoPen)
-        fill = state_color(self.c, self.state) if self.c is OLED else STATE_COLORS.get(self.state, "#22c55e")
+        own = self.c is OLED or monochrome(self.c)  # (these two take the status colours from their palette)
+        fill = state_color(self.c, self.state) if own else STATE_COLORS.get(self.state, "#22c55e")
         p.setBrush(QColor(fill))
         p.drawEllipse(1, 1, BADGE - 2, BADGE - 2)
         name = {"idle": "check", "syncing": "sync", "paused": "pause", "error": "error",
                 "auth": "error", "offline": "cloud", "setup": "folder", "attention": "error"}.get(self.state, "check")
         g = 16
-        glyph(name, self.c["accent_text"] if self.c is OLED else "#ffffff", g).paint(p, QRect((BADGE - g) // 2, (BADGE - g) // 2, g, g))
+        glyph(name, self.c["accent_text"] if own else "#ffffff", g).paint(p, QRect((BADGE - g) // 2, (BADGE - g) // 2, g, g))
 
 
 class StorageRing(QWidget):
@@ -262,7 +263,7 @@ class StorageRing(QWidget):
         p.setPen(QPen(QColor(self.c["track"]), w))
         p.drawEllipse(r)
         full = self.fraction >= 0.9
-        warning = self.c["err"] if self.c is OLED else "#ef4444"
+        warning = self.c["err"] if self.c is OLED or monochrome(self.c) else "#ef4444"
         p.setPen(QPen(QColor(warning if full else self.c["accent"]), w, Qt.SolidLine, Qt.RoundCap))
         p.drawArc(r, 90 * 16, -int(360 * 16 * self.fraction))
         p.setPen(QColor(self.c["text"]))
@@ -681,39 +682,53 @@ class ActivityRow(QFrame):
     def apply_palette(self, palette: dict[str, str]) -> None:
         self.c = palette
         if self.thumbed:
-            return  # the photo itself is shown
+            self._draw_thumb()  # the photo itself is shown (in greys in Stealth)
+            return
         if self.kind == "error":
             name, color = "error", palette["err_text"]
         else:
             name = ACTIVITY_GLYPH.get(self.kind) or file_glyph(self.title_text if self.detail_text else "", self.kind)
             color = self._service_colour(palette)
-            if color == service_color(palette, "note") and self.kind not in ("trash", "error"):
-                name = "note"  # a note changed: the note glyph, not an arrow
+            if self._service_key() == "note" and self.kind not in ("trash", "error"):
+                name = "note"  # a note changed: the note glyph, not an arrow (told by the service, not its
+                # colour: in Stealth every service has the same grey)
         alpha = 34 if QColor(palette["bg"]).lightness() > 128 else 44
         self.tile.set_fill(tint(color, alpha))
         self.icon.setPixmap(glyph(name, color, 17).pixmap(QSize(17, 17)))
 
-    def _service_colour(self, palette: dict[str, str]) -> str:
-        """The colour of the service this entry is about (Photos pink, Drive blue, Notes amber...)."""
+    def _service_key(self) -> str | None:
+        """The service this entry is about: folder (Drive), note, bookmark, photo, or None."""
         where = f"{self.detail_text} {self.target}".lower()
         if "icloud drive" in where or self.message.lower().startswith("drive:"):
-            key = "folder"
-        elif "note" in where or "bilje" in where:
-            key = "note"
-        elif "bookmark" in where or "oznak" in where:
-            key = "bookmark"
-        elif Thumbs.wanted(self.target) or "photo" in where or "fotograf" in where:
-            key = "photo"
-        else:
-            return palette["muted"]
-        return service_color(palette, key) or palette["muted"]
+            return "folder"
+        if "note" in where or "bilje" in where:
+            return "note"
+        if "bookmark" in where or "oznak" in where:
+            return "bookmark"
+        if Thumbs.wanted(self.target) or "photo" in where or "fotograf" in where:
+            return "photo"
+        return None
+
+    def _service_colour(self, palette: dict[str, str]) -> str:
+        """The colour of the service this entry is about (Photos pink, Drive blue, Notes amber...)."""
+        key = self._service_key()
+        return (service_color(palette, key) if key else None) or palette["muted"]
 
     def set_thumb(self, img: QImage) -> None:
         """The photo this entry is about, in place of the icon."""
         if img.isNull():
             return
         self.thumbed = True
+        self._thumb = img
         self.tile.set_fill(None)
+        self._draw_thumb()
+
+    def _draw_thumb(self) -> None:
+        img = getattr(self, "_thumb", None)
+        if img is None:
+            return
+        if monochrome(getattr(self, "c", {})):  # Stealth: the photo in greys, like everything else
+            img = img.convertToFormat(QImage.Format_Grayscale8)
         self.icon.setPixmap(rounded(img, 32, 8, max(1.0, self.devicePixelRatioF())))
 
     def refresh(self) -> None:

@@ -1517,6 +1517,11 @@ class Syncer:
             for a in self.remote.list_assets(lambda n: self.cb.status(t("Reading your iCloud library… {n}", n=n))):
                 self._check_cancel()
                 remote_assets[a.id] = a
+            # A photo that failed to download and is gone from iCloud since: no longer waiting (the panel
+            # counts these marks and would go on saying it couldn't be downloaded).
+            for key, _ in self.state.items("failed:"):
+                if "#" in key and key.split(":", 1)[1].split("#", 1)[0] not in remote_assets:
+                    self.state.set(key, None)
 
         try:  # favourite, added, size... for the Photos window; never stops the sync
             self.state.set_infos({a.id: a.info for a in remote_assets.values() if a.info is not None})

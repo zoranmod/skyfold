@@ -2,6 +2,17 @@
 
 All notable changes to Skyfold are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.3.0] - 2026-12-05
+
+### Added
+- **Stealth and OLED Stealth themes:** Skyfold without colour. Every icon and service in the same grey, the main buttons light grey with dark text, the storage bar in three greys, the logo and the account's initial grey too, and the photos in Recent activity in greys. The status is shown in white and grey; only errors stay red. Stealth is near-black graphite on a neutral grey material, OLED Stealth the same on true black. *Settings → General → Theme*.
+
+### Changed
+- **The panel says when photos couldn't be downloaded:** instead of "Everything is in sync", it says "N photos couldn't be downloaded" and that they are retried daily, or right away with *Full library check*. A photo deleted in iCloud since is no longer counted.
+
+### Fixed
+- In a theme where every service has the same colour, a Drive entry in Recent activity showed the Notes glyph instead of its arrow.
+
 ## [1.2.6] - 2026-12-02
 
 ### Fixed

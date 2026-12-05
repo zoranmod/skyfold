@@ -61,19 +61,58 @@ DARK = {
 }
 
 
+# Stealth: Skyfold without colour. Near-black graphite, every icon and service the same grey, the main
+# button a light grey with dark text; the status speaks in white and grey, and only errors stay red
+# (so they are never missed). The logo and the account's initial go grey too (icons.LOGO_MONO).
+STEALTH = {
+    "bg": "#0c0c0d", "surface": "#161618", "surface2": "#121214", "hover": "#232326",
+    "group": "#141416", "tile": "#1e1e21",
+    "border": "#26262a", "border_strong": "#6c6e74",
+    "text": "#ececee", "muted": "#a3a5aa", "muted2": "#8c8e94", "disabled": "#64666b",
+    "accent": "#d9dadd", "accent_hover": "#e8e9eb", "accent_pressed": "#c4c5c9",
+    "stop": "#d9dadd", "stop_hover": "#e8e9eb", "stop_pressed": "#c4c5c9", "stop_text": "#111214",
+    "btn": "#d9dadd", "btn_hover": "#e8e9eb", "btn_pressed": "#c4c5c9", "focus": "#e8e9eb", "focus_ring": "#c4c5c9",
+    "accent_fg": "#e2e3e6",
+    "accent_text": "#111214", "accent_soft": "#2c2d31", "accent_soft_border": "#3a3b40",
+    "warn_bg": "#1c1c1f", "warn_border": "#2c2c30", "warn_text": "#c9cacd",
+    "err_bg": "#2a1c1d", "err_border": "#3e2a2b", "err_text": "#ef8a8a",
+    "ok_bg": "#1c1c1f", "ok_text": "#d9dadd",
+    "ok": "#d9dadd", "warn": "#a3a5aa", "err": "#ef8a8a", "offline": "#8c8e94",
+    "track": "#2f3034",
+    "c_photos": "#d0d1d4", "c_drive": "#8f9196", "c_other": "#5c5e63",  # the storage bar: three greys
+    "glass_tint": "rgba(14, 14, 15, 200)",  # (Dark's tint is a little blue: this one is a neutral grey)
+}
+
+# OLED Stealth: the same, on true black (the OLED material), for OLED screens.
+OLED_STEALTH = {
+    **STEALTH,
+    "bg": "#000000", "surface": "#121214", "surface2": "#18181a", "hover": "#202023",
+    "group": "#0e0e10", "tile": "#1c1c1f", "border": "#232326",
+}
+del OLED_STEALTH["glass_tint"]  # (black glass, as OLED's)
+
+
 # Each service keeps one colour everywhere (panel tiles, Settings, the website): Photos pink, Drive
 # blue, Notes amber, Safari bookmarks violet. Darker shades on the light theme keep icons readable.
 SERVICE_COLORS = {
     "light": {"photo": "#cc2f58", "folder": "#1767c8", "note": "#9a6700", "bookmark": "#6247c9"},
     "dark": {"photo": "#f6809e", "folder": "#7dacff", "note": "#f3c969", "bookmark": "#b6a3ff"},
     "oled": {"photo": "#ff6b8a", "folder": "#64b5ff", "note": "#ffd60a", "bookmark": "#bf9fff"},
+    "stealth": {"photo": "#9c9ea3", "folder": "#9c9ea3", "note": "#9c9ea3", "bookmark": "#9c9ea3"},
 }
 
 
 def theme_kind(c: dict[str, str]) -> str:
     if c is OLED:
         return "oled"
+    if c is STEALTH or c is OLED_STEALTH:
+        return "stealth"
     return "light" if c is LIGHT or c.get("bg") == LIGHT["bg"] else "dark"
+
+
+def monochrome(c: dict[str, str]) -> bool:
+    """Stealth: no colour of its own anywhere (status colours come from the palette, not fixed ones)."""
+    return c is STEALTH or c is OLED_STEALTH
 
 
 def service_color(c: dict[str, str], glyph_name: str) -> str | None:
@@ -95,12 +134,17 @@ def is_dark() -> bool:
         return False
 
 
-THEMES = {"system": "System", "light": "Light", "dark": "Dark", "oled": "OLED"}  # English keys, translated where shown
+THEMES = {"system": "System", "light": "Light", "dark": "Dark", "oled": "OLED", "stealth": "Stealth",
+          "oled_stealth": "OLED Stealth"}  # English keys, translated where shown
 
 
 def palette(mode: str = "system") -> dict[str, str]:
     if mode == "oled":
         return OLED
+    if mode == "stealth":
+        return STEALTH
+    if mode == "oled_stealth":
+        return OLED_STEALTH
     if mode == "light":
         return LIGHT
     if mode == "dark":
@@ -228,6 +272,9 @@ def focus_rules(c: dict[str, str]) -> str:
 
 
 def stylesheet(c: dict[str, str]) -> str:
+    from . import icons
+
+    icons.LOGO_MONO = monochrome(c)  # (the logo follows the theme the app is styled with)
     chev = chevron_file(c["muted"])
     tick, dash = mark_file(c["accent_text"], "check"), mark_file(c["accent_text"], "part")
     return f"""
@@ -410,4 +457,4 @@ QDialog QFrame#Card {{ border-color: transparent; background: {c['group']}; }}
 SoftCard {{ qproperty-stroke: transparent; }}
 QFrame#BottomBar {{ background: {c['bg']}; }}
 QLabel#DotOn {{ background: {c['accent_text']}; }}
-""" if c is OLED else "")
+""" if c is OLED or c is OLED_STEALTH else "")

@@ -1495,7 +1495,7 @@ class SettingsDialog(OwnTitleBar, _Dialog):
         for code, name in THEMES.items():
             self.theme.addItem(t(name), code)
         self.theme.setCurrentIndex(list(THEMES).index(self.s.theme) if self.s.theme in THEMES else 0)
-        self._setting(win, "palette", t("Theme"), t("Follows Windows, or always light, dark or OLED."),
+        self._setting(win, "palette", t("Theme"), t("Follows Windows, or always light, dark, OLED, or Stealth and OLED Stealth (no colour)."),
                       self._wide(self.theme))
         self.updates = self._switch(self.s.check_updates)
         self._setting(win, "download", t("Check for new versions of Skyfold"), None, self.updates)
@@ -3142,10 +3142,10 @@ class _Progress(QObject):
 def _current_palette() -> dict[str, str]:
     """The theme the app shows now (for a window that isn't handed one): told apart by the window
     colour the app's palette was set to (theme.qpalette)."""
-    from .theme import DARK, LIGHT, OLED, palette
+    from .theme import DARK, LIGHT, OLED, OLED_STEALTH, STEALTH, palette
 
     bg = QApplication.palette().color(QPalette.Window).name().lower() if QApplication.instance() else ""
-    for c in (OLED, DARK, LIGHT):
+    for c in (OLED, OLED_STEALTH, STEALTH, DARK, LIGHT):
         if bg == c["bg"].lower():
             return c
     return palette("system")
