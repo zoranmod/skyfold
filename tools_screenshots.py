@@ -429,12 +429,11 @@ def update_window() -> None:
 
     c = use("dark")
     notes = "\n".join([
-        "## Stealth and OLED Stealth", "",
-        "- Two new themes with no colour at all: greys only, errors in red.", "",
-        "## No more \"Everything is in sync\" when it isn't", "",
-        "- The panel says how many photos couldn't be downloaded."])
-    rel = Release("1.3.0", notes, "https://github.com/zoranmod/skyfold/releases/tag/v1.3.0", "", "")
-    have, dialogs.VERSION = dialogs.VERSION, "1.2.6"  # (the version before it, as a user would see it)
+        "## Two small fixes", "",
+        "- Photos fills the window again after a resize made while a photo was open.",
+        "- Long status messages in the tray panel fit on their line."])
+    rel = Release("1.3.1", notes, "https://github.com/zoranmod/skyfold/releases/tag/v1.3.1", "", "")
+    have, dialogs.VERSION = dialogs.VERSION, "1.3.0"  # (the version before it, as a user would see it)
     try:
         save(dialogs.UpdateDialog(rel, True, c), "update.png")
     finally:

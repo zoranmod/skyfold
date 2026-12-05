@@ -2,6 +2,12 @@
 
 All notable changes to Skyfold are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.3.1] - 2026-12-06
+
+### Fixed
+- **Photos: the grid fills the window again after a resize made while a photo was open.** Maximized (or made larger) with a photo open, the window came back to the grid with the photos in the old width and the bottom bars and scroll bar at their old places.
+- **The panel's status card no longer cuts a long message in half.** A long status, such as an iCloud access error, wrapped into lines the card has no room for; it now shows one line ending in "…", with the whole text in its tooltip.
+
 ## [1.3.0] - 2026-12-05
 
 ### Added
