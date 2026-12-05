@@ -1492,6 +1492,10 @@ class PhotosWindow(LibraryDialog):
 
         # browse page: grid or cards, with the title band and the switch floating over them
         self.browse = QWidget()
+        # The grid, its bars and the title band follow their own page's size: a QStackedWidget resizes
+        # a page only when it is shown again, so a window made larger while a photo was open came back
+        # with the photos in the old width (and no resize of the window itself to place them again).
+        self.browse.installEventFilter(self)
         self.pages.addWidget(self.browse)
         self.inner = QStackedWidget(self.browse)
         self.model = PhotoModel()
@@ -1777,6 +1781,8 @@ class PhotosWindow(LibraryDialog):
         super().paintEvent(e)
 
     def eventFilter(self, obj, e):  # noqa: N802
+        if obj is getattr(self, "browse", None) and e.type() == QEvent.Resize and hasattr(self, "selbar"):
+            self._follow_size()
         if obj is getattr(self, "side", None) and e.type() in (QEvent.Show, QEvent.Hide):
             # without the sidebar the pane keeps the same 8 px of material on its left as on its right
             self.body.setContentsMargins(QMargins(0 if not self.side.isHidden() else 8, 4, 8, 8))
@@ -1810,6 +1816,10 @@ class PhotosWindow(LibraryDialog):
             self._narrow = narrow
             self.side.setVisible(PhotosWindow.sidebar_open and not narrow)
             QTimer.singleShot(0, self, lambda: (self._place_overlays(), self._layout_grid()))  # (the photos take its room)
+        self._follow_size()
+
+    def _follow_size(self) -> None:
+        """The photos, the cards and everything floating over them, placed for the browse page's size."""
         self._place_overlays()
         self._layout_grid()
         built = getattr(self, "_cards_for", None)
