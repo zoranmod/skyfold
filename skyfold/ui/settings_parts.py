@@ -225,3 +225,148 @@ class ClickCard(SoftCard):
 
 
 __all__ = ["Avatar", "ClickCard", "ElidedLabel", "IconLabel", "NavDelegate", "pressable"]
+
+
+class SettingsTabs(QWidget):
+    """The left column of the family's Settings (Skyshot's, D7): the app's logo, its name and
+    "Settings", then the tabs (148 x 36, an icon and a word; the chosen one filled with the accent,
+    white text and icon), and the version at the bottom. A darker strip under all of it."""
+
+    currentChanged = Signal(int)
+
+    def __init__(self, app_name: str, subtitle: str, version: str, palette: dict[str, str]) -> None:
+        super().__init__()
+        from .tokens import TOKENS
+
+        size = TOKENS["size"]["settings"]
+        self.side = size["sidebar_width"]  # 172
+        self.tab_w, self.tab_h = size["tab"]  # 148 x 36
+        self.tab_gap = size["tab_gap"]  # 4
+        self.logo = size["logo"]  # 30
+        self.top = 64  # where the first tab is (Skyshot's TOP)
+        self.app_name, self.subtitle, self.version = app_name, subtitle, version
+        self.c = palette
+        self.tabs: list[tuple[str, str]] = []  # (name, glyph)
+        self.current = 0
+        self.hover = -1
+        self.setFixedWidth(self.side)
+        self.setMouseTracking(True)
+        self.setFocusPolicy(Qt.TabFocus)
+        self.setAttribute(Qt.WA_Hover)
+        self.setAccessibleName(subtitle)
+
+    def add(self, name: str, glyph_name: str) -> int:
+        self.tabs.append((name, glyph_name))
+        self.update()
+        return len(self.tabs) - 1
+
+    def count(self) -> int:
+        return len(self.tabs)
+
+    def set_current(self, index: int) -> None:
+        index = max(0, min(index, len(self.tabs) - 1))
+        if index != self.current:
+            self.current = index
+            self.update()
+            self.currentChanged.emit(index)
+
+    def apply_palette(self, palette: dict[str, str]) -> None:
+        self.c = palette
+        self.update()
+
+    def tab_rect(self, i: int) -> QRectF:
+        x = (self.side - self.tab_w) / 2
+        return QRectF(x, self.top + i * (self.tab_h + self.tab_gap), self.tab_w, self.tab_h)
+
+    def needed_height(self) -> int:
+        """The column's height: down to the last tab, then the version under it."""
+        return int(self.tab_rect(len(self.tabs) - 1).bottom()) + 56 if self.tabs else 120
+
+    def _at(self, pos) -> int:
+        return next((i for i in range(len(self.tabs)) if self.tab_rect(i).contains(pos)), -1)
+
+    def mouseMoveEvent(self, e) -> None:  # noqa: N802
+        hover = self._at(e.position())
+        if hover != self.hover:
+            self.hover = hover
+            self.setCursor(Qt.PointingHandCursor if hover >= 0 else Qt.ArrowCursor)
+            self.update()
+
+    def leaveEvent(self, e) -> None:  # noqa: N802
+        self.hover = -1
+        self.update()
+        super().leaveEvent(e)
+
+    def mousePressEvent(self, e) -> None:  # noqa: N802
+        i = self._at(e.position())
+        if i >= 0 and e.button() == Qt.LeftButton:
+            self.set_current(i)
+
+    def keyPressEvent(self, e) -> None:  # noqa: N802
+        if e.key() in (Qt.Key_Down, Qt.Key_Right):
+            self.set_current(self.current + 1)
+        elif e.key() in (Qt.Key_Up, Qt.Key_Left):
+            self.set_current(self.current - 1)
+        else:
+            super().keyPressEvent(e)
+
+    def paintEvent(self, _e) -> None:  # noqa: N802
+        from .icons import draw_logo, glyph
+        from .tokens import TOKENS
+
+        c = self.c
+        light = QColor(c["bg"]).lightness() >= 128
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        # the darker strip (Skyshot: black at 30/255 under the column) and a hairline at its right edge
+        p.fillRect(self.rect(), QColor(0, 0, 0, 14 if light else 30))
+        p.fillRect(QRectF(self.width() - 1, 0, 1, self.height()), QColor(0, 0, 0, 20) if light else QColor(255, 255, 255, 20))
+        p.save()
+        p.translate(18, 16)
+        draw_logo(p, self.logo)
+        p.restore()
+        name = QFont()
+        name.setFamilies(TOKENS["font"]["display"][:2])
+        name.setPixelSize(round(TOKENS["type"]["subtitle"]["size"]))
+        name.setWeight(QFont.DemiBold)
+        small = QFont()
+        small.setFamilies(TOKENS["font"]["text"][:3])
+        small.setPixelSize(TOKENS["type"]["caption"]["size"])
+        body = QFont(small)
+        body.setPixelSize(TOKENS["type"]["body"]["size"])
+        p.setFont(name)
+        p.setPen(QColor(c["text"]))
+        p.drawText(QRectF(56, 12, self.side - 60, 22), Qt.AlignLeft | Qt.AlignVCenter, self.app_name)
+        p.setFont(small)
+        p.setPen(QColor(c["muted"]))
+        p.drawText(QRectF(56, 33, self.side - 60, 18), Qt.AlignLeft | Qt.AlignVCenter, self.subtitle)
+        radius = TOKENS["radius"]["card"]
+        for i, (label, glyph_name) in enumerate(self.tabs):
+            r = self.tab_rect(i)
+            chosen = i == self.current
+            if chosen:
+                p.setPen(Qt.NoPen)
+                p.setBrush(QColor(c["btn"]))
+                p.drawRoundedRect(r, radius, radius)
+            elif i == self.hover:
+                p.setPen(Qt.NoPen)
+                p.setBrush(QColor(0, 0, 0, 14) if light else QColor(255, 255, 255, 22))
+                p.drawRoundedRect(r, radius, radius)
+            ink = QColor(c["accent_text"] if chosen else c["text"])
+            icon = glyph(glyph_name, ink.name() if chosen else c["muted"], 17)
+            icon.paint(p, int(r.left() + 12), int(r.center().y() - 8.5), 17, 17)
+            p.setFont(body)
+            p.setPen(ink)
+            p.drawText(r.adjusted(40, 0, -6, 0), Qt.AlignLeft | Qt.AlignVCenter, label)
+        if self.hasFocus():  # the keyboard is on the tabs: a ring around the chosen one
+            from PySide6.QtGui import QPen
+
+            p.setPen(QPen(QColor(c["focus_ring"]), 2))
+            p.setBrush(Qt.NoBrush)
+            p.drawRoundedRect(self.tab_rect(self.current).adjusted(-2, -2, 2, 2), radius + 2, radius + 2)
+        mono = QFont()
+        mono.setFamilies(TOKENS["font"]["mono"][:3])
+        mono.setPixelSize(round(TOKENS["type"]["mono"]["size"]))
+        p.setFont(mono)
+        p.setPen(QColor(c.get("muted2", c["muted"])))
+        p.drawText(QRectF(22, self.height() - 40, self.side - 30, 20), Qt.AlignLeft | Qt.AlignVCenter, self.version)

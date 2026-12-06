@@ -10,6 +10,9 @@ def test_settings_open_without_scrolling(qapp, monkeypatch):  # noqa: F811
 
     screen = QGuiApplication.primaryScreen()
     monkeypatch.setattr(type(screen), "availableGeometry", lambda self: QRect(0, 0, 1920, 1040))
+    from skyfold.ui import glow
+
+    monkeypatch.setattr(glow, "animations_on", lambda: False)
     dialog = dialogs.SettingsDialog(Settings(), theme.LIGHT)
     try:
         dialog.show()
@@ -18,7 +21,7 @@ def test_settings_open_without_scrolling(qapp, monkeypatch):  # noqa: F811
             if dialog.PAGES[i] == "general":
                 continue  # (1.1: the Sync group is back on General, as in the design: that page may scroll)
             page = dialog.stack.widget(i)
-            dialog.stack.setCurrentIndex(i)
+            dialog.show_page(i)  # (the window glides to the tab's own height)
             qapp.processEvents()
             assert page.verticalScrollBar().maximum() == 0, (i, page.verticalScrollBar().maximum(), dialog.size())
     finally:

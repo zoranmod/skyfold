@@ -8,7 +8,7 @@ import logging
 import time
 from typing import Any
 
-from PySide6.QtCore import QObject, QPoint, QPointF, QRectF, QRunnable, QSize, Qt, QThreadPool, QTimer, Signal, Slot
+from PySide6.QtCore import QObject, QPoint, QPointF, QRect, QRectF, QRunnable, QSize, Qt, QThreadPool, QTimer, Signal, Slot
 from PySide6.QtGui import (QColor, QFont,
                            QPainter, QPalette, QPen, QPixmap)
 from PySide6.QtWidgets import (
@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
     QSpinBox,
     QStackedWidget,
     QTextBrowser,
+    QToolButton,
     QTreeWidget,
     QTreeWidgetItem,
     QHeaderView,
@@ -341,6 +342,8 @@ class _Dialog(QDialog):
             "QDialog#Root, QWidget#Root, QWidget#NavPane, QStackedWidget, QScrollArea, QScrollArea > QWidget,"
             " QScrollArea > QWidget > QWidget { background: transparent; }"
             f"QWidget#Footer {{ background: {g['foot']}; border-top: 1px solid {g['stroke']}; }}"
+            f"QFrame#RowLine {{ background: {g['stroke']}; }}"
+            f"QToolButton#CloseX:hover {{ background: {g['hover']}; }}"
             f"QFrame#Card {{ background: {g['card']}; border: 1px solid {g['stroke']}; }}"
             f"SoftCard {{ qproperty-fill: {g['card']}; qproperty-stroke: {g['stroke']}; qproperty-shade: {g['shade']}; }}"
             f"SoftCard[hot=\"true\"] {{ qproperty-fill: {hot}; }}"
@@ -1106,61 +1109,84 @@ def _nav_color(c: dict[str, str], glyph_name: str) -> str:
     return service_color(c, glyph_name) or c["muted"]
 
 
-class SettingsDialog(OwnTitleBar, _Dialog):
-    """Left navigation (General · Syncing · Photos · iCloud Drive · Notes · Bookmarks · About) with one
-    page each, every option on its own card, as in Windows 11's Settings."""
+class SettingsDialog(_Dialog):
+    """The family's Settings (Skyshot's, D7 / D18): a glass window about 640 wide. The left column has
+    the logo, "Skyfold" and "Settings", the tabs (General · Photos · iCloud Drive · Notes · Bookmarks ·
+    About) and the version; on the right the tab's title, then cards of rows, 42 high, label left and
+    control right. The window glides to each tab's height (up to the screen). A change applies at once
+    and a quiet "Saved" note confirms it: there is no Save or Cancel. Moved by its header, closed with
+    its × or Esc; it does not close when it loses the focus."""
 
     GLASS = True
 
     signOut = Signal()
     restoreExcluded = Signal()
     checkUpdates = Signal()
+    changed = Signal()  # a change was applied: result_settings() holds the settings now
 
     PAGES = ("general", "photos", "drive", "notes", "bookmarks", "about")
 
     def __init__(self, settings: Settings, palette: dict[str, str], storage: dict | None = None,
                  get_api=None) -> None:
         super().__init__(t("Settings – {app}", app=APP_NAME))
+        from .tokens import TOKENS
+
+        size = TOKENS["size"]["settings"]
+        self.setWindowFlags(Qt.Window | Qt.FramelessWindowHint | Qt.WindowMinimizeButtonHint)
         self.storage = storage or {}
         self.get_api = get_api or (lambda: None)
         self.drive_folders: list[str] | None = settings.drive_folders
-        self.folders_chosen = False  # the user went through the folder chooser in this dialog
-        self.drive_trash: list[str] = []  # PC folders to move to the Recycle Bin after saving
-        self.s = settings.copy()
+        self.folders_chosen = False  # the user went through the folder chooser in this window
+        self.drive_trash: list[str] = []  # PC folders to move to the Recycle Bin after applying
+        self.s = settings.copy()  # the settings as last applied
         self.c = palette
         self.reset_state = False
         self.reset_drive = False
-        self.resize(*_fit_screen(900, 640))
+        self._loading = False  # (controls being set from the settings: not a change of the user's)
+        from .glass import Glass, supported
 
-        outer = QVBoxLayout(self)
+        self.glass = self.glass and supported()
+        self._glass = Glass()
+        self.HEADER = size["header_height"]  # 52: the window is moved by it
+        self.setFixedWidth(size["width"])  # 640
+
+        outer = QHBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
-        main = QHBoxLayout()
-        main.setSpacing(0)
-        outer.addLayout(main, 1)
+        from .settings_parts import SettingsTabs
 
-        # the sidebar, as in Windows' Settings: who you are at the top, then the pages
-        nav_pane = QWidget()
-        nav_pane.setObjectName("NavPane")
-        nav_pane.setAttribute(Qt.WA_StyledBackground, True)
-        nav_pane.setFixedWidth(244)
-        nl = QVBoxLayout(nav_pane)
-        nl.setContentsMargins(8, 12, 8, 12)
-        nl.setSpacing(4)
-        nl.addWidget(self._who())
-        from .settings_parts import NavDelegate
-
-        self.nav = QListWidget()
-        self.nav.setObjectName("Nav")
-        self.nav.setIconSize(QSize(18, 18))
-        self.nav.setItemDelegate(NavDelegate(self))
+        self.nav = SettingsTabs(APP_NAME, t("Settings"), t("Version {version}", version=VERSION), palette)
         self.nav.setAccessibleName(t("Settings"))
-        nl.addWidget(self.nav, 1)
-        main.addWidget(nav_pane)
+        outer.addWidget(self.nav)
+
+        right = QVBoxLayout()
+        right.setContentsMargins(0, 0, 0, 0)
+        right.setSpacing(0)
+        outer.addLayout(right, 1)
+        head = QWidget()
+        head.setObjectName("SettingsHead")
+        head.setFixedHeight(self.HEADER)
+        hl = QHBoxLayout(head)
+        hl.setContentsMargins(20, 8, 12, 0)
+        hl.setSpacing(8)
+        self.tab_title = _label("", "TabTitle")
+        hl.addWidget(self.tab_title, 1, Qt.AlignVCenter)
+        self.close_button = QToolButton()
+        self.close_button.setObjectName("CloseX")
+        self.close_button.setIcon(glyph("close", palette["muted"], 14))
+        self.close_button.setIconSize(QSize(14, 14))
+        self.close_button.setFixedSize(28, 28)
+        self.close_button.setCursor(Qt.PointingHandCursor)
+        self.close_button.setToolTip(t("Close"))
+        self.close_button.setAccessibleName(t("Close"))
+        self.close_button.clicked.connect(self.close)
+        hl.addWidget(self.close_button, 0, Qt.AlignVCenter)
+        self._head = head
+        right.addWidget(head)
 
         self.stack = QStackedWidget()
-        main.addWidget(self.stack, 1)
-        self.nav.currentRowChanged.connect(self.stack.setCurrentIndex)
+        right.addWidget(self.stack, 1)
+        self.nav.currentChanged.connect(self._tab_changed)
 
         self._build_general()
         self._build_photos()
@@ -1168,164 +1194,212 @@ class SettingsDialog(OwnTitleBar, _Dialog):
         self._build_notes()
         self._build_bookmarks()
         self._build_about()
-        self.nav.setCurrentRow(0)
-
-        footer = QWidget()
-        footer.setObjectName("Footer")
-        footer.setAttribute(Qt.WA_StyledBackground, True)
-        btns = QHBoxLayout(footer)
-        btns.setContentsMargins(24, 12, 24, 12)
-        cancel = QPushButton(t("Cancel"))
-        cancel.clicked.connect(self.reject)
-        save = QPushButton(t("Save"))
-        save.setObjectName("Primary")
-        save.setDefault(True)
-        save.clicked.connect(self._save)
-        btns.addStretch(1)
-        btns.addWidget(cancel)
-        btns.addWidget(save)
-        outer.addWidget(footer)
+        self._connect_changes()
+        self._glide = None
+        self._tab_changed(0)
         for b in self.findChildren(QPushButton):  # Enter in a field never presses a button by itself
             b.setAutoDefault(False)
             b.setDefault(False)
-        # its own title row on the window's material, as in Photos and Notes (no Windows title bar);
-        # made last so its buttons come last for Tab (see window_chrome.OwnTitleBar)
-        outer.insertWidget(0, self.make_title_bar(t("Settings"), maximizable=False))
-        self._fit_to_pages(nav_pane, footer)
 
+    # the window ---------------------------------------------------------------------------------
     def keyPressEvent(self, e) -> None:  # noqa: N802
+        if e.key() == Qt.Key_Escape:
+            self.close()
+            return
         if e.key() in (Qt.Key_Return, Qt.Key_Enter):
             from PySide6.QtWidgets import QApplication
 
             w = QApplication.focusWidget()
             if isinstance(w, QPushButton) and w.window() is self:
                 w.click()  # a button with the keyboard focus: Enter presses it
-            # anywhere else Enter does nothing: saving can move folders or ask about deletions, and
-            # Sign out sits on the same page as the fields (it must never answer an Enter)
+            # anywhere else Enter does nothing (Sign out sits on the same tab as the fields)
             return
         super().keyPressEvent(e)
 
-    def show_page(self, page: int | str) -> None:
-        """Open on a page, by its number or its name in PAGES ("drive", "notes"…)."""
-        index = self.PAGES.index(page) if isinstance(page, str) else int(page)
-        self.nav.setCurrentRow(max(0, min(index, self.nav.count() - 1)))
+    def mousePressEvent(self, e) -> None:  # noqa: N802
+        """The header moves the window (Windows' own move: snapping, other screens)."""
+        if e.button() == Qt.LeftButton and e.position().y() < self.HEADER and self.windowHandle() is not None:
+            self.windowHandle().startSystemMove()
+            return
+        super().mousePressEvent(e)
 
-    def _fit_to_pages(self, nav_pane: QWidget, footer: QWidget) -> None:
-        """Opens big enough for the longest page, so nothing needs scrolling (as far as the screen allows)."""
-        need_w, need_h = 900, 640
-        for i in range(self.stack.count()):
-            page = self.stack.widget(i)
-            body = page.widget() if isinstance(page, QScrollArea) else page
-            if body is None:
-                continue
-            hint = body.sizeHint()
-            need_w = max(need_w, nav_pane.width() + hint.width() + 24)
-            need_h = max(need_h, hint.height() + footer.sizeHint().height() + 4)
-        # (the title row is the window's own now: it takes the room Windows' title bar took above the
-        # window, so the window is no taller on the screen than before)
-        w, h = _fit_screen(need_w, need_h)
-        self.resize(w, h + TITLE_HEIGHT)
+    def moveEvent(self, e) -> None:  # noqa: N802
+        super().moveEvent(e)
+        self.update()  # (the glass is cut from the snapshot where the window is now)
+
+    def show_page(self, page: int | str) -> None:
+        """Open on a tab, by its number or its name in PAGES ("drive", "notes"…)."""
+        index = self.PAGES.index(page) if isinstance(page, str) else int(page)
+        self.nav.set_current(index)
+        self._tab_changed(self.nav.current)
+
+    def _tab_changed(self, index: int) -> None:
+        self.stack.setCurrentIndex(index)
+        self.tab_title.setText(self.nav.tabs[index][0] if self.nav.tabs else "")
+        self._fit(animate=self.isVisible())
+
+    def tab_height(self, index: int | None = None) -> int:
+        """The height a tab needs: its header and cards, never less than the column of tabs."""
+        page = self.stack.widget(self.stack.currentIndex() if index is None else index)
+        body = page.widget() if isinstance(page, QScrollArea) else page
+        # (wrapped lines: the height for the page's real width, less a scroll bar that may show)
+        width = self.width() - self.nav.width() - 12
+        if body is None:
+            need = self.HEADER
+        elif body.layout() is not None and body.layout().hasHeightForWidth():
+            need = self.HEADER + body.layout().totalHeightForWidth(width)
+        else:
+            need = self.HEADER + body.sizeHint().height()
+        return max(need, self.nav.needed_height())
+
+    def _limit(self) -> int:
+        """Up to the screen (less a margin) the window is on."""
+        screen = self.screen() or QApplication.primaryScreen()
+        return int(screen.availableGeometry().height() * 0.92) if screen is not None else 900
+
+    def _fit(self, animate: bool = False) -> None:
+        """Glide to the tab's own height (180 ms), as Skyshot's Settings does."""
+        from PySide6.QtCore import QEasingCurve, QVariantAnimation
+
+        from .glow import animations_on
+        from .tokens import TOKENS
+
+        want = min(self.tab_height(), self._limit())
+        if self._glide is not None:
+            self._glide.stop()
+        if not animate or not animations_on() or self.height() == want:
+            self.setFixedHeight(want)
+            QTimer.singleShot(0, self, self._settle)
+            return
+        anim = QVariantAnimation(self)
+        anim.setDuration(TOKENS["motion"]["tab_change_ms"])
+        anim.setEasingCurve(QEasingCurve.OutCubic)
+        anim.setStartValue(self.height())
+        anim.setEndValue(want)
+        anim.valueChanged.connect(lambda v: self.setFixedHeight(int(v)))
+        anim.finished.connect(self._settle)
+        self._glide = anim
+        anim.start()
+
+    def _settle(self) -> None:
+        """The tab laid out at its real width: a few pixels it still needs (lines that wrapped one more
+        time than measured) make the window that much taller, so it doesn't scroll (up to the screen)."""
+        page = self.stack.currentWidget()
+        if not isinstance(page, QScrollArea):
+            return
+        extra = page.verticalScrollBar().maximum()
+        if extra > 0 and self.height() < self._limit():
+            self.setFixedHeight(min(self._limit(), self.height() + extra))
+
+    def showEvent(self, e) -> None:  # noqa: N802
+        if self.glass:  # the screen under the window, before it shows (the window is never in it)
+            self._glass.take(QRect(self.pos(), QSize(self.width(), self._limit())))
+        QDialog.showEvent(self, e)
+        if self.glass:
+            self._glass_style()
+            from .flyout import round_corners
+
+            round_corners(self)
+        else:
+            self._match_frame()
+
+    def hideEvent(self, e) -> None:  # noqa: N802
+        self._glass.forget()
+        super().hideEvent(e)
+
+    def paintEvent(self, e) -> None:  # noqa: N802
+        p = QPainter(self)
+        if not (self.glass and self._glass.paint(p, self, self.c)):
+            p.fillRect(self.rect(), QColor(self.c["bg"]))
+
+    def changeEvent(self, e) -> None:  # noqa: N802
+        QDialog.changeEvent(self, e)
+        from PySide6.QtCore import QEvent
+
+        if e.type() == QEvent.PaletteChange and self.isVisible() and self.glass:
+            self._glass_style()
 
     def apply_palette(self, palette: dict[str, str]) -> None:
         self.c = palette
-        if self.title_bar is not None:
-            self.title_bar.apply_palette(palette)
+        self.nav.apply_palette(palette)
+        self.close_button.setIcon(glyph("close", palette["muted"], 14))
         if self.glass and self.isVisible():
-            self._material()
-        for i in range(self.nav.count()):
-            item = self.nav.item(i)
-            name = item.data(Qt.UserRole)
-            if name:
-                item.setIcon(glyph(name, _nav_color(palette, name)))
+            self._glass_style()
+        self.update()
 
     # page helpers ---------------------------------------------------------------------
-    def _who(self) -> QWidget:
-        """The Apple ID at the top of the sidebar, with a round letter as its picture."""
-        from .settings_parts import Avatar, ElidedLabel
-
-        box = QWidget()
-        row = QHBoxLayout(box)
-        row.setContentsMargins(8, 4, 8, 14)
-        row.setSpacing(12)
-        who = self.s.apple_id or ""
-        from .. import avatar
-
-        picture = avatar.path_for(who) if who else None
-        row.addWidget(Avatar(who or "?", 40, str(picture) if picture and picture.exists() else None), 0,
-                      Qt.AlignVCenter)
-        col = QVBoxLayout()
-        col.setSpacing(0)
-        name = ElidedLabel(who or t("Not signed in"))
-        name.setObjectName("WhoName")
-        col.addWidget(name)
-        sub = "iCloud"
-        if self.storage.get("total"):
-            from .flyout import storage_text
-
-            sub = t("iCloud · {size} plan", size=storage_text(self.storage["total"]))  # (as the storage bar says it)
-        col.addWidget(_label(sub, "WhoSub"))
-        row.addLayout(col, 1)
-        return box
-
     def _page(self, name: str, glyph_name: str) -> QVBoxLayout:
-        item = QListWidgetItem(glyph(glyph_name, _nav_color(self.c, glyph_name)), name)
-        item.setData(Qt.UserRole, glyph_name)  # drawn again in the new colour when the theme changes
-        self.nav.addItem(item)
+        self.nav.add(name, glyph_name)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.setFrameShape(QFrame.NoFrame)
         body = QWidget()
         body.setObjectName("Root")
         lay = QVBoxLayout(body)
-        lay.setContentsMargins(16, 6, 28, 12)
-        lay.setSpacing(12)
-        lay.addWidget(_label(name, "PageTitle"))  # a large page title, as in Windows' Settings
+        lay.setContentsMargins(20, 0, 20, 20)
+        lay.setSpacing(12)  # cards 12 apart
         scroll.setWidget(body)
         self.stack.addWidget(scroll)
         return lay
 
     @staticmethod
     def _group(parent: QVBoxLayout, title: str | None = None) -> QVBoxLayout:
-        """A group of setting cards under a short title; returns the layout the cards go in (its
-        widget, layout.parentWidget(), turns the whole group on and off)."""
+        """A card of rows (hairlines between them) under an optional short title; returns the layout the
+        rows go in (its widget, layout.parentWidget(), the card, turns the group on and off)."""
         box = QWidget()
-        lay = QVBoxLayout(box)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(3)
+        outer = QVBoxLayout(box)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(4)
         if title:
-            lbl = _label(title, "GroupLabel")
-            lbl.setContentsMargins(2, 0, 0, 2)
-            lay.addWidget(lbl)
-        parent.addWidget(box)
-        return lay
-
-    def _setting(self, group: QVBoxLayout, icon, title, sub=None, control: QWidget | None = None) -> QFrame:
-        """One setting as one card: its icon, its name, a line that explains it and its control on
-        the right. icon: an icon name or a widget; title/sub: text or a label."""
-        from .settings_parts import IconLabel
-
+            lbl = _label(title, "SectionLabel")
+            lbl.setContentsMargins(4, 0, 0, 0)
+            outer.addWidget(lbl)
         card = SoftCard()
         card.setObjectName("SetCard")
-        card.setMinimumHeight(62)  # (about the design's 64, so the Photos page still fits without scrolling)
-        row = QHBoxLayout(card)
-        row.setContentsMargins(16, 9, 16, 9)
-        row.setSpacing(16)
-        row.addWidget(icon if isinstance(icon, QWidget) else IconLabel(icon, self.c, 20), 0, Qt.AlignVCenter)
+        rows = QVBoxLayout(card)
+        rows.setContentsMargins(0, 0, 0, 0)
+        rows.setSpacing(0)
+        outer.addWidget(card)
+        parent.addWidget(box)
+        return rows
+
+    def _row(self, group, min_height: int = 42) -> tuple[QFrame, QHBoxLayout]:
+        """A new row in a card: a hairline above it unless it is the card's first."""
+        if group.count():
+            line = QFrame()
+            line.setObjectName("RowLine")
+            line.setFixedHeight(1)
+            group.addWidget(line)
+        row = QFrame()
+        row.setObjectName("SetRow")
+        row.setMinimumHeight(min_height)
+        lay = QHBoxLayout(row)
+        lay.setContentsMargins(14, 6, 12, 6)
+        lay.setSpacing(12)
+        group.addWidget(row)
+        return row, lay
+
+    def _setting(self, group, icon, title, sub=None, control: QWidget | None = None) -> QFrame:
+        """One setting as one row: its name (and a quieter line that explains it) left, its control
+        right. icon: kept for callers (rows have no icons); title/sub: text or a label."""
+        row, lay = self._row(group)
         col = QVBoxLayout()
         col.setSpacing(1)
-        name = title if isinstance(title, QLabel) else _label(title, "SetTitle", True)
+        name = title if isinstance(title, QLabel) else _label(title, "RowLabel", True)
+        if not isinstance(title, QLabel):
+            name.setObjectName("RowLabel")
         col.addWidget(name)
         if sub:
-            col.addWidget(sub if isinstance(sub, QLabel) else _label(sub, "SetSub", True))
-        row.addLayout(col, 1)
+            col.addWidget(sub if isinstance(sub, QLabel) else _label(sub, "RowSub", True))
+        lay.addLayout(col, 1)
         if control is not None:
             if not control.accessibleName():
-                control.setAccessibleName(name.text())  # the card's name names the control (screen readers)
+                control.setAccessibleName(name.text())  # the row's name names the control (screen readers)
             name.setBuddy(control)
-            row.addWidget(control, 0, Qt.AlignVCenter)
-        group.addWidget(card)
-        card.title_label = name
-        return card
+            lay.addWidget(control, 0, Qt.AlignVCenter)
+        row.title_label = name
+        return row
 
     def _switch(self, value: bool) -> Toggle:
         sw = Toggle("", self.c, state=True)
@@ -1337,48 +1411,46 @@ class SettingsDialog(OwnTitleBar, _Dialog):
     def _wide(w: QWidget) -> QWidget:
         if isinstance(w, QComboBox):
             w.setSizeAdjustPolicy(QComboBox.AdjustToContents)  # as wide as its longest choice
-        w.setMinimumWidth(180)
+        w.setMinimumWidth(140)
         w.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         return w
 
-    def _info(self, group: QVBoxLayout, lines, icon: str = "info") -> QFrame:
-        """A card of things worth knowing: an icon and a few short lines."""
-        from .settings_parts import IconLabel
-
-        card = SoftCard()
-        card.setObjectName("SetCard")
-        row = QHBoxLayout(card)
-        row.setContentsMargins(16, 13, 16, 13)
-        row.setSpacing(16)
-        row.addWidget(IconLabel(icon, self.c, 20), 0, Qt.AlignTop)
+    def _info(self, group, lines, icon: str = "info") -> QFrame:
+        """A row of things worth knowing: a few short lines in the quieter text."""
+        row, lay = self._row(group)
+        lay.setContentsMargins(14, 10, 12, 10)
         col = QVBoxLayout()
-        col.setSpacing(7)
+        col.setSpacing(6)
         lines = list(lines)
         for line in lines:
             col.addWidget(_label(("•  " + line) if len(lines) > 1 else line, "InfoLine", True))
-        row.addLayout(col, 1)
-        group.addWidget(card)
-        return card
+        lay.addLayout(col, 1)
+        return row
 
-    def _link_card(self, group: QVBoxLayout, icon: str, title: str, sub: str | None, action) -> QFrame:
-        """A card that does something when clicked, with a chevron on the right."""
+    def _link_card(self, group, icon: str, title: str, sub: str | None, action) -> QFrame:
+        """A row that does something when clicked, with a chevron on the right."""
         from .settings_parts import ClickCard, IconLabel
 
+        if group.count():
+            line = QFrame()
+            line.setObjectName("RowLine")
+            line.setFixedHeight(1)
+            group.addWidget(line)
         card = ClickCard()
-        card.setMinimumHeight(56)
+        card.setObjectName("LinkRow")
+        card.setMinimumHeight(42)
         _as_control(card, "button")  # a button for screen readers: its Press action clicks it, as Enter does
         card.setAccessibleName(title)
         if sub:
             card.setAccessibleDescription(sub)
         row = QHBoxLayout(card)
-        row.setContentsMargins(16, 10, 14, 10)
-        row.setSpacing(16)
-        row.addWidget(IconLabel(icon, self.c, 20), 0, Qt.AlignVCenter)
+        row.setContentsMargins(14, 6, 12, 6)
+        row.setSpacing(12)
         col = QVBoxLayout()
         col.setSpacing(1)
-        col.addWidget(_label(title, "SetTitle", True))
+        col.addWidget(_label(title, "RowLabel", True))
         if sub:
-            col.addWidget(_label(sub, "SetSub", True))
+            col.addWidget(_label(sub, "RowSub", True))
         row.addLayout(col, 1)
         row.addWidget(IconLabel("chevron", self.c, 16), 0, Qt.AlignVCenter)
         card.clicked.connect(action)
@@ -1386,36 +1458,31 @@ class SettingsDialog(OwnTitleBar, _Dialog):
         return card
 
     def _service_head(self, lay: QVBoxLayout, glyph_name: str, title: str, sub: str, value: bool) -> Toggle:
-        """The card at the top of a service's page: its coloured tile, what it does, and the switch."""
-        from .glow import GlowTile
-        from .theme import service_color
-
-        tile = GlowTile(glyph_name, self.c, service_color(self.c, glyph_name) or self.c["accent"],
-                        size=36, icon=19, radius=9)
+        """The first card of a service's tab: what it does, and its switch."""
         sw = self._switch(value)
-        card = self._setting(lay, tile, title, sub, sw)
-        card.setMinimumHeight(72)
-        card.title_label.setObjectName("SetHead")
+        group = self._group(lay)
+        row = self._setting(group, glyph_name, title, sub, sw)
+        row.title_label.setObjectName("RowHead")
         return sw
 
-    def _folder_card(self, group: QVBoxLayout, value: str, title: str, sub: str | None = None,
+    def _folder_card(self, group, value: str, title: str, sub: str | None = None,
                      icon: str = "folder") -> QLineEdit:
-        """A folder as a card: the path as its name (shortened in the middle when long), the free space
-        on its drive below, and Change… on the right. Returns the field that holds the path."""
+        """A folder as a row: the path (shortened in the middle when long), the free space on its drive
+        below, and Change… on the right. Returns the field that holds the path."""
         from .settings_parts import ElidedLabel
 
         edit = _field(QLineEdit(value))
         edit.setAccessibleName(title)
         path = ElidedLabel(value)
-        path.setObjectName("SetTitle")
-        below = _label(sub or "", "SetSub", True)
+        path.setObjectName("RowLabel")
+        below = _label(sub or "", "RowSub", True)
         browse = QPushButton(t("Change…"))
         browse.setCursor(Qt.PointingHandCursor)
         browse.setAccessibleName(title)  # every "Change…" looks the same: a screen reader says which folder
         browse.clicked.connect(lambda: self._browse(edit, title))
-        card = self._setting(group, icon, path, below, browse)
-        edit.setParent(card)
-        edit.hide()  # (the path is shown by the card; Change… picks another)
+        row = self._setting(group, icon, path, below, browse)
+        edit.setParent(row)
+        edit.hide()  # (the path is shown by the row; Change… picks another)
 
         def show(text: str) -> None:
             path.setText(text)
@@ -1497,16 +1564,21 @@ class SettingsDialog(OwnTitleBar, _Dialog):
         self.theme.setCurrentIndex(list(THEMES).index(self.s.theme) if self.s.theme in THEMES else 0)
         self._setting(win, "palette", t("Theme"), t("Follows Windows, or always light, dark, OLED, or Stealth and OLED Stealth (no colour)."),
                       self._wide(self.theme))
-        self.updates = self._switch(self.s.check_updates)
-        self._setting(win, "download", t("Check for new versions of Skyfold"), None, self.updates)
 
         acc = self._group(lay, t("Account"))
         out = QPushButton(t("Sign out"))
         out.setObjectName("Danger")
         out.setEnabled(bool(self.s.apple_id))
         out.clicked.connect(self._sign_out)
-        self._setting(acc, "cloud", t("Sign out"),
-                      t("Forgets this PC's sign-in to iCloud. Your files stay where they are."), out)
+        row = self._setting(acc, "cloud", self.s.apple_id or t("Not signed in"),
+                            t("Forgets this PC's sign-in to iCloud. Your files stay where they are."), out)
+        from .. import avatar
+        from .settings_parts import Avatar
+
+        who = self.s.apple_id or ""
+        picture = avatar.path_for(who) if who else None  # the Apple ID's round picture, or its first letter
+        row.layout().insertWidget(0, Avatar(who or "?", 32, str(picture) if picture and picture.exists() else None),
+                                  0, Qt.AlignVCenter)
         lay.addStretch(1)
 
 
@@ -1568,7 +1640,7 @@ class SettingsDialog(OwnTitleBar, _Dialog):
         self.folders_text = _label("", "SetTitle", True)
         choose = QPushButton(t("Choose folders…"))
         choose.setCursor(Qt.PointingHandCursor)
-        choose.clicked.connect(self._choose_folders)
+        choose.clicked.connect(lambda: self._choose_folders() and self.drive_on.isChecked() and self._apply())
         self._setting(which, "sliders", self.folders_text,
                       t("Folders you leave out stay in iCloud untouched and aren't downloaded."), choose)
         self._show_folders()
@@ -1749,20 +1821,29 @@ class SettingsDialog(OwnTitleBar, _Dialog):
         lay = self._page(t("About"), "info")
         head = SoftCard()
         head.setObjectName("SetCard")
-        row = QHBoxLayout(head)
+        about = QVBoxLayout(head)
+        about.setContentsMargins(0, 0, 0, 0)
+        about.setSpacing(0)
+        top = QWidget()
+        row = QHBoxLayout(top)
+        about.addWidget(top)
         row.setContentsMargins(16, 14, 16, 14)
         row.setSpacing(16)
         row.addWidget(_logo(44))
         col = QVBoxLayout()
         col.setSpacing(0)
         col.addWidget(_label(APP_NAME, "SetHead"))
-        col.addWidget(_label(t("Version {version}", version=VERSION), "SetSub"))
+        version = _label(t("Version {version}", version=VERSION), "SetSub")
+        version.setFont(_mono_font(12.5))  # (versions in Cascadia Mono)
+        col.addWidget(version)
         row.addLayout(col, 1)
         check = QPushButton(t("Check for updates"))
         check.setCursor(Qt.PointingHandCursor)
         check.clicked.connect(self.checkUpdates)
         row.addWidget(check, 0, Qt.AlignVCenter)
         lay.addWidget(head)
+        self.updates = self._switch(self.s.check_updates)
+        self._setting(about, "download", t("Check for new versions of Skyfold"), None, self.updates)
 
         where = self._group(lay, t("Where your data is"))
         from .. import config
@@ -1876,7 +1957,7 @@ class SettingsDialog(OwnTitleBar, _Dialog):
         if ask(self, t("Sign out"), t("Photos on this PC stay."), heading=t("Sign out of iCloud?"),
                yes=t("Sign out"), no=t("Cancel"), danger=True, icon="power") == QMessageBox.Yes:
             self.signOut.emit()
-            self.reject()
+            self.close()
 
     def _restore_excluded(self) -> None:
         self.restoreExcluded.emit()
@@ -1899,50 +1980,122 @@ class SettingsDialog(OwnTitleBar, _Dialog):
               "both ways: deleting one there deletes it in iCloud too. Continue?"))
         return True if ans == QMessageBox.Yes else None
 
-    def _save(self) -> None:
+    # applying at once (D18) ---------------------------------------------------------------------
+    def _connect_changes(self) -> None:
+        """Every control applies its change at once (a number typed in a field after a short pause)."""
+        from PySide6.QtCore import QTimer
+
+        self._soon = QTimer(self)
+        self._soon.setSingleShot(True)
+        self._soon.timeout.connect(self._apply)
+        for combo in (self.poll, self.limit, self.upbuf, self.notif, self.theme, self.structure):
+            combo.currentIndexChanged.connect(lambda *_: self._schedule())
+        for switch in (self.instant, self.autostart, self.updates, self.photos_window, self.videos, self.live,
+                       self.albums, self.upload, self.del_pc, self.del_cloud, self.drive_on, self.drive_del_pc,
+                       self.drive_del_cloud, self.notes_on, self.bookmarks_on):
+            switch.toggled.connect(lambda *_: self._schedule())
+        for edit in (self.dir, self.drive_dir, self.notes_dir, self.bookmarks_dir):
+            edit.textChanged.connect(lambda *_: self._schedule())
+        self.threshold.textChanged.connect(lambda *_: self._schedule(700))
+
+    def _schedule(self, ms: int = 0) -> None:
+        if not self._loading:
+            self._soon.start(ms)  # (after the control has finished its own change: a switch its slide)
+
+    def _apply(self) -> bool:
+        """Apply what the controls say now. A change that was refused or cancelled (a folder that can't
+        be used, a question answered with Cancel) puts the controls back as they were."""
+        self._soon.stop()
+        if self._try_apply():
+            self.changed.emit()
+            self.reset_state = self.reset_drive = False  # (each change is applied once)
+            self.drive_trash = []
+            return True
+        self._revert()
+        return False
+
+    _save = _apply  # (the name it had while Settings had a Save button)
+
+    def _revert(self) -> None:
+        """The controls as the settings were last applied."""
+        s = self.s
+        self.drive_trash = []  # (an answer given for the refused change is withdrawn with it)
+        self._loading = True
+        try:
+            self.poll.setCurrentIndex(min(range(len(POLL_PRESETS)), key=lambda i: abs(POLL_PRESETS[i] - s.poll_minutes)))
+            self.limit.setCurrentIndex(max(0, self.limit.findData(s.speed_limit_mb)))
+            self.upbuf.setCurrentIndex(max(0, self.upbuf.findData(s.upload_buffer_mb)))
+            self.threshold.setText(str(s.delete_threshold))
+            self.instant.setChecked(s.instant_local_deletes)
+            self.autostart.setChecked(starts_with_windows(s.start_with_windows))
+            self.notif.setCurrentIndex(max(0, self.notif.findData(s.notification_style if s.notifications else "off")))
+            self.theme.setCurrentIndex(max(0, self.theme.findData(s.theme)))
+            self.updates.setChecked(s.check_updates)
+            self.dir.setText(s.photos_dir)
+            self.structure.setCurrentIndex(max(0, self.structure.findData(s.folder_structure)))
+            for switch, value in ((self.photos_window, s.photos_window), (self.videos, s.include_videos),
+                                  (self.live, s.include_live_video), (self.albums, s.albums_as_folders),
+                                  (self.upload, s.photos_upload), (self.del_pc, s.delete_cloud_to_pc),
+                                  (self.del_cloud, s.delete_pc_to_cloud), (self.drive_on, s.drive_enabled),
+                                  (self.drive_del_pc, s.drive_delete_cloud_to_pc),
+                                  (self.drive_del_cloud, s.drive_delete_pc_to_cloud),
+                                  (self.notes_on, s.notes_enabled), (self.bookmarks_on, s.bookmarks_enabled)):
+                switch.setChecked(value)
+            self.drive_dir.setText(s.drive_dir)
+            self.drive_folders = s.drive_folders
+            self._show_folders()
+            self.notes_dir.setText(s.notes_dir)
+            self.bookmarks_dir.setText(s.bookmarks_dir)
+        finally:
+            self._loading = False
+        self._drive_enabled_changed(self.drive_on.isChecked())
+        self.notes_card.setEnabled(self.notes_on.isChecked())
+        self.bookmarks_card.setEnabled(self.bookmarks_on.isChecked())
+
+    def _try_apply(self) -> bool:
         self.drive_trash = []  # (worked out again from the choice saved now; an earlier attempt's is void)
         new_dir = self.dir.text().strip()
         changed = self._check_folder(new_dir, self.s.photos_dir, t("Photos folder"))
         if changed is None:
-            return
+            return False
         self.reset_state = changed
         drive_dir = self.drive_dir.text().strip()
         if self.drive_on.isChecked():
             if Path(drive_dir) == Path(new_dir) or Path(drive_dir) in Path(new_dir).parents or \
                     Path(new_dir) in Path(drive_dir).parents:
                 warn(self, t("iCloud Drive"), t("The Drive folder and the photos folder must be separate."))
-                return
+                return False
             if self.s.drive_enabled:
                 changed = self._check_folder(drive_dir, self.s.drive_dir, t("iCloud Drive"))
                 if changed is None:
-                    return
+                    return False
                 self.reset_drive = changed
             else:  # turning Drive on: validate the folder and show what will be downloaded
                 error, warning = check_photos_dir(drive_dir)
                 if error:
                     warn(self, t("iCloud Drive"), error)
-                    return
+                    return False
                 if warning and ask(
                         self, t("iCloud Drive"), warning + "\n\n" + t("Use this folder anyway?")) != QMessageBox.Yes:
-                    return
+                    return False
                 if not self._ask_what_to_sync():
-                    return
+                    return False
                 if self.drive_folders is None and not self._confirm_drive_size(drive_dir):
-                    return
+                    return False
             if self.s.drive_enabled and not self.reset_drive and self.drive_folders != self.s.drive_folders:
                 if not self._ask_about_unsynced(drive_dir):
-                    return
+                    return False
         notes_dir = self.notes_dir.text().strip()
         if self.notes_on.isChecked():
             error, _warning = check_photos_dir(notes_dir)
             if error:
                 warn(self, t("Notes"), error)
-                return
+                return False
             for other in (new_dir, drive_dir):
                 if Path(notes_dir) == Path(other) or Path(other) in Path(notes_dir).parents \
                         or Path(notes_dir) in Path(other).parents:
                     warn(self, t("Notes"), t("The notes folder must be separate from the other folders."))
-                    return
+                    return False
         s = self.s
         s.photos_dir = new_dir
         s.folder_structure = self.structure.currentData()
@@ -1974,10 +2127,10 @@ class SettingsDialog(OwnTitleBar, _Dialog):
         s.bookmarks_enabled = self.bookmarks_on.isChecked()
         s.bookmarks_dir = self.bookmarks_dir.text().strip() or s.bookmarks_dir
         s.notes_dir = notes_dir
-        self.accept()
+        return True
 
     def result_settings(self) -> Settings:
-        return self.s
+        return self.s.copy()
 
 
 # shared parts of the compact windows (Drive folders, update, Find My) -------------------------

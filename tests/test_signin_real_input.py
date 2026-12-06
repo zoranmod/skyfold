@@ -267,23 +267,24 @@ def test_enter_on_cancel_neither_submits_credentials_nor_cancels(flow):
 
 
 def test_settings_field_enter_starts_nothing(ui, tmp_path):
-    # Enter in a Settings field is deliberately inert: it neither signs out nor saves/closes
-    # (saving can start folder moves or deletion questions; that takes a click on Save).
+    # Enter in a Settings field is deliberately inert: it neither signs out nor applies nor closes
+    # (applying can start folder moves or deletion questions; an unchanged field changes nothing).
     app, c, _, _ = ui
     d = dialogs.SettingsDialog(c.settings, c.c)
     saved=[]; signed_out=[]
-    d.accepted.connect(lambda: saved.append(True))
+    d.changed.connect(lambda: saved.append(True))
     d.signOut.connect(lambda: signed_out.append(True))
     d.show(); d.activateWindow(); app.processEvents()
     # Select Syncing with a real mouse click, then Enter in its unchanged number field (1.1: folders
     # are shown on cards and changed with Change…, so the fields left are numbers like this one).
-    rect=d.nav.visualItemRect(d.nav.item(d.PAGES.index("general")))
-    QTest.mouseClick(d.nav.viewport(), Qt.LeftButton, pos=rect.center())
+    rect=d.nav.tab_rect(d.PAGES.index("general")).toRect()
+    QTest.mouseClick(d.nav, Qt.LeftButton, pos=rect.center())
     QTest.mouseClick(d.threshold, Qt.LeftButton)
     assert app.focusWidget() is d.threshold
     key(app, Qt.Key_Return)
+    app.processEvents()
     assert not saved and not signed_out and d.isVisible()
-    d.reject()
+    d.close()
 
 
 @pytest.mark.parametrize('answer', ['approve', 'reject'])

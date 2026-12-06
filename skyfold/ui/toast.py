@@ -564,6 +564,19 @@ class Toasts:
         note.start_timer()
         return note
 
+    def saved(self, palette: dict[str, str] | None = None) -> ToastCard | None:
+        """The quiet "Saved" after a settings change (D18): a check, about a second and a half. Not kept
+        in the bell's list: it only confirms what the user just did."""
+        from ..i18n import t
+
+        if palette is not None:
+            self.c = palette
+        note = self.show(t("Saved"), "", icon="cloud")
+        if note is not None:
+            note.timeout = _NOTE["saved_ms"]
+            note.start_timer()
+        return note
+
     def dismiss(self, note: ToastCard, swiped: bool = False) -> None:
         if note not in self.cards or note.leaving:
             return

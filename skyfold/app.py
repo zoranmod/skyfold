@@ -931,8 +931,9 @@ class Controller(QObject):
                 self.req.trashDrivePaths.emit(list(dlg.drive_trash))
             if theme_changed:
                 self._on_theme_changed()  # applies at once, no restart needed
+            self.toasts.saved(self.c)  # a quiet "Saved" (D18): Settings applies every change at once
 
-        dlg.accepted.connect(saved)
+        dlg.changed.connect(saved)
         dlg.signOut.connect(self.sign_out)
         dlg.restoreExcluded.connect(lambda: self.req.restoreExcluded.emit())
         self._show_dialog("settings", dlg)

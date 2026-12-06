@@ -372,6 +372,17 @@ QLabel#WhoName {{ font-size: 10.5pt; font-weight: 600; }}
 QLabel#WhoSub {{ font-size: 9pt; color: {c.get('muted2', c['muted'])}; }}
 QLabel#SetTitle:disabled, QLabel#SetHead:disabled, QLabel#GroupLabel:disabled, QLabel#SetSub:disabled,
 QLabel#InfoLine:disabled {{ color: {c['disabled']}; }}
+QLabel#TabTitle {{ font-family: "Segoe UI Variable Display","Segoe UI"; font-size: 15pt; font-weight: 600; }}
+QLabel#RowLabel {{ font-size: 10.5pt; }}
+QLabel#RowHead {{ font-size: 10.5pt; font-weight: 600; }}
+QLabel#RowSub {{ font-size: 9pt; color: {c['muted']}; }}
+QLabel#SectionLabel {{ font-size: 7.9pt; font-weight: 600; color: {c['muted']}; }}
+QLabel#RowLabel:disabled, QLabel#RowHead:disabled, QLabel#RowSub:disabled,
+QLabel#SectionLabel:disabled {{ color: {c['disabled']}; }}
+QFrame#RowLine {{ background: {c['border']}; border: none; margin: 0px 12px; }}
+QFrame#SetRow, ClickCard#LinkRow {{ background: transparent; }}
+QToolButton#CloseX {{ background: transparent; border: none; border-radius: 6px; }}
+QToolButton#CloseX:hover {{ background: {c['hover']}; }}
 QListWidget#Nav::item {{ border: none; border-radius: 6px; padding: 0 12px; margin: 1px 0; color: {c['text']}; }}
 QListWidget#Nav::item:hover {{ background: {c['hover']}; }}
 QListWidget#Nav::item:selected {{ background: {c['surface'] if QColor(c['bg']).lightness() > 128 else c['tile']}; color: {c['text']}; }}

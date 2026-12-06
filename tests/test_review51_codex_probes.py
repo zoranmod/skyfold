@@ -215,21 +215,24 @@ def test_settings_retry_forgets_a_withdrawn_drive_recycle_choice(qapp, drive_env
         assert isinstance(box, dialogs.MessageDialog)
         box.button("trash").click()
 
+    applied = []  # (Settings applies at once: what each applied change handed to the app)
+    dlg.changed.connect(lambda: applied.append((dlg.result_settings(), list(dlg.drive_trash))))
     try:
         dlg.drive_folders = []
         dlg.notes_dir.setText(str(root / "BadOverlap"))
         QTimer.singleShot(0, choose_recycle)
-        dlg._save()
-        assert warnings and not dlg.result()
-        assert dlg.drive_trash == ["Projects"]
-        dlg.drive_folders = None  # user changes their mind before fixing the other field
-        dlg.notes_dir.setText(settings.notes_dir)
-        dlg._save()
-        assert dlg.result() == dialogs.QDialog.Accepted
-        assert dlg.result_settings().drive_folders is None
-        w = worker.SyncWorker(dlg.result_settings())
+        assert not dlg._save()
+        assert warnings and not applied
+        # refused: the controls are back as they were, the Recycle Bin answer withdrawn with them
+        assert dlg.drive_trash == [] and dlg.drive_folders == settings.drive_folders
+        assert dlg.notes_dir.text() == settings.notes_dir
+        dlg.drive_folders = None  # user changes their mind
+        assert dlg._save()
+        (new, trash), = applied
+        assert new.drive_folders is None and trash == []
+        w = worker.SyncWorker(new)
         w.drive = sync
-        w.trash_drive_paths(dlg.drive_trash)  # the same cleanup list passed by open_settings.saved
+        w.trash_drive_paths(trash)  # the same cleanup list passed by open_settings.saved
         sync.run()
         assert "Projects/plan.txt" in cloud.items, cloud.trashed
         assert (root / "Projects/plan.txt").exists()

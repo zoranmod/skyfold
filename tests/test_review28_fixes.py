@@ -86,8 +86,8 @@ def test_theme_refresh_reaches_switches_and_settings_icons():
     d = dialogs.SettingsDialog(Settings(), theme.LIGHT)
     d.show()
     app.processEvents()
-    before = d.nav.item(0).icon().pixmap(16, 16).toImage()
+    before = d.nav.grab().toImage()
     dialogs.refresh_palette(theme.DARK)
-    assert d.instant.c is theme.DARK and d.c is theme.DARK
-    assert d.nav.item(0).icon().pixmap(16, 16).toImage() != before
+    assert d.instant.c is theme.DARK and d.c is theme.DARK and d.nav.c is theme.DARK
+    assert d.nav.grab().toImage() != before  # (the tabs' column in the new colours)
     d.close()

@@ -504,44 +504,36 @@ def test_a_long_name_never_widens_the_window(shown):
     w.title_bar.grab()  # (drawn cut short with an ellipsis: no error)
 
 
-def test_settings_has_the_same_title_row_without_maximize(qapp=None):
-    """Settings draws its own title row too (one piece with its material), with minimize and close
-    only: it never had a maximize button."""
+def test_settings_is_the_family_window_with_its_own_header(qapp=None):
+    """Settings is the Sky family's Settings (Skyshot's, D7): a frameless window with the tabs' column on
+    the left and a header with the tab's name and a × on the right; Esc closes it too. It is never
+    maximized and has no title row of Windows' own."""
+    from PySide6.QtTest import QTest
+
     from skyfold.config import Settings
     from skyfold.ui import dialogs
 
     app = QApplication.instance() or QApplication([])
     d = dialogs.SettingsDialog(Settings(), theme.DARK)
     try:
-        bar = d.title_bar
-        assert isinstance(bar, wc.TitleBar) and isinstance(d, wc.OwnTitleBar)
-        assert bar.name == "Settings" and not bar.maximizable
+        assert d.windowFlags() & Qt.FramelessWindowHint and not isinstance(d, wc.OwnTitleBar)
+        assert d.width() == 640 and d.nav.width() == 172 and d._head.height() == 52
         d.show()
         app.processEvents()
-        assert bar.isVisible() and bar.mapTo(d, QPoint(0, 0)) == QPoint(0, 0)
-        # it opens with the keyboard in its content, not on minimize (with a ring): the buttons are last
-        buttons = [bar.min_button, bar.max_button, bar.close_button]
-        assert app.focusWidget() not in buttons and d.focusWidget() not in buttons
-        chain, widget = [], d.nextInFocusChain()
-        while widget is not d and widget not in chain:
-            chain.append(widget)
-            widget = widget.nextInFocusChain()
-        stops = [x for x in chain if x.focusPolicy() & Qt.TabFocus and x.isVisibleTo(d)]
-        assert stops[-2:] == [bar.min_button, bar.close_button] and len(stops) > 2
-        bar.min_button.setFocus(Qt.MouseFocusReason)  # (not the keyboard: no ring)
-        assert not bar.min_button._keyboard
-        d.nav.setFocus(Qt.OtherFocusReason)
-        bar.min_button.setFocus(Qt.TabFocusReason)
+        assert d.tab_title.text() == "General"
+        d.show_page("about")
+        assert d.tab_title.text() == "About" and d.stack.currentIndex() == d.PAGES.index("about")
+        assert app.focusWidget() is not d.close_button
+        d.close_button.click()
         app.processEvents()
-        assert bar.min_button._keyboard
-        assert not bar.max_button.isVisible() and bar.min_button.isVisible() and bar.close_button.isVisible()
-        assert bar.zone(bar.max_button.geometry().center()) != "max"
-        bar.toggle_maximized()
+        assert not d.isVisible()
+        d.show()
         app.processEvents()
-        assert not d.isMaximized()
+        QTest.keyClick(d, Qt.Key_Escape)
+        app.processEvents()
+        assert not d.isVisible()
         d.apply_palette(theme.LIGHT)
-        assert bar.c is theme.LIGHT and bar.close_button.c is theme.LIGHT
-        assert bar.minimumSizeHint().width() == 2 * wc.BUTTON_WIDTH
+        assert d.nav.c is theme.LIGHT
     finally:
         d.close()
 
