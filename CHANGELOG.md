@@ -2,6 +2,11 @@
 
 All notable changes to Skyfold are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.3.2] - 2026-12-06
+
+### Changed
+- **Deletions on the PC go together, with one notification.** Photos (or iCloud Drive files) deleted one by one were each sent 4–5 seconds after they were deleted, so every one came with its own notification. Changes on the PC now wait until the folder has been quiet for 15 seconds and are sent together, at the latest 2 minutes after the first of them. The setting *Send deletions on this PC right away* (Settings, Syncing) still decides whether they are sent this way or with the next check.
+
 ## [1.3.1] - 2026-12-06
 
 ### Fixed

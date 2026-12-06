@@ -94,6 +94,44 @@ class _Watcher:
 
 
 
+QUIET_SECONDS = 15  # changes on the PC are sent once the folder has been quiet this long...
+MAX_WAIT_SECONDS = 120  # ...or at the latest this long after the first of them
+
+
+class _QuietTimer(QObject):
+    """Waits until changes stop for QUIET_SECONDS, then fires once for all of them: deleting photos
+    one by one makes one sync and one notification, not one each. Never waits past MAX_WAIT_SECONDS
+    from the first change, so a folder that keeps changing is still synced. Lives on the worker
+    thread: a QObject child of the worker, so a signal raised from watchdog's thread is queued to it."""
+
+    def __init__(self, parent: QObject, fire: Callable[[], None]) -> None:
+        super().__init__(parent)
+        self.timer = QTimer(self)
+        self.timer.setSingleShot(True)
+        self.timer.timeout.connect(self._fire)
+        self._fire_cb = fire
+        self._first: float | None = None
+
+    @Slot()
+    def start(self) -> None:
+        now = time.monotonic()
+        if self._first is None or not self.timer.isActive():
+            self._first = now
+        left = MAX_WAIT_SECONDS - (now - self._first)
+        self.timer.start(int(max(0.0, min(QUIET_SECONDS, left)) * 1000))
+
+    def isActive(self) -> bool:  # noqa: N802 (as QTimer)
+        return self.timer.isActive()
+
+    def stop(self) -> None:
+        self.timer.stop()
+        self._first = None
+
+    def _fire(self) -> None:
+        self._first = None
+        self._fire_cb()
+
+
 def _apply_upload_buffer(settings) -> None:
     """Send buffer for upload connections: a size in MB, or 0 for Windows' own (automatic) tuning."""
     from . import drive_remote
@@ -177,15 +215,9 @@ class SyncWorker(QObject):
                  self.drive_state.stats()["files"])
         self.poll = QTimer(self)
         self.poll.timeout.connect(lambda: self.sync_now(False))
-        self.debounce = QTimer(self)
-        self.debounce.setSingleShot(True)
-        self.debounce.setInterval(4000)
-        self.debounce.timeout.connect(lambda: self.sync_now(False))
+        self.debounce = _QuietTimer(self, lambda: self.sync_now(False))
         self._localChange.connect(self.debounce.start)
-        self.drive_debounce = QTimer(self)
-        self.drive_debounce.setSingleShot(True)
-        self.drive_debounce.setInterval(5000)
-        self.drive_debounce.timeout.connect(self._drive_changed)
+        self.drive_debounce = _QuietTimer(self, self._drive_changed)
         self._driveChange.connect(self.drive_debounce.start)
         self._authLost.connect(self._on_auth_lost, Qt.QueuedConnection)  # after the current cycle
         self._drivePendingSeen.connect(self._on_drive_pending, Qt.QueuedConnection)
