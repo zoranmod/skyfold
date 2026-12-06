@@ -1,4 +1,4 @@
-"""Skyfold's own notification cards: stacking, timing, hover, Windows' quiet times, the setting, and
+"""Skyfold's own notifications, the Sky family's note: one at a time, timing, hover, swiping, Windows' quiet times, the setting, and
 the Windows fallback. Made-up text only."""
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from PySide6.QtWidgets import QApplication
 from skyfold import config
 from skyfold.config import Settings
 from skyfold.ui import theme, toast
-from skyfold.ui.toast import MAX_CARDS, ToastCard, Toasts
+from skyfold.ui.toast import ToastCard, Toasts
 
 
 @pytest.fixture(scope="module")
@@ -61,8 +61,8 @@ def loud() -> None:
     return None
 
 
-# the card ----------------------------------------------------------------------------------------
-def test_card_never_takes_the_focus_and_tells_screen_readers(qapp):
+# the note ----------------------------------------------------------------------------------------
+def test_note_never_takes_the_focus_and_tells_screen_readers(qapp):
     card = ToastCard("Photos synced", "Downloaded: 3", theme.DARK, "photo", None, [("Open", lambda: None)])
     try:
         assert card.windowFlags() & Qt.WindowDoesNotAcceptFocus
@@ -70,41 +70,89 @@ def test_card_never_takes_the_focus_and_tells_screen_readers(qapp):
         assert card.windowFlags() & Qt.Tool
         assert card.testAttribute(Qt.WA_ShowWithoutActivating)
         assert card.focusPolicy() == Qt.NoFocus
-        assert all(b.focusPolicy() == Qt.NoFocus for b in card.buttons + [card.close_button])
         assert card.accessibleName() == "Photos synced"
         assert card.accessibleDescription() == "Downloaded: 3"
-        assert [b.accessibleName() for b in card.buttons] == ["Open"]
-        assert card.close_button.accessibleName()
     finally:
         card.close()
 
 
-def test_card_text_is_never_read_as_markup(qapp):
-    card = ToastCard("<b>x</b>", "<img src=x> a.jpg", theme.LIGHT)
+def test_the_note_is_skyshots_size(qapp):
+    """52 high, radius 14, a 30 px tile; as wide as its text; one line of detail, at most one button."""
+    plain = ToastCard("Copied", "", theme.DARK)
+    longer = ToastCard("Copied the text", "A longer second line of detail", theme.DARK)
+    button = ToastCard("Copied the text", "A longer second line of detail", theme.DARK, actions=[("Open", lambda: None)])
+    two = ToastCard("x", "y", theme.DARK, actions=[("A", lambda: None), ("B", lambda: None)])
     try:
-        assert card._title.textFormat() == Qt.PlainText and card._text.textFormat() == Qt.PlainText
-        assert card._text.text() == "<img src=x> a.jpg"
+        assert (toast.H, toast.RADIUS, toast.TILE, toast.TILE_RADIUS) == (52, 14, 30, 8)
+        assert plain.height() == toast.H + 2 * toast.M and plain.note_rect().height() == 52
+        assert plain.width() < longer.width() < button.width()
+        assert len(two.actions) == 1
+        b = button.button_rect()
+        r = button.note_rect()
+        assert r.left() + button.text_x() < b.left() and b.right() <= r.right() - 8 and b.height() == 30
+        assert r.top() <= b.top() and b.bottom() <= r.bottom()
     finally:
-        card.close()
+        for c in (plain, longer, button, two):
+            c.close()
 
 
-@pytest.mark.parametrize("pal", [theme.LIGHT, theme.DARK, theme.OLED])
-def test_card_paints_in_every_theme(qapp, pal):
-    card = ToastCard("iCloud Drive synced", "Uploaded: 2", pal, "folder", None,
-                     [("Show in folder", lambda: None), ("Later", lambda: None)])
+def test_a_long_path_keeps_its_file_name(qapp):
+    font = toast._fonts()[1]
+    path = "C:\\Users\\someone\\iCloud Drive\\" + "Very long folder name\\" * 12 + "Report 2026.docx"
+    cut = toast.fit(path, font, 360)
+    assert cut.startswith("…") and cut.endswith("Report 2026.docx")
+    words = toast.fit("Downloaded: 2, Deleted on PC: 1, " * 10, font, 200)
+    assert words.endswith("…") and words.startswith("Downloaded")
+    note = ToastCard("iCloud Drive synced", path, theme.DARK)
+    try:
+        assert note.width() <= toast.MAX_DETAIL + 200 + 2 * toast.M
+    finally:
+        note.close()
+
+
+@pytest.mark.parametrize("pal", [theme.LIGHT, theme.DARK, theme.OLED, theme.STEALTH], ids=["light", "dark", "oled", "stealth"])
+def test_note_paints_in_every_theme(qapp, pal):
+    card = ToastCard("iCloud Drive synced", "Uploaded: 2", pal, "folder", None, [("Show in folder", lambda: None)])
     try:
         card.setAttribute(Qt.WA_DontShowOnScreen)
         card.show()
         img = card.grab().toImage()
-        assert not img.isNull() and card.height() > 2 * card.SHADOW + 60
-        # the corner pixel is transparent (round corners), the middle is the card's surface
-        assert img.pixelColor(0, 0).alpha() == 0
-        assert img.pixelColor(img.width() // 2, img.height() // 2).alpha() == 255
+        assert img.pixelColor(0, 0).alpha() == 0  # the room around the note: only its soft shadow
+        assert img.pixelColor(toast.M + 1, toast.M + 1).alpha() < 255  # the round corner
+        r = card.note_rect()
+        assert img.pixelColor(int(r.center().x()), int(r.bottom() - 4)).alpha() == 255
     finally:
         card.close()
 
 
-def test_theme_change_restyles_open_cards(qapp, still):
+def test_check_for_done_i_for_information(qapp):
+    assert toast._mark("photo", None) == "check" and toast._mark("folder", None) == "check"
+    assert toast._mark("download", None) == "info" and toast._mark("error", "err") == "info"
+    assert toast._mark("trash", "warn") == "info"
+    assert toast._tile_colour(theme.DARK, "folder", None).name() == theme.DARK["ok"]
+    assert toast._tile_colour(theme.DARK, "error", "err").name() == theme.DARK["err"]
+
+
+def test_new_photos_take_the_tiles_place(qapp):
+    from PySide6.QtGui import QColor, QImage
+
+    card = ToastCard("Photos synced", "Downloaded: 2", theme.DARK, "photo", images=["a.jpg", "b.jpg", "c.jpg"])
+    plain = ToastCard("Photos synced", "Downloaded: 2", theme.DARK, "photo")
+    try:
+        assert card._wanted == ["a.jpg", "b.jpg"]  # two small pictures
+        assert card.text_x() > plain.text_x()
+        img = QImage(60, 60, QImage.Format_ARGB32)
+        img.fill(QColor("#3366cc"))
+        before = card.height()
+        card._shot_ready("a.jpg", img)
+        card._shot_ready("x.jpg", img)  # (not one of its own)
+        assert len(card._shots) == 1 and card.height() == before  # the note never grows
+    finally:
+        card.close()
+        plain.close()
+
+
+def test_theme_change_restyles_the_open_note(qapp, still):
     toasts = Toasts(theme.LIGHT, quiet=loud)
     card = toasts.show("Photos synced", "Downloaded: 1", icon="photo")
     try:
@@ -115,225 +163,131 @@ def test_theme_change_restyles_open_cards(qapp, still):
         flush(qapp)
 
 
-# stacking ----------------------------------------------------------------------------------------
-def test_cards_stack_upward_and_the_oldest_goes(qapp, still):
+# one at a time, bottom centre ---------------------------------------------------------------------
+def test_one_note_at_a_time_bottom_centre(qapp, still):
     toasts = Toasts(theme.DARK, quiet=loud)
     try:
-        cards = [toasts.show(f"Note {i}", "Text", timeout=60_000) for i in range(MAX_CARDS + 1)]
+        first = toasts.show("One", "Text")
+        second = toasts.show("Two", "Text")
         flush(qapp)
-        assert toasts.visible() == cards[1:]  # at most three: the first one went
-        assert cards[0] not in toasts.cards
-        ys = [c.y() for c in toasts.visible()]
-        assert ys == sorted(ys) and len(set(ys)) == len(ys)  # oldest highest, newest next to the taskbar
+        assert toasts.visible() == [second] and first not in toasts.cards  # a new note replaces the old one
         avail = QApplication.primaryScreen().availableGeometry()
-        newest = toasts.visible()[-1]
-        bottom = newest.y() + newest.height() - newest.SHADOW
-        assert bottom == avail.bottom() + 1 - toast.EDGE
-        right = newest.x() + newest.width() - newest.SHADOW
-        assert right == avail.right() + 1 - toast.EDGE
-        # cards don't overlap
-        for older, newer in zip(toasts.visible(), toasts.visible()[1:]):
-            assert older.y() + older.height() - older.SHADOW + toast.GAP == newer.y() + newer.SHADOW
-        # closing the middle one closes the gap
-        middle = toasts.visible()[1]
-        toasts.dismiss(middle)
-        flush(qapp)
-        assert middle not in toasts.visible() and len(toasts.visible()) == 2
-        a, b = toasts.visible()
-        assert a.y() + a.height() - a.SHADOW + toast.GAP == b.y() + b.SHADOW
+        r = second.note_rect().translated(second.x(), second.y())
+        assert round(r.bottom()) == avail.bottom() + 1 - toast.BOTTOM_GAP  # 26 above the taskbar's edge
+        assert abs(r.center().x() - (avail.left() + avail.width() / 2)) <= 1  # centred
     finally:
         toasts.close_all()
         flush(qapp)
 
 
-def test_taskbar_at_the_top_stacks_downward(qapp, still, monkeypatch):
-    monkeypatch.setattr(Toasts, "_edge", lambda self: "top")
-    toasts = Toasts(theme.LIGHT, quiet=loud)
+def test_the_same_kind_is_counted_into_the_note_showing(qapp, still):
+    toasts = Toasts(theme.DARK, quiet=loud)
     try:
-        first = toasts.show("One", "Text", timeout=60_000)
-        second = toasts.show("Two", "Text", timeout=60_000)
+        first = toasts.show("Photos synced", "Downloaded: 1")
+        again = toasts.show("Photos synced", "Downloaded: 3")
+        assert again is first and toasts.visible() == [first] and first.text == "Downloaded: 3"
         avail = QApplication.primaryScreen().availableGeometry()
-        assert second.y() + second.SHADOW == avail.top() + toast.EDGE  # newest next to the taskbar
-        assert first.y() > second.y()
+        assert abs(first.x() + first.width() / 2 - (avail.left() + avail.width() / 2)) <= 1  # still centred
     finally:
         toasts.close_all()
         flush(qapp)
 
 
+# timing, the pointer, swiping ----------------------------------------------------------------------
+def test_time_follows_the_text():
+    assert toast.hold_ms("") == 2400
+    assert toast.hold_ms("x" * 20) == 2400 + 20 * 35
+    assert toast.hold_ms("x" * 500) == 2400 + 120 * 35  # at most 120 characters count
+    assert toast.hold_ms("x", button=True) == 7000  # time to reach the button
 
-@pytest.mark.parametrize("animated", [False, True])
-def test_a_card_that_grows_with_its_photos_stays_above_the_taskbar(qapp, monkeypatch, animated):
-    """The photos are read after the card is placed; the taller card moves up instead of reaching
-    down over the taskbar (where its time line can't be seen), and the older card makes room."""
-    from PySide6.QtGui import QColor, QImage
 
-    monkeypatch.setattr(toast, "animations_on", lambda: animated)
+def test_note_goes_after_its_time(qapp, still, monkeypatch):
+    monkeypatch.setattr(toast, "hold_ms", lambda detail, button=False: 80)
     toasts = Toasts(theme.DARK, quiet=loud)
     try:
-        older = toasts.show("Drive synced", "Downloaded: 2", timeout=60_000)
-        card = toasts.show("Photos synced", "Downloaded: 2", timeout=60_000, images=["a.jpg", "b.jpg"])
-        short = card.height()
-        img = QImage(60, 60, QImage.Format_ARGB32)
-        img.fill(QColor("#3366cc"))
-        card._shot_ready("a.jpg", img)  # (as Windows' preview arrives)
-        assert card.height() > short
-        avail = QApplication.primaryScreen().availableGeometry()
-        bottom = avail.bottom() + 1 - toast.EDGE
-        assert pump(lambda: card.y() + card.height() - card.SHADOW == bottom and card.windowOpacity() > 0.99)
-        assert pump(lambda: older.y() + older.height() - older.SHADOW + toast.GAP == card.y() + card.SHADOW)
-    finally:
-        toasts.close_all()
-        flush(qapp)
-
-
-SHORT = "Downloaded: 2, Deleted on PC: 1"  # one line on the card (Qt's own guess breaks it in two)
-LONG = "Your iCloud session has expired. Click to sign in again. " * 3  # several lines
-BUTTONS = [("Open", lambda: None), ("Show in folder", lambda: None)]
-
-
-def _slack(card: ToastCard) -> int:
-    """How many pixels taller the card is than its rows need (negative: something is cut off). Worked
-    out from where the parts ended up, not from any size hint."""
-    low = max(w.geometry().bottom() + 1 for w in [card._tile, card._title, card._text, *card.buttons, *card._shots]
-              if not w.isHidden())
-    spare = card.height() - (low + card.SHADOW + card.PAD)  # under the last row: only the card's own padding
-    need = [lbl.heightForWidth(lbl.width()) for lbl in (card._title, card._text)]
-    have = [card._title.height(), card._text.height()]
-    assert all(h >= n for h, n in zip(have, need)), "a label is cut off"
-    # (any extra height the labels were given is slack too, except what the 32 px tile beside them asks for)
-    return spare + max(0, sum(have) - max(sum(need), card.TILE - 2))
-
-
-@pytest.mark.parametrize("pal", [theme.LIGHT, theme.DARK, theme.OLED], ids=["light", "dark", "oled"])
-@pytest.mark.parametrize("glass", [False, True], ids=["plain", "glass"])
-@pytest.mark.parametrize("title", ["Photos synced", "A title that is long enough to need more than one line on a card"])
-@pytest.mark.parametrize("text", ["x", SHORT, LONG], ids=["one-word", "short", "long"])
-@pytest.mark.parametrize("count", [0, 1, 2])
-def test_card_is_exactly_as_tall_as_its_content(qapp, monkeypatch, pal, glass, title, text, count):
-    """A card with a short text was up to 15 px taller than its rows (17 to 34 px with Windows'
-    fonts), and one with a long text too short for it: its height came from the width Qt guessed for
-    the wrapped labels, not from the card's own width."""
-    from skyfold.ui import backdrop, flyout
-
-    monkeypatch.setattr(backdrop, "glass_supported", lambda: glass)
-    from skyfold.ui import glass as drawn
-
-    monkeypatch.setattr(drawn.Glass, "take", lambda *a, **k: False)  # (no snapshot of the screen)
-    monkeypatch.setattr(flyout, "round_corners", lambda *a, **k: None)
-    card = ToastCard(title, text, pal, "photo", None, BUTTONS[:count])
-    try:
-        assert card.glass == glass
-        card.show()
-        qapp.processEvents()
-        assert card.width() == card.WIDTH + 2 * card.SHADOW
-        assert _slack(card) == 0
-        assert card.height() == card.layout().totalHeightForWidth(card.width())
-    finally:
-        card.close()
-
-
-@pytest.mark.parametrize("words_in_title", [1, 3, 10])
-def test_card_height_follows_its_text_word_by_word(qapp, words_in_title):
-    """Whatever the length: which texts Qt's guess breaks too early depends on the font, so every
-    length of one sentence is tried (the old cards were too tall for some short ones, too short for
-    the long ones)."""
-    words = ("Downloaded: 2, Deleted on PC: 1, Deleted in iCloud: 3 and some more words that go on for a while "
-             "until the text is long enough to need several lines on the card").split()
-    wrong = []
-    for n in range(1, len(words) + 1):
-        card = ToastCard(" ".join(words[:words_in_title]), " ".join(words[:n]), theme.DARK, "photo", None, BUTTONS)
-        try:
-            card.show()
-            qapp.processEvents()
-            off = card.height() - card.layout().totalHeightForWidth(card.width())
-            if off:
-                wrong.append((n, off))
-        finally:
-            card.close()
-    assert wrong == []  # (words in the text, pixels too tall)
-
-
-@pytest.mark.parametrize("text", [SHORT, LONG], ids=["short", "long"])
-@pytest.mark.parametrize("count", [0, 2])
-def test_card_hugs_its_content_before_and_after_its_photos_arrive(qapp, text, count):
-    from PySide6.QtGui import QColor, QImage
-
-    card = ToastCard("Photos synced", text, theme.DARK, "photo", None, BUTTONS[:count], images=["a.jpg", "b.jpg"])
-    try:
-        card.show()
-        qapp.processEvents()
-        assert _slack(card) == 0  # no room kept for pictures that are not there yet
-        before, grown = card.height(), []
-        card.grown.connect(lambda: grown.append(card.height()))
-        img = QImage(60, 60, QImage.Format_ARGB32)
-        img.fill(QColor("#3366cc"))
-        card._shot_ready("a.jpg", img)
-        qapp.processEvents()
-        first = card._shots[0]
-        assert first.height() == 44 and first.y() == card._text.y() + card._text.height() + 2 + 8  # 8 px above it
-        assert card.height() > before and grown == [card.height()]
-        assert _slack(card) == 0
-        taller = card.height()
-        card._shot_ready("b.jpg", img)  # a second picture sits beside the first: nothing grows
-        qapp.processEvents()
-        assert card.height() == taller and len(grown) == 1 and _slack(card) == 0
-    finally:
-        card.close()
-
-
-# timing and hover --------------------------------------------------------------------------------
-def test_card_goes_after_its_time(qapp, still):
-    toasts = Toasts(theme.DARK, quiet=loud)
-    try:
-        card = toasts.show("Photos synced", "Downloaded: 2", timeout=80)
-        assert card in toasts.visible()
+        card = toasts.show("Photos synced", "Downloaded: 2")
+        assert card in toasts.visible() and 0 <= card.remaining() <= 80
         assert pump(lambda: card not in toasts.visible(), 2.0)
     finally:
         toasts.close_all()
         flush(qapp)
 
 
-def test_default_time_is_about_six_seconds(qapp, still):
+def test_note_stays_while_the_mouse_is_on_it(qapp, still, monkeypatch):
+    monkeypatch.setattr(toast, "LINGER_MS", 100)
+    monkeypatch.setattr(toast, "hold_ms", lambda detail, button=False: 120)
     toasts = Toasts(theme.DARK, quiet=loud)
     try:
         card = toasts.show("Photos synced", "Downloaded: 2")
-        assert 5000 <= card.remaining() <= 6000
-    finally:
-        toasts.close_all()
-        flush(qapp)
-
-
-def test_card_stays_while_the_mouse_is_on_it(qapp, still, monkeypatch):
-    monkeypatch.setattr(toast, "LINGER_MS", 100)
-    toasts = Toasts(theme.DARK, quiet=loud)
-    try:
-        card = toasts.show("Photos synced", "Downloaded: 2", timeout=120)
         enter(card)
         assert card.hovered and card.remaining() == -1
         assert not pump(lambda: card not in toasts.visible(), 0.5)  # well past its time: still there
         leave(card)
-        assert not card.hovered and 0 <= card.remaining() <= 120
+        assert not card.hovered and 0 <= card.remaining() <= 100
         assert pump(lambda: card not in toasts.visible(), 2.0)
     finally:
         toasts.close_all()
         flush(qapp)
 
 
-def test_click_and_buttons_act_and_close_the_card(qapp, still):
+def _mouse(card, kind, x, y):
+    from PySide6.QtGui import QMouseEvent
+
+    local = QPointF(x, y)
+    ev = QMouseEvent(kind, local, card.mapToGlobal(local), Qt.LeftButton,
+                     Qt.LeftButton if kind != QEvent.MouseButtonRelease else Qt.NoButton, Qt.NoModifier)
+    QApplication.sendEvent(card, ev)
+
+
+def test_click_and_button_act_and_close_the_note(qapp, still):
     toasts = Toasts(theme.DARK, quiet=loud)
     seen = []
     try:
+        # two actions: the click does the first (the obvious thing), the button the second
         card = toasts.show("Photos synced", "x", actions=[("Open", lambda: seen.append("open")),
                                                           ("Show in folder", lambda: seen.append("folder"))],
-                           on_click=lambda: seen.append("click"), timeout=60_000)
-        card.buttons[1].click()
+                           on_click=lambda: seen.append("click"))
+        assert [label for label, _fn in card.actions] == ["Show in folder"]
+        b = card.button_rect().center()
+        _mouse(card, QEvent.MouseButtonPress, b.x(), b.y())
+        _mouse(card, QEvent.MouseButtonRelease, b.x(), b.y())
         assert seen == ["folder"] and card not in toasts.visible()
-        card = toasts.show("Update available", "x", on_click=lambda: seen.append("click"), timeout=60_000)
+        card = toasts.show("Photos synced", "x", actions=[("Open", lambda: seen.append("open")),
+                                                          ("Show in folder", lambda: seen.append("folder"))])
+        middle = card.note_rect().center()
+        _mouse(card, QEvent.MouseButtonPress, card.note_rect().left() + 20, middle.y())
+        _mouse(card, QEvent.MouseButtonRelease, card.note_rect().left() + 20, middle.y())
+        assert seen == ["folder", "open"] and card not in toasts.visible()
+        # one action ("Sign in"): the button and the click both do it
+        card = toasts.show("Sign-in required", "x", actions=[("Sign in", lambda: seen.append("sign in"))])
         card.clicked.emit()
-        assert seen == ["folder", "click"] and card not in toasts.visible()
-        card = toasts.show("Other", "x", timeout=60_000)
-        card.close_button.click()
-        assert card not in toasts.visible()
+        assert seen[-1] == "sign in"
+        # no action: the click does what the caller asked
+        card = toasts.show("Update available", "x", on_click=lambda: seen.append("click"))
+        card.clicked.emit()
+        assert seen[-1] == "click" and card not in toasts.visible()
+    finally:
+        toasts.close_all()
+        flush(qapp)
+
+
+def test_swipe_right_dismisses(qapp, still):
+    toasts = Toasts(theme.DARK, quiet=loud)
+    seen = []
+    try:
+        card = toasts.show("Copied", "x", on_click=lambda: seen.append("click"))
+        y = card.note_rect().center().y()
+        x = card.note_rect().left() + 20
+        _mouse(card, QEvent.MouseButtonPress, x, y)
+        _mouse(card, QEvent.MouseMove, x + 20, y)  # not far enough: back in place, no click either
+        _mouse(card, QEvent.MouseButtonRelease, x + 20, y)
+        assert card in toasts.visible() and card._dragged == 0 and not seen
+        _mouse(card, QEvent.MouseButtonPress, x, y)
+        _mouse(card, QEvent.MouseMove, x - 30, y)  # (to the left: nothing)
+        assert card._dragged == 0
+        _mouse(card, QEvent.MouseMove, x + toast.SWIPE + 5, y)
+        _mouse(card, QEvent.MouseButtonRelease, x + toast.SWIPE + 5, y)
+        assert card not in toasts.visible() and not seen
     finally:
         toasts.close_all()
         flush(qapp)
@@ -342,9 +296,26 @@ def test_click_and_buttons_act_and_close_the_card(qapp, still):
 def test_a_failing_action_never_takes_the_app_down(qapp, still):
     toasts = Toasts(theme.DARK, quiet=loud)
     try:
-        card = toasts.show("x", "y", actions=[("Open", lambda: 1 / 0)], timeout=60_000)
-        card.buttons[0].click()
+        card = toasts.show("x", "y", actions=[("Open", lambda: 1 / 0)])
+        card.actions[0][1]()
         assert card not in toasts.visible()
+    finally:
+        toasts.close_all()
+        flush(qapp)
+
+
+def test_notes_fade_in_and_out_when_windows_animates(qapp, monkeypatch):
+    monkeypatch.setattr(toast, "animations_on", lambda: True)
+    toasts = Toasts(theme.DARK, quiet=loud)
+    try:
+        first = toasts.show("One", "Text")
+        assert first.windowOpacity() < 1.0  # starts faded, in its place
+        place = first.pos()
+        assert pump(lambda: first.windowOpacity() > 0.99) and first.pos() == place
+        second = toasts.show("Two", "Text")
+        assert first.leaving and first in toasts.cards  # fading out
+        assert pump(lambda: first not in toasts.cards)
+        assert pump(lambda: second.windowOpacity() > 0.99)
     finally:
         toasts.close_all()
         flush(qapp)
@@ -531,25 +502,6 @@ def test_update_notice_in_both_styles(controller, monkeypatch):
     assert len(calls["windows"]) == 1 and ctl._last_msg == "update"
 
 
-def test_cards_glide_in_and_out_when_windows_animates(qapp, monkeypatch):
-    monkeypatch.setattr(toast, "animations_on", lambda: True)
-    toasts = Toasts(theme.DARK, quiet=loud)
-    try:
-        first = toasts.show("One", "Text", timeout=60_000)
-        assert first.windowOpacity() < 1.0  # starts faded, beside its place
-        target = toasts._positions()[first]
-        assert pump(lambda: first.pos() == target and first.windowOpacity() > 0.99)
-        second = toasts.show("Two", "Text", timeout=60_000)
-        assert pump(lambda: first.pos() == toasts._positions()[first] and first.y() < second.y())
-        toasts.dismiss(first)
-        assert first.leaving and first in toasts.cards  # fading out
-        assert pump(lambda: first not in toasts.cards)
-        assert pump(lambda: second.pos() == toasts._positions()[second])
-    finally:
-        toasts.close_all()
-        flush(qapp)
-
-
 # the notifications list (the panel's bell) -------------------------------------------------------
 def test_notice_log_keeps_the_newest_thirty_and_counts_new_ones():
     from skyfold.ui.notices import LIMIT, Notice, NoticeLog
@@ -710,28 +662,6 @@ def test_list_buttons_apply_only_while_they_make_sense(controller):
     ctl._release = SimpleNamespace(version="99.0.0")
     ctl.settings.drive_enabled = True
     assert applies("review") and applies("sign_in") and applies("update") and applies("folder_drive")
-
-
-def test_card_buttons_share_the_whole_width_equally(qapp):
-    """As in Windows 11's own notifications: the buttons are one row across the card, all the same
-    width, lined up with the tile's left edge and the text's right edge."""
-    card = ToastCard("Photos synced", "Downloaded: 2", theme.DARK, "photo", None,
-                     [("Open", lambda: None), ("Show in folder", lambda: None)])
-    try:
-        card.show()
-        qapp.processEvents()
-        a, b = card.buttons
-        assert a.width() == b.width() and a.y() == b.y() and a.height() == 32
-        assert a.x() == card._tile.x()  # the row starts where the tile does
-        assert b.x() + b.width() == card._text.x() + card._text.width()  # and ends with the text
-        single = ToastCard("Confirmation needed", "x", theme.DARK, "trash", "warn", [("Review", lambda: None)])
-        single.show()
-        qapp.processEvents()
-        (r,) = single.buttons
-        assert r.x() == single._tile.x() and r.x() + r.width() == single._text.x() + single._text.width()
-        single.close()
-    finally:
-        card.close()
 
 
 def test_photo_card_shows_this_syncs_photos_and_their_folder(controller, tmp_path, monkeypatch):
