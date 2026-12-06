@@ -18,87 +18,21 @@ from tempfile import mkdtemp
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPalette, QPen, QPixmap
 
-from ..oled import OLED
+from .tokens import DARK, HUES, LIGHT, OLED, OLED_STEALTH, STEALTH, THEME_NAMES
 
-ACCENT = "#0f5cc8"
+# The palettes (LIGHT, DARK, OLED, STEALTH, OLED_STEALTH) are the Sky family's tokens: skyfold/ui/sky-tokens.json,
+# read by tokens.py. Windows 11-like: the window a soft grey (light) or graphite (dark), cards and fields a
+# step apart with hairline strokes. Stealth is Skyfold without colour: near-black graphite, every icon and
+# service the same grey, the main button a light grey with dark text; only errors stay red (so they are
+# never missed), and the warning is a warm off-white. OLED Stealth: the same, on true black.
 
-# Windows 11-like: the window a soft grey (light) or graphite (dark), cards and fields a step apart
-# with hairline strokes; the light theme's cards are white on the grey, as in Windows Settings.
-LIGHT = {
-    "bg": "#f3f4f7", "surface": "#ffffff", "surface2": "#f8f9fb", "hover": "#eaedf1",
-    "group": "#ffffff", "tile": "#eef0f4",
-    "border": "#e2e5ea", "border_strong": "#8a93a0",
-    "text": "#1a1c21", "muted": "#566070", "muted2": "#5f6773", "disabled": "#959daa",
-    "accent": ACCENT, "accent_hover": "#1667d9", "accent_pressed": "#0b4fae",
-    "stop": "#c42b1c", "stop_hover": "#d23a2a", "stop_pressed": "#a72417", "stop_text": "#ffffff",
-    "btn": ACCENT, "btn_hover": "#1667d9", "btn_pressed": "#0b4fae", "focus": ACCENT, "focus_ring": ACCENT,
-    "accent_fg": ACCENT,  # accent used as text or thin icon on a light background
-    "accent_text": "#ffffff", "accent_soft": "#e6effc", "accent_soft_border": "#c9dbf7",
-    "warn_bg": "#fff4dc", "warn_border": "#f3dfb0", "warn_text": "#7a5000",
-    "err_bg": "#fdeeee", "err_border": "#f3c9cc", "err_text": "#b0283a",
-    "ok_bg": "#e9f6ee", "ok_text": "#1f7341",
-    "ok": "#1f7341", "warn": "#7a5000", "err": "#b0283a", "offline": "#566070",
-    "track": "#e4e7ec",
-    "c_photos": "#cc2f58", "c_drive": "#1767c8", "c_other": "#9a6700",  # iCloud storage bar (the service colours)
-}
-
-DARK = {
-    "bg": "#1f2228", "surface": "#2a2e35", "surface2": "#262a30", "hover": "#31363e",
-    "group": "#272b31", "tile": "#30353c",
-    "border": "#33383f", "border_strong": "#7a8492",
-    "text": "#f3f5f8", "muted": "#b3bbc6", "muted2": "#959ca6", "disabled": "#6e7682",
-    "accent": "#7db0ff", "accent_hover": "#97c0ff", "accent_pressed": "#679ff0",
-    "stop": "#f25f55", "stop_hover": "#f5736a", "stop_pressed": "#e2534a", "stop_text": "#250605",
-    "btn": "#4a90ff", "btn_hover": "#5c9bff", "btn_pressed": "#3f82ea", "focus": "#97c0ff", "focus_ring": "#97c0ff",
-    "accent_fg": "#97c0ff",
-    "accent_text": "#06142b", "accent_soft": "#283a55", "accent_soft_border": "#35507a",
-    "warn_bg": "#3a3122", "warn_border": "#4d3f26", "warn_text": "#f3c969",
-    "err_bg": "#432a2f", "err_border": "#5a343b", "err_text": "#ff9ba4",
-    "ok_bg": "#213429", "ok_text": "#7fd9a4",
-    "ok": "#7fd9a4", "warn": "#f3c969", "err": "#ff9ba4", "offline": "#b3bbc6",
-    "track": "#3a3f47",
-    "c_photos": "#f6809e", "c_drive": "#7dacff", "c_other": "#f3c969",
-}
-
-
-# Stealth: Skyfold without colour. Near-black graphite, every icon and service the same grey, the main
-# button a light grey with dark text; the status speaks in white and grey, and only errors stay red
-# (so they are never missed). The logo and the account's initial go grey too (icons.LOGO_MONO).
-STEALTH = {
-    "bg": "#0c0c0d", "surface": "#161618", "surface2": "#121214", "hover": "#232326",
-    "group": "#141416", "tile": "#1e1e21",
-    "border": "#26262a", "border_strong": "#6c6e74",
-    "text": "#ececee", "muted": "#a3a5aa", "muted2": "#8c8e94", "disabled": "#64666b",
-    "accent": "#d9dadd", "accent_hover": "#e8e9eb", "accent_pressed": "#c4c5c9",
-    "stop": "#d9dadd", "stop_hover": "#e8e9eb", "stop_pressed": "#c4c5c9", "stop_text": "#111214",
-    "btn": "#d9dadd", "btn_hover": "#e8e9eb", "btn_pressed": "#c4c5c9", "focus": "#e8e9eb", "focus_ring": "#c4c5c9",
-    "accent_fg": "#e2e3e6",
-    "accent_text": "#111214", "accent_soft": "#2c2d31", "accent_soft_border": "#3a3b40",
-    "warn_bg": "#1c1c1f", "warn_border": "#2c2c30", "warn_text": "#c9cacd",
-    "err_bg": "#2a1c1d", "err_border": "#3e2a2b", "err_text": "#ef8a8a",
-    "ok_bg": "#1c1c1f", "ok_text": "#d9dadd",
-    "ok": "#d9dadd", "warn": "#a3a5aa", "err": "#ef8a8a", "offline": "#8c8e94",
-    "track": "#2f3034",
-    "c_photos": "#d0d1d4", "c_drive": "#8f9196", "c_other": "#5c5e63",  # the storage bar: three greys
-    "glass_tint": "rgba(14, 14, 15, 200)",  # (Dark's tint is a little blue: this one is a neutral grey)
-}
-
-# OLED Stealth: the same, on true black (the OLED material), for OLED screens.
-OLED_STEALTH = {
-    **STEALTH,
-    "bg": "#000000", "surface": "#121214", "surface2": "#18181a", "hover": "#202023",
-    "group": "#0e0e10", "tile": "#1c1c1f", "border": "#232326",
-}
-del OLED_STEALTH["glass_tint"]  # (black glass, as OLED's)
-
+ACCENT = LIGHT["accent"]
 
 # Each service keeps one colour everywhere (panel tiles, Settings, the website): Photos pink, Drive
 # blue, Notes amber, Safari bookmarks violet. Darker shades on the light theme keep icons readable.
 SERVICE_COLORS = {
-    "light": {"photo": "#cc2f58", "folder": "#1767c8", "note": "#9a6700", "bookmark": "#6247c9"},
-    "dark": {"photo": "#f6809e", "folder": "#7dacff", "note": "#f3c969", "bookmark": "#b6a3ff"},
-    "oled": {"photo": "#ff6b8a", "folder": "#64b5ff", "note": "#ffd60a", "bookmark": "#bf9fff"},
-    "stealth": {"photo": "#9c9ea3", "folder": "#9c9ea3", "note": "#9c9ea3", "bookmark": "#9c9ea3"},
+    kind: {"photo": h["pink"], "folder": h["blue"], "note": h["amber"], "bookmark": h["violet"]}
+    for kind, h in HUES.items()
 }
 
 
@@ -134,8 +68,7 @@ def is_dark() -> bool:
         return False
 
 
-THEMES = {"system": "System", "light": "Light", "dark": "Dark", "oled": "OLED", "stealth": "Stealth",
-          "oled_stealth": "OLED Stealth"}  # English keys, translated where shown
+THEMES = THEME_NAMES  # the family's order and English names (keys saved, names shown)
 
 
 def palette(mode: str = "system") -> dict[str, str]:

@@ -13,6 +13,8 @@ import sys
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QWidget
 
+from .tokens import GLASS  # the family's glass layers (sky-tokens.json: glass.light/dark/stealth/oled)
+
 DWMWA_USE_IMMERSIVE_DARK_MODE = 20
 DWMWA_BORDER_COLOR = 34
 DWMWA_CAPTION_COLOR = 35
@@ -137,18 +139,10 @@ def glass_colours(c: dict[str, str], dark: bool) -> dict[str, str]:
     small text to stay readable over a bright wallpaper. OLED is its own, much blacker material,
     so it stays clearly apart from Dark."""
     if c.get("bg") == "#000000":  # OLED (and OLED Stealth): nearly black glass
-        return {"tint": "rgba(0, 0, 0, 220)", "card": "rgba(255, 255, 255, 12)", "stroke": "rgba(255, 255, 255, 20)",
-                "stroke2": "rgba(255, 255, 255, 30)", "shade": "rgba(0, 0, 0, 90)", "foot": "rgba(0, 0, 0, 90)",
-                "hover": "rgba(255, 255, 255, 20)", "control": "rgba(255, 255, 255, 16)"}
-    if dark:
-        return {"tint": c.get("glass_tint", "rgba(30, 33, 39, 185)"), "card": "rgba(255, 255, 255, 13)", "stroke": "rgba(255, 255, 255, 20)",
-                "shade": "rgba(0, 0, 0, 70)",
-                "stroke2": "rgba(255, 255, 255, 30)", "foot": "rgba(0, 0, 0, 34)", "hover": "rgba(255, 255, 255, 20)",
-                "control": "rgba(255, 255, 255, 18)"}
-    return {"tint": "rgba(243, 244, 247, 185)", "card": "rgba(255, 255, 255, 170)", "stroke": "rgba(0, 0, 0, 15)",
-            "shade": "rgba(0, 0, 0, 22)",
-            "stroke2": "rgba(0, 0, 0, 26)", "foot": "rgba(255, 255, 255, 70)", "hover": "rgba(0, 0, 0, 10)",
-            "control": "rgba(255, 255, 255, 200)"}
+        return dict(GLASS["oled"])
+    if dark:  # Stealth's tint is a neutral grey, Dark's a little blue
+        return dict(GLASS["stealth" if "glass_tint" in c else "dark"])
+    return dict(GLASS["light"])
 
 
 def rgba(text: str) -> QColor:

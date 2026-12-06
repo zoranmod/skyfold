@@ -1,0 +1,72 @@
+"""The Sky family's design tokens (sky-tokens.json, a copy of sky-design's tokens.json) as Skyfold's palettes.
+
+The shared values (colours of the six themes, glass layers, service hues, theme names) come only from the
+JSON; a change to one goes to sky-design first and arrives here as a new copy of the file. Skyfold adds a
+few keys of its own (APP_ONLY): the iCloud storage bar's colours and the focus colour of its own controls.
+
+No Qt here: the offline Notes export (oled.py, notes_engine.py) reads the same palettes.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+VERSION = "0.4.0"  # the tokens version this code was written for (a new copy is a deliberate change)
+
+_FILE = Path(__file__).with_name("sky-tokens.json")
+
+
+def _strip(d: dict) -> dict:
+    """The JSON's own keys without its "$comment"s."""
+    return {k: v for k, v in d.items() if not k.startswith("$")}
+
+
+TOKENS: dict = json.loads(_FILE.read_text(encoding="utf-8"))
+_THEMES: dict[str, dict[str, str]] = {k: _strip(v) for k, v in _strip(TOKENS["themes"]).items()}
+
+# Skyfold's service colours (Photos, Drive, Notes, Bookmarks), by palette kind.
+HUES: dict[str, dict[str, str]] = {k: _strip(v) for k, v in _strip(TOKENS["hues"]).items()}
+
+# Keys only Skyfold has. c_photos / c_drive / c_other: the three parts of the iCloud storage bar (in
+# Light and Dark the service hues; OLED keeps its system colours; Stealth three greys). focus: the
+# focus colour of Skyfold's own controls.
+APP_ONLY: dict[str, dict[str, str]] = {
+    "light": {"c_photos": HUES["light"]["pink"], "c_drive": HUES["light"]["blue"],
+              "c_other": HUES["light"]["amber"], "focus": _THEMES["light"]["accent"]},
+    "dark": {"c_photos": HUES["dark"]["pink"], "c_drive": HUES["dark"]["blue"],
+             "c_other": HUES["dark"]["amber"], "focus": _THEMES["dark"]["focus_ring"]},
+    "oled": {"c_photos": "#ff375f", "c_drive": _THEMES["oled"]["accent"], "c_other": HUES["oled"]["amber"],
+             "focus": _THEMES["oled"]["focus_ring"]},
+    "stealth": {"c_photos": "#d0d1d4", "c_drive": "#8f9196", "c_other": "#5c5e63", "focus": "#e8e9eb"},
+    "oled_stealth": {"c_photos": "#d0d1d4", "c_drive": "#8f9196", "c_other": "#5c5e63", "focus": "#e8e9eb"},
+}
+
+
+def rgba(colour: str) -> str:
+    """'#rrggbb' or '#rrggbbaa' (alpha last) as the 'rgba(r, g, b, a)' text Qt style sheets take."""
+    h = colour.lstrip("#")
+    r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+    a = int(h[6:8], 16) if len(h) == 8 else 255
+    return f"rgba({r}, {g}, {b}, {a})"
+
+
+def _palette(name: str) -> dict[str, str]:
+    return {**_THEMES[name], **APP_ONLY[name]}
+
+
+LIGHT = _palette("light")
+DARK = _palette("dark")
+OLED = _palette("oled")
+STEALTH = _palette("stealth")
+OLED_STEALTH = _palette("oled_stealth")
+
+# The glass layers over the window material (light, dark, stealth, oled), as rgba() text.
+GLASS: dict[str, dict[str, str]] = {
+    kind: {k: rgba(v) for k, v in _strip(layers).items()}
+    for kind, layers in _strip(TOKENS["glass"]).items() if kind in ("light", "dark", "stealth", "oled")
+}
+STEALTH["glass_tint"] = GLASS["stealth"]["tint"]  # (Dark's tint is a little blue; Stealth's a neutral grey)
+
+# The Theme setting's choices, in the family's order, with their English names.
+THEME_NAMES: dict[str, str] = {k: TOKENS["theme_names"]["labels"][k] for k in TOKENS["theme_names"]["order"]}

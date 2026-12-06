@@ -2,6 +2,11 @@
 
 All notable changes to Skyfold are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+- **Colours come from the Sky family's design tokens** (`skyfold/ui/sky-tokens.json`, shared with Skyleaf, Skyshot, Skyhome and DisplaySwitch). Two small visible differences come with them: the Dark theme's window is `#1e2127` (was `#1f2228`), and Stealth and OLED Stealth are easier to read: cards stand further apart from the window, text, hints and disabled text are brighter, and a warning is a warm off-white instead of the grey of a plain hint.
+
 ## [1.3.1] - 2026-12-06
 
 ### Fixed

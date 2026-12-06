@@ -29,10 +29,13 @@ def test_stealth_is_a_theme_of_its_own():
 def test_stealth_has_no_colour_but_errors():
     c = theme.STEALTH
     for key, value in c.items():
-        if key.startswith("err") or not value.startswith("#"):
+        if key.startswith(("err", "warn")) or not value.startswith("#"):
             continue
         assert _saturation(value) < 0.04, (key, value)  # greys only
     assert _saturation(c["err"]) > 0.2  # errors stay red: never missed
+    # Sky family D2: a warning is a warm off-white, so it is not the grey of a plain hint (but no real colour).
+    assert c["warn"] not in (c["muted"], c["muted2"]) and _saturation(c["warn"]) < 0.3
+    assert QColor(c["warn"]).red() > QColor(c["warn"]).blue() and QColor(c["warn"]).lightness() > 180
     for name in ("photo", "folder", "note", "bookmark"):
         assert _saturation(theme.service_color(c, name)) < 0.04
 
@@ -120,7 +123,7 @@ def test_oled_stealth_is_stealth_on_true_black():
     assert c is theme.OLED_STEALTH and c["bg"] == "#000000"
     assert theme.monochrome(c) and theme.theme_kind(c) == "stealth"
     for key, value in c.items():
-        if not key.startswith("err") and value.startswith("#"):
+        if not key.startswith(("err", "warn")) and value.startswith("#"):  # (warn: D2's warm off-white)
             assert _saturation(value) < 0.04, (key, value)
 
 

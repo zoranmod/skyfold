@@ -55,6 +55,7 @@ $excludeArgs = $exclude | ForEach-Object { "--exclude-module"; $_ }
 & $py -m PyInstaller --noconfirm --clean --windowed --onedir --noupx --name Skyfold `
     --icon "$PSScriptRoot\skyfold.ico" --version-file $verFile --collect-submodules pyicloud --collect-data pyicloud `
     --collect-data fido2 --collect-data certifi --collect-data tzdata `
+    --add-data "$PSScriptRoot\skyfold\ui\sky-tokens.json;skyfold\ui" `
     @excludeArgs `
     --distpath "$PSScriptRoot\dist" --workpath (Join-Path $work "build") --specpath $work "$PSScriptRoot\run.py"
 $ok = $LASTEXITCODE -eq 0
