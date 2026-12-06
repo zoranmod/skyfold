@@ -1409,6 +1409,8 @@ class SettingsDialog(_Dialog):
         if sub:
             col.addWidget(sub if isinstance(sub, QLabel) else _label(sub, "RowSub", True))
         lay.addLayout(col, 1)
+        if isinstance(control, QPushButton):
+            control.setMinimumWidth(self.BUTTON_WIDTH)  # (the row buttons one width: Change…, Sign out)
         if control is not None:
             if not control.accessibleName():
                 control.setAccessibleName(name.text())  # the row's name names the control (screen readers)
@@ -1423,11 +1425,17 @@ class SettingsDialog(_Dialog):
         sw.setCursor(Qt.PointingHandCursor)
         return sw
 
-    @staticmethod
-    def _wide(w: QWidget) -> QWidget:
+    CONTROL_WIDTH = 200  # every choice and number in one column: the same width in every row (as Skyshot)
+    BUTTON_WIDTH = 132  # Change…, Choose folders…, Sign out: one width too
+
+    @classmethod
+    def _wide(cls, w: QWidget) -> QWidget:
+        """A row's control at the shared width, so the controls line up down the tab instead of each
+        stretching as far as its longest choice."""
         if isinstance(w, QComboBox):
-            w.setSizeAdjustPolicy(QComboBox.AdjustToContents)  # as wide as its longest choice
-        w.setMinimumWidth(140)
+            w.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            w.setMinimumContentsLength(8)
+        w.setFixedWidth(cls.CONTROL_WIDTH)
         w.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         return w
 
@@ -1547,17 +1555,17 @@ class SettingsDialog(_Dialog):
                       t("Keeps some of your connection free while Skyfold downloads, for example during "
                         "video calls."), self._wide(self.limit))
         self.threshold = Spin(1, 10000, self.s.delete_threshold)
-        self.threshold.setFixedWidth(110)
+        self._wide(self.threshold)
         self._setting(sync, "shield", t("Ask before deleting more than"), t("Larger deletions wait for your OK."),
                       self.threshold)
         self.instant = self._switch(self.s.instant_local_deletes)
         self._setting(sync, "trash", t("Send deletions on this PC right away (watch the folder)"),
                       t("Otherwise they are sent with the next check."), self.instant)
         self.upbuf = Combo()
-        self.upbuf.addItem(t("Automatic (recommended)"), 0)
+        self.upbuf.addItem(t("Automatic"), 0)
         self.upbuf.addItem(t("Fixed 8 MB"), 8)
         self.upbuf.setCurrentIndex(max(0, self.upbuf.findData(self.s.upload_buffer_mb)))
-        self._setting(sync, "upload", t("Upload send buffer"), None, self._wide(self.upbuf))
+        self._setting(sync, "upload", t("Upload send buffer"), t("Automatic is recommended."), self._wide(self.upbuf))
 
         win = self._group(lay, t("Windows"))
         self.autostart = self._switch(starts_with_windows(self.s.start_with_windows))
