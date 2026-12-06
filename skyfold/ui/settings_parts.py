@@ -249,6 +249,7 @@ class SettingsTabs(QWidget):
         self.tabs: list[tuple[str, str]] = []  # (name, glyph)
         self.current = 0
         self.hover = -1
+        self._keyboard = False  # the focus came with Tab: only then the ring shows (not after a click)
         self.setFixedWidth(self.side)
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.TabFocus)
@@ -297,12 +298,24 @@ class SettingsTabs(QWidget):
         self.update()
         super().leaveEvent(e)
 
+    def focusInEvent(self, e) -> None:  # noqa: N802
+        self._keyboard = e.reason() in (Qt.TabFocusReason, Qt.BacktabFocusReason)
+        self.update()
+        super().focusInEvent(e)
+
+    def focusOutEvent(self, e) -> None:  # noqa: N802
+        self._keyboard = False
+        self.update()
+        super().focusOutEvent(e)
+
     def mousePressEvent(self, e) -> None:  # noqa: N802
+        self._keyboard = False
         i = self._at(e.position())
         if i >= 0 and e.button() == Qt.LeftButton:
             self.set_current(i)
 
     def keyPressEvent(self, e) -> None:  # noqa: N802
+        self._keyboard = True
         if e.key() in (Qt.Key_Down, Qt.Key_Right):
             self.set_current(self.current + 1)
         elif e.key() in (Qt.Key_Up, Qt.Key_Left):
@@ -358,7 +371,7 @@ class SettingsTabs(QWidget):
             p.setFont(body)
             p.setPen(ink)
             p.drawText(r.adjusted(40, 0, -6, 0), Qt.AlignLeft | Qt.AlignVCenter, label)
-        if self.hasFocus():  # the keyboard is on the tabs: a ring around the chosen one
+        if self.hasFocus() and self._keyboard:  # the keyboard is on the tabs: a ring around the chosen one
             from PySide6.QtGui import QPen
 
             p.setPen(QPen(QColor(c["focus_ring"]), 2))

@@ -29,6 +29,14 @@ DRAWN = {k: v for k, v in TOKENS["glass"]["drawn"].items() if not k.startswith("
 DOWN = DRAWN["downscale"]
 QT_BLUR_PER_SIGMA = 1 / 0.45  # Qt's blur radius for a Gaussian of sigma 1 (measured)
 
+# How dense the tint starts, by surface: Skyshot's own values (src/ui/*.rs, the reference for the glass).
+# Its panel, Settings and other windows start at 132, its note at 150 (and calm as if a fifth larger).
+# tokens glass.drawn.tint_alpha says 185, which made Skyfold's glass a flat, muddy grey: to be settled
+# in sky-design (written down for the owner).
+WINDOW_TINT = 132
+NOTE_TINT = 150
+NOTE_CALM_SCALE = 0.8
+
 
 def box_radius(w: int, h: int) -> int:
     """Skyshot's blur radius in the quarter-size image of w x h (device) pixels: shorter side / 7, 5..22."""
@@ -52,18 +60,17 @@ def kind_of(c: dict[str, str]) -> str:
     return "dark" if QColor(c["bg"]).lightness() < 128 else "light"
 
 
-def tint_alpha(kind: str, lum: int) -> int:
-    """How dense the tint is over a backdrop of average brightness lum (0..255): 185 on the desktop,
-    up to 215 over a bright one, never above 240 (Light: denser over a dark one); OLED 238..248.
-    Stealth starts from its own, denser tint."""
+def tint_alpha(kind: str, lum: int, base: int = WINDOW_TINT) -> int:
+    """How dense the tint is over a backdrop of average brightness lum (0..255): base on a dark desktop
+    (132 for a window, 150 for a note), up to 215 over a bright one, never above 240 (Light: denser over
+    a dark one); OLED 238..248. Stealth starts a little denser (its tint is a neutral grey)."""
     if kind == "oled":
         lo, hi = DRAWN["oled_tint_alpha"]
         return lo + (hi - lo) * lum // 255
     if kind == "light" and DRAWN["tint_light_inverted"]:
         lum = 255 - lum
-    base = DRAWN["tint_alpha"]
-    if kind == "stealth":
-        base = max(base, _rgba(GLASS["stealth"]["tint"]).alpha())
+    if kind == "stealth":  # (Stealth's material is denser than Dark's by as much: 200 against 185)
+        base += _rgba(GLASS["stealth"]["tint"]).alpha() - _rgba(GLASS["dark"]["tint"]).alpha()
     top = max(base, DRAWN["tint_alpha_bright_max"])
     return min(DRAWN["tint_alpha_cap"], base + (top - base) * lum // 255)
 
@@ -122,7 +129,8 @@ def average(img: QImage) -> QColor:
     return c
 
 
-def compose(shot: QImage, size_units: tuple[float, float], kind: str, scale: float = 1.0) -> QImage:
+def compose(shot: QImage, size_units: tuple[float, float], kind: str, scale: float = 1.0,
+            base: int = WINDOW_TINT) -> QImage:
     """The glass for a surface: the shot (device pixels) blurred, calmed and tinted, at the shot's size.
     size_units: the surface in design units (for the calming); scale: device pixels per unit."""
     bd = backdrop(shot)
@@ -139,7 +147,7 @@ def compose(shot: QImage, size_units: tuple[float, float], kind: str, scale: flo
         p.fillRect(out.rect(), calm)
     lum = (avg.red() + 2 * avg.green() + avg.blue()) // 4
     tint = _rgba(GLASS[kind]["tint"])
-    tint.setAlpha(tint_alpha(kind, lum))
+    tint.setAlpha(tint_alpha(kind, lum, base))
     p.fillRect(out.rect(), tint)
     p.end()
     out.setDevicePixelRatio(scale)
@@ -166,7 +174,8 @@ class Glass:
     paint() in its paintEvent. The snapshot is the whole screen the window opens on, so the window may
     still grow or slide (a note gliding in) without a new one."""
 
-    def __init__(self) -> None:
+    def __init__(self, base: int = WINDOW_TINT, calm_scale: float = 1.0) -> None:
+        self.base, self.calm_scale = base, calm_scale  # (a note: NOTE_TINT and NOTE_CALM_SCALE, as Skyshot's)
         self._shot: QImage | None = None
         self._origin = QPoint()  # the snapshot's top left, in global (logical) coordinates
         self._dpr = 1.0
@@ -213,7 +222,8 @@ class Glass:
         src = src.intersected(self._shot.rect())
         if src.isEmpty():
             return None
-        img = compose(self._shot.copy(src), (rect.width(), rect.height()), kind, d)
+        size = (rect.width() / self.calm_scale, rect.height() / self.calm_scale)
+        img = compose(self._shot.copy(src), size, kind, d, self.base)
         self._cache = (key, img)
         return img
 

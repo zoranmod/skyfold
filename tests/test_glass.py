@@ -26,10 +26,12 @@ def test_the_recipe_is_skyshots():
 
 
 def test_the_tint_follows_the_backdrop():
-    assert [glass.tint_alpha("dark", lum) for lum in (0, 255)] == [185, 215]  # denser over a bright page
-    assert [glass.tint_alpha("light", lum) for lum in (255, 0)] == [185, 215]  # Light: the other way round
+    # Skyshot's: a window starts at 132, a note at 150, both up to 215 over a bright page
+    assert [glass.tint_alpha("dark", lum) for lum in (0, 255)] == [132, 215]
+    assert [glass.tint_alpha("dark", lum, glass.NOTE_TINT) for lum in (0, 255)] == [150, 215]
+    assert [glass.tint_alpha("light", lum) for lum in (255, 0)] == [132, 215]  # Light: the other way round
     assert [glass.tint_alpha("oled", lum) for lum in (0, 255)] == [238, 248]  # black glass
-    assert glass.tint_alpha("stealth", 0) == 200  # (Stealth's own, denser tint)
+    assert glass.tint_alpha("stealth", 0) == 147  # (Stealth's tint a little denser, as its material)
     assert all(glass.tint_alpha(k, lum) <= 240 for k in ("dark", "light", "stealth") for lum in range(256))  # (OLED: its own 238..248)
 
 
@@ -55,7 +57,7 @@ def test_glass_over_white_and_black(qapp):  # noqa: F811
     over_black = glass.compose(_image(400, 200, "#000000"), (400, 200), "dark")
     w, b = over_white.pixelColor(200, 100), over_black.pixelColor(200, 100)
     assert w.alpha() == b.alpha() == 255
-    assert b.name() == QColor(30 * 185 // 255, 33 * 185 // 255, 39 * 185 // 255).name() or abs(b.red() - 22) <= 1
+    assert abs(b.red() - 30 * 132 // 255) <= 1 and abs(b.blue() - 39 * 132 // 255) <= 1  # (the tint over black)
     assert w.lightness() < 128 and w.lightness() > b.lightness()  # the white shows through, darkened
     oled = glass.compose(_image(400, 200), (400, 200), "oled").pixelColor(200, 100)
     assert oled.lightness() < 20  # only a trace

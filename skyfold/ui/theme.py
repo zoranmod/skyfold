@@ -380,7 +380,9 @@ QLabel#SectionLabel {{ font-size: 7.9pt; font-weight: 600; color: {c['muted']}; 
 QLabel#RowLabel:disabled, QLabel#RowHead:disabled, QLabel#RowSub:disabled,
 QLabel#SectionLabel:disabled {{ color: {c['disabled']}; }}
 QFrame#RowLine {{ background: {c['border']}; border: none; margin: 0px 12px; }}
-QFrame#SetRow, ClickCard#LinkRow {{ background: transparent; }}
+QFrame#SetRow {{ background: transparent; }}
+ClickCard#LinkRow {{ qproperty-fill: transparent; qproperty-stroke: transparent; qproperty-shade: transparent; }}
+ClickCard#LinkRow[hot="true"] {{ qproperty-fill: {c['hover']}; }}
 QToolButton#CloseX {{ background: transparent; border: none; border-radius: 6px; }}
 QToolButton#CloseX:hover {{ background: {c['hover']}; }}
 QListWidget#Nav::item {{ border: none; border-radius: 6px; padding: 0 12px; margin: 1px 0; color: {c['text']}; }}

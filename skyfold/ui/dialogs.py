@@ -343,6 +343,9 @@ class _Dialog(QDialog):
             " QScrollArea > QWidget > QWidget { background: transparent; }"
             f"QWidget#Footer {{ background: {g['foot']}; border-top: 1px solid {g['stroke']}; }}"
             f"QFrame#RowLine {{ background: {g['stroke']}; }}"
+            "ClickCard#LinkRow { qproperty-fill: transparent; qproperty-stroke: transparent;"
+            " qproperty-shade: transparent; }"
+            f"ClickCard#LinkRow[hot=\"true\"] {{ qproperty-fill: {g['hover']}; }}"
             f"QToolButton#CloseX:hover {{ background: {g['hover']}; }}"
             f"QFrame#Card {{ background: {g['card']}; border: 1px solid {g['stroke']}; }}"
             f"SoftCard {{ qproperty-fill: {g['card']}; qproperty-stroke: {g['stroke']}; qproperty-shade: {g['shade']}; }}"
@@ -1282,12 +1285,25 @@ class SettingsDialog(_Dialog):
         anim.start()
 
     def _settle(self) -> None:
-        """The tab laid out at its real width: a few pixels it still needs (lines that wrapped one more
-        time than measured) make the window that much taller, so it doesn't scroll (up to the screen)."""
+        """The tab laid out at its real width: the window takes exactly the height it needs (lines wrap
+        at the page's real width), no empty room under the last card and no scrolling (up to the screen)."""
         page = self.stack.currentWidget()
-        if not isinstance(page, QScrollArea):
+        if not isinstance(page, QScrollArea) or page.widget() is None:
             return
-        extra = page.verticalScrollBar().maximum()
+        lay = page.widget().layout()
+        if lay is not None and lay.hasHeightForWidth():
+            need = self.HEADER + lay.totalHeightForWidth(page.viewport().width())
+            target = min(self._limit(), max(need, self.nav.needed_height()))
+            if abs(target - self.height()) > 1:
+                self.setFixedHeight(target)
+                QTimer.singleShot(0, self, self._unscroll)  # (once the page is laid out at the new height)
+                return
+        self._unscroll()
+
+    def _unscroll(self) -> None:
+        """A line that still wrapped once more than measured: the window that much taller (up to the screen)."""
+        page = self.stack.currentWidget()
+        extra = page.verticalScrollBar().maximum() if isinstance(page, QScrollArea) else 0
         if extra > 0 and self.height() < self._limit():
             self.setFixedHeight(min(self._limit(), self.height() + extra))
 

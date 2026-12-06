@@ -223,10 +223,10 @@ class ToastCard(QWidget):
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.NoFocus)
         from .backdrop import glass_supported
-        from .glass import Glass, supported
+        from .glass import NOTE_CALM_SCALE, NOTE_TINT, Glass, supported
 
         self.glass = glass_supported() and supported()  # Windows 11 with transparency effects
-        self._glass = Glass()
+        self._glass = Glass(NOTE_TINT, NOTE_CALM_SCALE)  # (Skyshot's note: a lighter tint than a window's)
         self.setWindowTitle(f"{APP_NAME}: {title}")
         self.setAccessibleName(title)
         self.setAccessibleDescription(text)
