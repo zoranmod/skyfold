@@ -68,5 +68,12 @@ GLASS: dict[str, dict[str, str]] = {
 }
 STEALTH["glass_tint"] = GLASS["stealth"]["tint"]  # (Dark's tint is a little blue; Stealth's a neutral grey)
 
+# The logo (D6/D15): Skyfold's gradient (three stops, bottom left to top right) and the mono colour.
+LOGO_GRADIENT: list[tuple[float, str]] = list(zip(TOKENS["logo"]["gradient_stops"], TOKENS["logo"]["gradients"]["skyfold"]))
+LOGO_MONO_COLOUR: str = TOKENS["logo"]["mono"]
+
+# The tray icon's status badge (D10 B): colours by the taskbar's theme ("dark"/"light"), a shape per state.
+TRAY_STATE: dict = _strip(TOKENS["tray_state"])
+
 # The Theme setting's choices, in the family's order, with their English names.
 THEME_NAMES: dict[str, str] = {k: TOKENS["theme_names"]["labels"][k] for k in TOKENS["theme_names"]["order"]}

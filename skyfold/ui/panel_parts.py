@@ -22,7 +22,7 @@ def tint(color: str, alpha: int) -> QColor:
 
 
 class LogoTile(QWidget):
-    """The Skyfold icon itself (cloud with the two arrows on its dark tile), as on the taskbar."""
+    """The Skyfold logo itself (the sync cloud, a bare glyph with its gradient), as on the taskbar."""
 
     def __init__(self, size: int = 36) -> None:
         super().__init__()

@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-import math
+import re
 
-from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtCore import QPointF, QRect, QRectF, Qt
+from PySide6.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPainterPath, QPainterPathStroker, QPen, \
+    QPixmap, QPolygonF
 
 STATE_COLORS = {
     "idle": "#16a34a",
@@ -20,123 +21,85 @@ STATE_COLORS = {
 }
 
 
-LOGO_LINE = "#3b82f6"  # exactly the app accent (theme.ACCENT)
-LOGO_BG_TOP = "#1e293b"
-LOGO_BG_BOTTOM = "#0b1220"
-LOGO_MONO = False  # Stealth: the logo in greys (set by theme.stylesheet)
+LOGO_MONO = False  # Stealth: the logo in the family's mono grey (set by theme.stylesheet)
+
+# The Skyfold glyph, the sync cloud (sky-design logos/skyfold.svg, D6/D15): a cloud with two arrows cut
+# out in opposite directions, on a 64-unit grid. Filled even-odd, so the arrows are holes.
+LOGO_PATH = ("M17.5 52C8.9 52 3 46.3 3 38.5C3 31.8 7.6 26.3 14 25C16 16.3 23 11 31.6 11C40.5 11 48 16.7 50.4 25"
+             "C57.1 26.1 61.5 31.4 61.5 38.2C61.5 46.4 55.4 52 47.1 52Z M15 31L27 21V27H42L36 32H15Z "
+             "M49 37L37 47V41H22L28 36H49Z")
+LOGO_GRID = 64.0
 
 
-# Cloud = chain of four circles (left end, small bump, big bump, right end) over a flat base,
-# in units of the cloud width. Only true arcs are used, so the outline stays perfectly smooth
-# at any size (merging shapes with QPainterPath.simplified() flattens curves into polygons).
-_CLOUD_CIRCLES = [((0.155, 0.465), 0.155), ((0.31, 0.34), 0.19), ((0.60, 0.25), 0.25), ((0.845, 0.465), 0.155)]
-_CLOUD_BOTTOM = 0.62
+def svg_path(d: str) -> QPainterPath:
+    """An SVG path's d (absolute M, L, H, V, C and Z only, as the family's logo masters use) as a
+    QPainterPath with the even-odd fill rule."""
+    path = QPainterPath()
+    path.setFillRule(Qt.OddEvenFill)
+    tokens = re.findall(r"[MLHVCZ]|-?\d*\.?\d+", d)
+    i, cmd, x, y = 0, "", 0.0, 0.0
 
+    def num() -> float:
+        nonlocal i
+        i += 1
+        return float(tokens[i - 1])
 
-def _upper_intersection(c1, r1, c2, r2) -> tuple[float, float]:
-    (x1, y1), (x2, y2) = c1, c2
-    dx, dy = x2 - x1, y2 - y1
-    d = math.hypot(dx, dy)
-    a = (r1 * r1 - r2 * r2 + d * d) / (2 * d)
-    h = math.sqrt(max(r1 * r1 - a * a, 0.0))
-    mx, my = x1 + a * dx / d, y1 + a * dy / d
-    p1 = (mx + h * dy / d, my - h * dx / d)
-    p2 = (mx - h * dy / d, my + h * dx / d)
-    return p1 if p1[1] < p2[1] else p2  # the outer junction is the higher one
-
-
-def _angle(c, pt) -> float:
-    """Qt arc angle (degrees, counter-clockwise, y up) of point pt on a circle centred at c."""
-    return math.degrees(math.atan2(-(pt[1] - c[1]), pt[0] - c[0]))
-
-
-_CLOUD_FILLET = 0.07  # radius of the rounding where two bumps meet
-
-
-def _arc(path: QPainterPath, c, r: float, a: tuple, b: tuple, clockwise: bool) -> None:
-    """Append a circular arc from a to b as cubic Béziers.
-
-    QPainterPath.arcTo() inserts a zero-length line before every arc, and the stroker draws
-    a visible notch there; chaining cubics keeps the outline one seamless curve.
-    """
-    a0, a1 = _angle(c, a), _angle(c, b)
-    sweep = -((a0 - a1) % 360) if clockwise else (a1 - a0) % 360
-    n = max(1, math.ceil(abs(sweep) / 90))
-    step = math.radians(sweep / n)
-    k = 4 / 3 * math.tan(step / 4)
-    t = math.radians(a0)
-    for _ in range(n):
-        t2 = t + step
-        # points on the circle in screen coordinates (Qt angles are counter-clockwise, y up)
-        p0 = (c[0] + r * math.cos(t), c[1] - r * math.sin(t))
-        p3 = (c[0] + r * math.cos(t2), c[1] - r * math.sin(t2))
-        d0 = (-math.sin(t), -math.cos(t))  # tangent at t (screen coords)
-        d3 = (-math.sin(t2), -math.cos(t2))
-        c1 = QPointF(p0[0] + k * r * d0[0], p0[1] + k * r * d0[1])
-        c2 = QPointF(p3[0] - k * r * d3[0], p3[1] - k * r * d3[1])
-        path.cubicTo(c1, c2, QPointF(*p3))
-        t = t2
-
-
-def cloud_outline(x: float, y: float, w: float) -> QPainterPath:
-    """One continuous, smooth cloud contour of width w and height 0.62·w, top-left at (x, y).
-
-    Bumps are joined by small tangent fillet arcs instead of sharp notches.
-    """
-    circles = [((x + cx * w, y + cy * w), r * w) for (cx, cy), r in _CLOUD_CIRCLES]
-    f = _CLOUD_FILLET * w
-    fillets = []  # (fillet centre, tangent point on left circle, tangent point on right circle)
-    for (c1, r1), (c2, r2) in zip(circles, circles[1:]):
-        fc = _upper_intersection(c1, r1 + f, c2, r2 + f)
-        t1 = (c1[0] + (fc[0] - c1[0]) * r1 / (r1 + f), c1[1] + (fc[1] - c1[1]) * r1 / (r1 + f))
-        t2 = (c2[0] + (fc[0] - c2[0]) * r2 / (r2 + f), c2[1] + (fc[1] - c2[1]) * r2 / (r2 + f))
-        fillets.append((fc, t1, t2))
-    bottom = y + _CLOUD_BOTTOM * w
-    start = (circles[0][0][0], bottom)
-    path = QPainterPath(QPointF(*start))
-    pos = start
-    for i, (c, r) in enumerate(circles):
-        end = fillets[i][1] if i < len(fillets) else (c[0], bottom)
-        _arc(path, c, r, pos, end, clockwise=True)  # up the left side and over the top
-        if i < len(fillets):
-            fc, t1, t2 = fillets[i]
-            _arc(path, fc, f, t1, t2, clockwise=False)  # the concave rounding between bumps
-            pos = t2
-    path.closeSubpath()  # straight flat bottom back to the start
+    while i < len(tokens):
+        if tokens[i].isalpha():
+            cmd = tokens[i]
+            i += 1
+            if cmd == "Z":
+                path.closeSubpath()
+                continue
+        if cmd == "M":
+            x, y = num(), num()
+            path.moveTo(x, y)
+            cmd = "L"  # (more pairs after an M are lines)
+        elif cmd == "L":
+            x, y = num(), num()
+            path.lineTo(x, y)
+        elif cmd == "H":
+            x = num()
+            path.lineTo(x, y)
+        elif cmd == "V":
+            y = num()
+            path.lineTo(x, y)
+        elif cmd == "C":
+            c1 = QPointF(num(), num())
+            c2 = QPointF(num(), num())
+            x, y = num(), num()
+            path.cubicTo(c1, c2, QPointF(x, y))
+        else:
+            raise ValueError(f"unsupported path command {cmd!r}")
     return path
 
 
-def draw_mark(p: QPainter, s: float, color: str, line_w: float, arrow_w: float, inset: float = 0.08) -> None:
-    """The Skyfold mark: a line cloud with a thin down/up arrow pair inside."""
-    p.setRenderHint(QPainter.Antialiasing)
-    cw = s * (1 - 2 * inset)
-    top = (s - cw * 0.62) / 2 - s * 0.02
-    p.setPen(QPen(QColor(color), line_w, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-    p.setBrush(Qt.NoBrush)
-    p.drawPath(cloud_outline(s * inset, top, cw))
-    # arrows sit in the body of the cloud, clear of the bottom edge
-    body_bottom = top + 0.03 * cw + 0.59 * cw
-    y_hi, y_lo = body_bottom - cw * 0.40, body_bottom - cw * 0.13
-    head = cw * 0.075
-    p.setPen(QPen(QColor(color), arrow_w, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-    for x, down in ((s / 2 - cw * 0.10, True), (s / 2 + cw * 0.10, False)):
-        a, b = (y_hi, y_lo) if down else (y_lo, y_hi)
-        p.drawLine(QPointF(x, a), QPointF(x, b))
-        d = head if down else -head
-        p.drawPolyline([QPointF(x - head, b - d), QPointF(x, b), QPointF(x + head, b - d)])
+_LOGO = svg_path(LOGO_PATH)
 
 
-def draw_logo(p: QPainter, size: float, glyph_only: bool = False) -> None:
+def draw_glyph(p: QPainter, size: float, brush) -> None:
+    """The sync cloud filling a size × size square (64-unit grid scaled), in a brush or colour."""
+    p.save()
     p.setRenderHint(QPainter.Antialiasing)
-    s = size
-    if not glyph_only:
-        grad = QLinearGradient(0, 0, 0, s)
-        grad.setColorAt(0, QColor("#26272a" if LOGO_MONO else LOGO_BG_TOP))
-        grad.setColorAt(1, QColor("#121214" if LOGO_MONO else LOGO_BG_BOTTOM))
-        p.setPen(Qt.NoPen)
-        p.setBrush(grad)
-        p.drawRoundedRect(QRectF(0, 0, s, s), s * 0.23, s * 0.23)
-    draw_mark(p, s, "#d9dadd" if LOGO_MONO else LOGO_LINE, line_w=max(1.1, s * 0.045), arrow_w=max(0.9, s * 0.027), inset=0.13)
+    p.scale(size / LOGO_GRID, size / LOGO_GRID)
+    p.setPen(Qt.NoPen)
+    p.setBrush(brush)
+    p.drawPath(_LOGO)
+    p.restore()
+
+
+def draw_logo(p: QPainter, size: float) -> None:
+    """The app logo: the bare sync cloud with Skyfold's gradient, no tile (the mono grey in Stealth)."""
+    from .tokens import LOGO_GRADIENT, LOGO_MONO_COLOUR
+
+    if LOGO_MONO:
+        draw_glyph(p, size, QColor(LOGO_MONO_COLOUR))
+        return
+    k = size / LOGO_GRID
+    grad = QLinearGradient(8 * k, 56 * k, 56 * k, 8 * k)  # bottom left to top right, as in the master SVG
+    for stop, colour in LOGO_GRADIENT:
+        grad.setColorAt(stop, QColor(colour))
+    draw_glyph(p, size, grad)
 
 
 def app_icon() -> QIcon:
@@ -163,35 +126,103 @@ def taskbar_is_light() -> bool:
         return False
 
 
-def tray_icon(state: str, phase: int = 0) -> QIcon:
-    """Monochrome mark matching the taskbar, like Windows' own tray icons.
+# The app's states as the tray badge's (D10 B). "note" (idle, but the pass ended for a reason: stopped,
+# uploads waiting) shows as paused; "idle" has no badge.
+TRAY_BADGE = {"syncing": "busy", "paused": "paused", "note": "paused", "offline": "offline", "error": "error",
+              "auth": "error", "setup": "attention", "attention": "attention"}
 
-    All good: just the mark. Anything else: a small coloured status dot in the corner.
-    """
-    fg = "#1c1c1c" if taskbar_is_light() else "#ffffff"
+
+def badge_rect(size: int) -> QRect:
+    """The badge's square, 40 % of the icon in its bottom-right corner, on whole pixels."""
+    from .tokens import TRAY_STATE
+
+    d = max(5, round(size * TRAY_STATE["size_of_icon"]))
+    return QRect(size - d, size - d, d, d)
+
+
+def _badge_shape(kind: str, r: QRectF) -> QPainterPath:
+    """The outline the badge takes up (what the clear ring goes around)."""
+    path = QPainterPath()
+    if kind in ("busy", "offline"):
+        path.addEllipse(r)
+    elif kind == "attention":
+        path.addPolygon(QPolygonF([QPointF(r.center().x(), r.top()), r.bottomRight(), r.bottomLeft()]))
+        path.closeSubpath()
+    else:  # paused, error
+        path.addRect(r)
+    return path
+
+
+def draw_badge(p: QPainter, size: int, kind: str, colour: QColor, phase: int = 0) -> None:
+    """One state's badge: busy = a 270° arc (turned by phase, 45° a step), paused = two bars, offline = a
+    ring, error = a square, attention = a triangle, cut out of the mark with a ring of clear pixels."""
+    from .tokens import TRAY_STATE
+
+    br = badge_rect(size)
+    r = QRectF(br)
+    d = br.width()
+    gap = max(1, round(size * 0.06))
+    stroke = max(2, round(d * 0.25))  # (at least 2 px: a 1 px ring blurs away at 16 px)
+    if TRAY_STATE.get("clear_ring", True):
+        stroker = QPainterPathStroker()
+        stroker.setWidth(2 * gap)
+        stroker.setJoinStyle(Qt.MiterJoin)
+        shape = _badge_shape(kind, r)
+        p.save()
+        p.setCompositionMode(QPainter.CompositionMode_Clear)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor("black"))
+        p.drawPath(shape.united(stroker.createStroke(shape)))
+        p.restore()
+    p.save()
+    p.setRenderHint(QPainter.Antialiasing, kind in ("busy", "offline", "attention"))
+    if kind in ("busy", "offline"):
+        inner = r.adjusted(stroke / 2, stroke / 2, -stroke / 2, -stroke / 2)
+        p.setPen(QPen(colour, stroke, Qt.SolidLine, Qt.RoundCap if kind == "busy" else Qt.FlatCap))
+        p.setBrush(Qt.NoBrush)
+        if kind == "busy":
+            p.drawArc(inner, -(phase * 45) * 16, 270 * 16)
+        else:
+            p.drawEllipse(inner)
+    elif kind == "paused":
+        bar = max(1, round(d * 0.34))
+        p.setPen(Qt.NoPen)
+        p.setBrush(colour)
+        p.drawRect(QRect(br.left(), br.top(), bar, d))
+        p.drawRect(QRect(br.right() + 1 - bar, br.top(), bar, d))
+    elif kind == "error":
+        p.setPen(Qt.NoPen)
+        p.setBrush(colour)
+        p.drawRect(br)
+    else:  # attention
+        p.setPen(Qt.NoPen)
+        p.setBrush(colour)
+        p.drawPath(_badge_shape(kind, r))
+    p.restore()
+
+
+def tray_icon(state: str, phase: int = 0, light_taskbar: bool | None = None) -> QIcon:
+    """The monochrome sync cloud, white on a dark taskbar and near-black on a light one, like Windows'
+    own tray icons (Stealth: the family's mono grey on a dark taskbar). All well: just the mark.
+    Anything else: a status badge in the corner, coloured by the taskbar (also in Stealth: it is the
+    one place it keeps colour) and with a shape of its own, so colour is not the only cue."""
+    from .tokens import LOGO_MONO_COLOUR, TRAY_STATE
+
+    light = taskbar_is_light() if light_taskbar is None else light_taskbar
+    if light:
+        fg = TRAY_STATE["mark_on_light_taskbar"]
+    else:
+        fg = LOGO_MONO_COLOUR if LOGO_MONO else TRAY_STATE["mark_on_dark_taskbar"]
+    kind = TRAY_BADGE.get(state)
+    colours = TRAY_STATE["light" if light else "dark"]
     icon = QIcon()
     for size in (16, 20, 24, 32, 40, 48, 64):
         pm = QPixmap(size, size)
         pm.fill(Qt.transparent)
         p = QPainter(pm)
-        draw_mark(p, size, fg, line_w=max(1.15, size * 0.065), arrow_w=max(0.9, size * 0.042), inset=0.03)
-        if state != "idle":
-            d = size * 0.40
-            rect = QRectF(size - d, size - d, d, d)
-            gap = size * 0.08
-            p.setCompositionMode(QPainter.CompositionMode_Clear)  # cut a clean ring around the dot
-            p.setPen(Qt.NoPen)
-            p.setBrush(QColor("black"))
-            p.drawEllipse(rect.adjusted(-gap, -gap, gap, gap))
-            p.setCompositionMode(QPainter.CompositionMode_SourceOver)
-            color = QColor(STATE_COLORS.get(state, "#22c55e"))
-            if state == "syncing":
-                p.setPen(QPen(color, max(1.2, size * 0.09), Qt.SolidLine, Qt.RoundCap))
-                inner = rect.adjusted(d * 0.12, d * 0.12, -d * 0.12, -d * 0.12)
-                p.drawArc(inner, -(phase * 45) * 16, 270 * 16)
-            else:
-                p.setBrush(color)
-                p.drawEllipse(rect)
+        draw_glyph(p, size, QColor(fg))
+        if kind:
+            draw_badge(p, size, kind, QColor(colours[kind]), phase)
         p.end()
         icon.addPixmap(pm)
     return icon

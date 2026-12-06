@@ -6,6 +6,8 @@ All notable changes to Skyfold are listed here. The format follows [Keep a Chang
 
 ### Changed
 - **Colours come from the Sky family's design tokens** (`skyfold/ui/sky-tokens.json`, shared with Skyleaf, Skyshot, Skyhome and DisplaySwitch). Two small visible differences come with them: the Dark theme's window is `#1e2127` (was `#1f2228`), and Stealth and OLED Stealth are easier to read: cards stand further apart from the window, text, hints and disabled text are brighter, and a warning is a warm off-white instead of the grey of a plain hint.
+- **A new logo: the sync cloud**, a cloud with two arrows in opposite directions, in Skyfold's own blue gradient and without the dark tile (the Sky family's logos). The tray icon is the same cloud in white or black, following the taskbar.
+- **The tray icon's status badge has a shape for each state**, so colour is not the only cue: a turning arc while syncing, two bars when paused, a ring when offline, a square for an error and a triangle when something waits for you. Its colours follow the taskbar, also in Stealth.
 
 ## [1.3.1] - 2026-12-06
 
