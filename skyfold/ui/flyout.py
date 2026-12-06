@@ -811,7 +811,11 @@ class Flyout(QWidget):
         self.setFocusPolicy(Qt.StrongFocus)
         from .backdrop import glass_supported
 
-        self.glass = glass_supported()  # Windows 11 with transparency effects: the desktop shows through
+        from .glass import Glass, supported
+
+        # Windows 11 with transparency effects: the panel is the family's drawn glass (glass.py)
+        self.glass = glass_supported() and supported()
+        self._glass = Glass()
         if self.glass:
             self.setAttribute(Qt.WA_TranslucentBackground)
         self.state = "idle"
@@ -1096,7 +1100,7 @@ class Flyout(QWidget):
         self._glass_style()
 
     def _glass_style(self) -> None:
-        """Over Windows' acrylic: everything see-through, a light tint over the whole panel."""
+        """Over the drawn glass (glass.py): everything see-through, so the glass shows under the cards."""
         if not self.glass:
             self.setStyleSheet("")
             return
@@ -1132,11 +1136,11 @@ class Flyout(QWidget):
 
     def paintEvent(self, e) -> None:  # noqa: N802
         if self.glass:
-            # Windows draws the blur and its tint behind. A see-through window lets the mouse fall
-            # through wherever it is fully transparent (the wheel scrolled the browser behind the
-            # panel): an all but invisible fill keeps every pixel the panel's own.
+            # The drawn glass fills the whole panel (Windows rounds its corners and draws its shadow);
+            # without a snapshot, the window's solid colour.
             p = QPainter(self)
-            p.fillRect(self.rect(), QColor(0, 0, 0, 1))
+            if not self._glass.paint(p, self, self.c):
+                p.fillRect(self.rect(), QColor(self.c["bg"]))
             return
         super().paintEvent(e)
 
@@ -1727,12 +1731,8 @@ class Flyout(QWidget):
         self.refresh_activity_times()
         self._size_list()
         self._place()
-        if self.glass:
-            from .backdrop import blur_behind, glass_colours
-
-            dark = QColor(self.c["bg"]).lightness() < 128
-            r, g, b, a = (int(x) for x in glass_colours(self.c, dark)["tint"][5:-1].split(","))
-            blur_behind(self, QColor(r, g, b, a))  # Windows blurs the desktop behind the panel and tints it
+        if self.glass:  # the family's drawn glass: the screen under the panel, blurred and tinted
+            self._glass.take(QRect(self.pos(), self.size()))
         self.show()
         round_corners(self)
         self.raise_()
@@ -1754,6 +1754,7 @@ class Flyout(QWidget):
 
     def hideEvent(self, e) -> None:  # noqa: N802
         self._spin.stop()
+        self._glass.forget()  # (nothing of the screen is kept while the panel is hidden)
         self._held = None  # opened again: its natural height
         self.show_home()  # opened again: the panel itself, not the notifications
         super().hideEvent(e)

@@ -188,9 +188,9 @@ def test_menus_have_icons_and_take_a_new_theme(app):
     assert ran == [1]
 
 
-def test_the_tray_menu_is_see_through_like_the_panel(app, monkeypatch):
-    """With Windows' transparency effects on, the menu has no fill of its own: Windows blurs the
-    desktop behind it with the theme's tint and draws its rounded edge and shadow."""
+def test_the_tray_menu_is_glass_like_the_panel(app, monkeypatch):
+    """With Windows' transparency effects on, the menu is the family's drawn glass (the screen under it,
+    blurred and tinted, glass.py); Windows draws its rounded edge and shadow."""
     from PySide6.QtGui import QColor, QImage
 
     from skyfold.ui import backdrop, flyout
@@ -202,26 +202,37 @@ def test_the_tray_menu_is_see_through_like_the_panel(app, monkeypatch):
         m.render(img)
         return img.pixelColor(m.width() // 2, 2)  # (above the items: only the menu's own ground)
 
-    tints, rounded = [], []
+    from skyfold.ui import glass as drawn
+
+    shots, rounded = [], []
+
+    def take(self, where):  # the screen under the menu: white (offscreen has no real screen)
+        shots.append(where)
+        self._shot = QImage(2000, 2000, QImage.Format_ARGB32_Premultiplied)
+        self._shot.fill(QColor("#ffffff"))
+        self._origin, self._dpr, self._cache = QPoint(0, 0), 1.0, None
+        return True
+
     monkeypatch.setattr(backdrop, "glass_supported", lambda: True)
-    monkeypatch.setattr(backdrop, "blur_behind", lambda w, tint=None: tints.append(tint.getRgb()) or True)
+    monkeypatch.setattr(drawn.Glass, "take", take)
     monkeypatch.setattr(flyout, "round_corners", lambda w: rounded.append(w))
     m = Menu(theme.DARK)
     m.add("sync", "Sync now")
     m.popup(QPoint(10, 10))
     app.processEvents()
     try:
-        assert m.glass and rounded == [m]
-        # all but invisible, yet not fully see-through (a click there still reaches the menu)
-        assert 0 < ground(m).alpha() <= 2
-        assert tints == [backdrop.rgba(backdrop.glass_colours(theme.DARK, True)["tint"]).getRgb()]
-        dialogs.refresh_palette(theme.OLED)  # (a new theme keeps it see-through)
-        assert m.glass and 0 < ground(m).alpha() <= 2
+        assert m.glass and rounded == [m] and len(shots) == 1
+        # the drawn glass: opaque (a click there reaches the menu), the white behind it under Dark's tint
+        g = ground(m)
+        assert g.alpha() == 255 and g.lightness() < 128
+        dialogs.refresh_palette(theme.OLED)  # (a new theme keeps it glass, now nearly black)
+        assert m.glass and ground(m).alpha() == 255 and ground(m).lightness() < 20
     finally:
         m.close()
         dialogs.refresh_palette(theme.DARK)
-    monkeypatch.setattr(backdrop, "blur_behind", lambda w, tint=None: False)
-    m.popup(QPoint(10, 10))  # Windows refused the blur: the solid menu
+    assert m._glass._shot is None  # closed: nothing of the screen is kept
+    monkeypatch.setattr(drawn.Glass, "take", lambda self, where: False)
+    m.popup(QPoint(10, 10))  # no snapshot: the solid menu
     app.processEvents()
     assert not m.glass and ground(m).alpha() == 255
     m.close()

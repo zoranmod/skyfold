@@ -216,7 +216,9 @@ def test_card_is_exactly_as_tall_as_its_content(qapp, monkeypatch, pal, glass, t
     from skyfold.ui import backdrop, flyout
 
     monkeypatch.setattr(backdrop, "glass_supported", lambda: glass)
-    monkeypatch.setattr(backdrop, "blur_behind", lambda *a, **k: None)  # (Windows is not asked for the blur)
+    from skyfold.ui import glass as drawn
+
+    monkeypatch.setattr(drawn.Glass, "take", lambda *a, **k: False)  # (no snapshot of the screen)
     monkeypatch.setattr(flyout, "round_corners", lambda *a, **k: None)
     card = ToastCard(title, text, pal, "photo", None, BUTTONS[:count])
     try:

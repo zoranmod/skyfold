@@ -211,10 +211,13 @@ class ToastCard(QWidget):
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
         from .backdrop import glass_supported
+        from .glass import Glass, supported
 
-        # Windows 11 with transparency effects: the card is the window itself, Windows blurs what is
-        # behind it and gives it its round corners and shadow; otherwise it paints its own shadow.
-        self.glass = glass_supported()
+        # Windows 11 with transparency effects: the card is the window itself, on the family's drawn
+        # glass (glass.py), and Windows gives it its round corners and shadow; otherwise it paints its
+        # own shadow.
+        self.glass = glass_supported() and supported()
+        self._glass = Glass()
         if self.glass:
             self.SHADOW = 0
             self.SHADOW_DROP = 0
@@ -409,8 +412,8 @@ class ToastCard(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         r = self.card_rect()
-        if self.glass:  # (the mouse would fall through fully transparent pixels to the window behind)
-            p.fillRect(self.rect(), QColor(0, 0, 0, 1))
+        if self.glass and not self._glass.paint(p, self, self.c):  # (no snapshot: the solid card)
+            p.fillRect(self.rect(), col["surface"])
 
         # soft shadow: rounded rings that fade out, a little lower than the card (Windows draws it
         # itself around a card over its blur)
@@ -525,17 +528,17 @@ class ToastCard(QWidget):
             self._tick.start()
 
     def showEvent(self, e) -> None:  # noqa: N802
+        if self.glass:  # the screen under the card, before it shows (it may still glide into place)
+            self._glass.take(QRect(self.pos(), self.size()))
         super().showEvent(e)
         if self.glass:
-            from .backdrop import blur_behind
             from .flyout import round_corners
 
-            light = theme_kind(self.c) == "light"
-            from .backdrop import glass_colours
-
-            r, g, b, a = (int(x) for x in glass_colours(self.c, not light)["tint"][5:-1].split(","))
-            blur_behind(self, QColor(r, g, b, a))
             round_corners(self)
+
+    def hideEvent(self, e) -> None:  # noqa: N802
+        self._glass.forget()
+        super().hideEvent(e)
 
     def remaining(self) -> int:
         return self._timer.remainingTime() if self._timer.isActive() else -1

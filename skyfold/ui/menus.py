@@ -178,6 +178,9 @@ class Menu(QMenu):
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.c = palette
         self.glass = False  # decided each time it opens (Windows' transparency switch may change)
+        from .glass import Glass
+
+        self._glass = Glass()
         self.tray = tray
         self.compact = False
         self.click = placement.cursor  # where the tray icon was clicked: the pointer, at that moment
@@ -251,17 +254,21 @@ class Menu(QMenu):
         self.move(placement.place_at_click(self.size(), self.placed_at))
 
     def showEvent(self, e) -> None:  # noqa: N802
-        from .backdrop import blur_behind, glass_colours, glass_supported, rgba
+        from .backdrop import glass_supported
         from .flyout import round_corners
+        from .glass import supported
 
-        self.glass = glass_supported()
+        self.glass = glass_supported() and supported()
         if self.tray:
             self.place_at_click()
         super().showEvent(e)
-        if self.glass:  # the same see-through material as the tray panel and the notifications
-            dark = QColor(self.c["bg"]).lightness() < 128
-            self.glass = blur_behind(self, rgba(glass_colours(self.c, dark)["tint"]))
-            round_corners(self)  # (Windows refused the blur: the solid menu, drawn below)
+        if self.glass:  # the same drawn glass as the tray panel and the notifications
+            self.glass = self._glass.take(QRect(self.pos(), self.size()))
+            round_corners(self)  # (no snapshot: the solid menu, drawn below)
+
+    def hideEvent(self, e) -> None:  # noqa: N802
+        self._glass.forget()  # (nothing of the screen is kept while the menu is closed)
+        super().hideEvent(e)
 
     # painting ---------------------------------------------------------------------------------
     def paintEvent(self, _e) -> None:  # noqa: N802
@@ -269,9 +276,9 @@ class Menu(QMenu):
         p = QPainter(self)
         p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
         if self.glass:
-            # Windows draws the blur, its tint, the rounded edge and the shadow. An all but invisible
-            # fill keeps every pixel the menu's own (a fully see-through one lets the click through).
-            p.fillRect(self.rect(), col["ground"])
+            # The drawn glass fills the menu; Windows draws the rounded edge and the shadow.
+            if not self._glass.paint(p, self, self.c):
+                p.fillRect(self.rect(), QColor(self.c["surface"]))
         else:
             card = QPainterPath()
             card.addRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), RADIUS, RADIUS)
