@@ -1,7 +1,7 @@
 """The notifications of this session, so one that went away can be found again in the tray panel.
 
-* ``Notice`` / ``NoticeLog`` - the list itself (newest first, at most 30, kept only while Skyfold
-  runs) and how many came since the panel last showed it.
+* ``Notice`` / ``NoticeLog`` - the list itself (newest first, at most 30, kept on this PC across restarts
+  and updates, until Clear or signing out) and how many came since the panel last showed it.
 * ``BellButton`` - the bell in the panel's header, with the number of new ones on a small badge.
 * ``NoticesPage`` - the panel's page that lists them, with the buttons each notification had.
 
@@ -11,8 +11,12 @@ What a button does is asked of the app each time (``Resolver``): a button that n
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+import json
+import logging
+import os
+from dataclasses import asdict, dataclass, field
 from datetime import datetime
+from pathlib import Path
 from typing import Callable
 
 from PySide6.QtCore import QRectF, QSize, Qt, Signal
@@ -26,7 +30,8 @@ from .glow import GlowTile
 from .icons import glyph
 from .theme import service_color
 
-LIMIT = 30  # kept while Skyfold runs; the oldest go first
+LIMIT = 30  # the oldest go first
+log = logging.getLogger(__name__)
 
 Resolver = Callable[[str], "tuple[str, Callable[[], None], bool] | None"]  # key -> (label, action, applies now)
 
@@ -42,17 +47,50 @@ class Notice:
 
 
 class NoticeLog:
-    """This session's notifications, newest first."""
+    """The notifications, newest first. With a file they are kept there (on this PC only, beside the sync
+    database) and read again at the next start: a restart or an update no longer empties the bell."""
 
-    def __init__(self) -> None:
+    def __init__(self, path: Path | None = None) -> None:
         self.items: list[Notice] = []
         self.unseen = 0  # came since the list was last shown
         self._listeners: list[Callable[[], None]] = []
+        self.path = path
+        self._load()
+
+    def _load(self) -> None:
+        if self.path is None:
+            return
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+            items = [Notice(title=str(n["title"]), text=str(n["text"]), icon=str(n.get("icon") or "cloud"),
+                            tone=n.get("tone") if n.get("tone") in ("warn", "err") else None,
+                            actions=tuple(str(a) for a in n.get("actions") or ()), ts=str(n.get("ts") or ""))
+                     for n in data.get("items", [])[:LIMIT]]
+        except FileNotFoundError:
+            return
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            log.info("Notifications list not read: %s", exc.__class__.__name__)
+            return
+        self.items = items
+        self.unseen = max(0, min(int(data.get("unseen", 0) or 0), len(items)))
+
+    def _save(self) -> None:
+        if self.path is None:
+            return
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_name(self.path.name + ".tmp")
+            tmp.write_text(json.dumps({"items": [asdict(n) for n in self.items], "unseen": self.unseen}),
+                           encoding="utf-8")
+            os.replace(tmp, self.path)
+        except OSError as exc:
+            log.info("Notifications list not saved: %s", exc.__class__.__name__)
 
     def on_change(self, fn: Callable[[], None]) -> None:
         self._listeners.append(fn)
 
     def _changed(self) -> None:
+        self._save()
         for fn in list(self._listeners):
             fn()
 

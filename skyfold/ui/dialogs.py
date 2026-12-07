@@ -813,7 +813,7 @@ def _free_text(folder: str) -> str:
     """'312 GB free on this drive' for a folder (or the nearest part of its path that exists)."""
     import shutil
 
-    from ..ui_text import size_text
+    from ..ui_text import disk_text
 
     if not folder:
         return ""
@@ -824,7 +824,7 @@ def _free_text(folder: str) -> str:
         free = shutil.disk_usage(probe).free
     except OSError:
         return ""
-    return t("{free} free on this drive", free=size_text(free, 1024))  # (as File Explorer counts it)
+    return t("{free} free on this drive", free=disk_text(free))  # (as File Explorer writes it)
 
 
 def _field(w: QLineEdit) -> QLineEdit:
@@ -1606,6 +1606,12 @@ class SettingsDialog(_Dialog):
         self._setting(win, "bell", t("Notifications"),
                       t("Skyfold's own notifications follow the app's theme and stay away while Do Not Disturb "
                         "is on or a program runs full screen."), self._wide(self.notif))
+        self.tray_style = Combo()
+        self.tray_style.addItem(t("Blue, as the app"), "colour")
+        self.tray_style.addItem(t("White or black"), "mono")
+        self.tray_style.setCurrentIndex(max(0, self.tray_style.findData(self.s.tray_icon)))
+        self._setting(win, "palette", t("Tray icon"), t("White or black follows the taskbar, as Windows' own icons."),
+                      self._wide(self.tray_style))
         from .theme import THEMES
 
         self.theme = Combo()
@@ -1769,7 +1775,7 @@ class SettingsDialog(_Dialog):
         import shutil
 
         from ..engine import DISK_RESERVE
-        from ..ui_text import size_text
+        from ..ui_text import disk_text, size_text
 
         probe = Path(drive_dir)
         while not probe.exists() and probe.parent != probe:
@@ -1783,18 +1789,18 @@ class SettingsDialog(_Dialog):
         if est is None:
             heading = t("All of your iCloud Drive will be downloaded to {folder}.", folder=drive_dir)
             text = t("{free} free on {disk}. Large Drives can take a while to download.",
-                     free=size_text(free, 1024), disk=disk)
+                     free=disk_text(free), disk=disk)
         elif est > free - DISK_RESERVE:
             warn(self, t("iCloud Drive"),
                  t("Your iCloud Drive holds up to about {size}, but only {free} is free there. "
-                   "Choose a folder on a disk with more space.", size=size_text(est), free=size_text(free)),
+                   "Choose a folder on a disk with more space.", size=size_text(est), free=disk_text(free)),
                  heading=t("Not enough space for iCloud Drive on {disk}.", disk=disk))
             return False
         else:
             heading = t("About {size} will be downloaded from iCloud Drive.", size=size_text(est))
             text = t("Folder: {folder}\n{free} free on {disk}, {left} left afterwards.\n\n"
                      "The first download of a large Drive can take a few hours.",
-                     folder=drive_dir, free=size_text(free), disk=disk, left=size_text(max(0, free - est)))
+                     folder=drive_dir, free=disk_text(free), disk=disk, left=disk_text(max(0, free - est)))
         return choose(self, t("iCloud Drive"), text,
                       [("cancel", t("Cancel"), "cancel"), ("start", t("Turn on"), "primary")],
                       heading=heading, kind="info", icon="download") == "start"
@@ -2038,7 +2044,7 @@ class SettingsDialog(_Dialog):
         self._soon = QTimer(self)
         self._soon.setSingleShot(True)
         self._soon.timeout.connect(self._apply)
-        for combo in (self.poll, self.limit, self.upbuf, self.notif, self.theme, self.structure):
+        for combo in (self.poll, self.limit, self.upbuf, self.notif, self.tray_style, self.theme, self.structure):
             combo.currentIndexChanged.connect(lambda *_: self._schedule())
         for switch in (self.instant, self.autostart, self.updates, self.photos_window, self.videos, self.live,
                        self.albums, self.upload, self.del_pc, self.del_cloud, self.drive_on, self.drive_del_pc,
@@ -2079,6 +2085,7 @@ class SettingsDialog(_Dialog):
             self.instant.setChecked(s.instant_local_deletes)
             self.autostart.setChecked(starts_with_windows(s.start_with_windows))
             self.notif.setCurrentIndex(max(0, self.notif.findData(s.notification_style if s.notifications else "off")))
+            self.tray_style.setCurrentIndex(max(0, self.tray_style.findData(s.tray_icon)))
             self.theme.setCurrentIndex(max(0, self.theme.findData(s.theme)))
             self.updates.setChecked(s.check_updates)
             self.dir.setText(s.photos_dir)
@@ -2166,6 +2173,7 @@ class SettingsDialog(_Dialog):
         s.notifications = self.notif.currentData() != "off"
         if s.notifications:
             s.notification_style = self.notif.currentData()
+        s.tray_icon = self.tray_style.currentData()
         s.check_updates = self.updates.isChecked()
         s.theme = self.theme.currentData()
         s.drive_enabled = self.drive_on.isChecked()

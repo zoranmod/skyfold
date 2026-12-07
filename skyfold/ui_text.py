@@ -15,6 +15,23 @@ def size_text(n: int, base: int = 1000) -> str:
     return f"{n} B"
 
 
+def disk_text(n: int) -> str:
+    """A disk size as File Explorer writes it: 1 GB = 1024^3, three digits, cut (not rounded):
+    "315 GB", "31.5 GB", "3.15 GB"; past 999 the next unit."""
+    import math
+
+    size = float(n)
+    for unit in ("bytes", "KB", "MB", "GB", "TB"):
+        if size < 1000 or unit == "TB":
+            if unit == "bytes":
+                return f"{int(size)} bytes"
+            decimals = 0 if size >= 100 else 1 if size >= 10 else 2
+            cut = math.floor(size * 10 ** decimals) / 10 ** decimals
+            return f"{cut:.{decimals}f} {unit}"
+        size /= 1024
+    return f"{n} bytes"
+
+
 def count_text(n: int) -> str:
     """1234567 -> '1,234,567'."""
     return f"{n:,}"

@@ -322,6 +322,9 @@ class Controller(QObject):
         _RedactEmails.remember(self.settings.apple_id)  # kept out of the log in every spelling
         self.flyout.set_account(self.settings.apple_id)
         self.flyout.set_paused(self.settings.paused)
+        from .ui import icons
+
+        icons.TRAY_STYLE = self.settings.tray_icon  # (the blue logo, or white / black by the taskbar)
         self.tray = QSystemTrayIcon(tray_icon("idle"))
         self.tray.setToolTip(APP_NAME)
         self.tray.activated.connect(self._on_tray)
@@ -329,7 +332,11 @@ class Controller(QObject):
         self._build_menu()
         self.tray.show()
         self.toasts = Toasts(self.c, anchor=self.tray.geometry)  # Skyfold's own notification cards
-        self.notices = NoticeLog()  # this session's notifications: the panel's bell lists them again
+        # the notifications, for the panel's bell: kept beside the sync database, so a restart or an
+        # update doesn't empty the list (Clear, or signing out, does)
+        from . import config as _config
+
+        self.notices = NoticeLog(_config.PRIVATE_DIR / "notifications.json")
         self.flyout.attach_notices(self.notices, self._notice_action)
 
         self.anim = QTimer()
@@ -923,6 +930,7 @@ class Controller(QObject):
             new.update_told = self.settings.update_told
             new.photos_dir_confirmed = self.settings.photos_dir_confirmed
             theme_changed = new.theme != self.settings.theme
+            tray_changed = new.tray_icon != self.settings.tray_icon
             self.settings = new
             self.settings.save()
             self.req.applySettings.emit(self.settings.copy(), dlg.reset_state, dlg.reset_drive)
@@ -931,6 +939,11 @@ class Controller(QObject):
                 self.req.trashDrivePaths.emit(list(dlg.drive_trash))
             if theme_changed:
                 self._on_theme_changed()  # applies at once, no restart needed
+            from .ui import icons
+
+            icons.TRAY_STYLE = self.settings.tray_icon
+            if tray_changed and not theme_changed:  # (a theme change draws the tray icon again by itself)
+                self._on_state(self.state, self.flyout.state_text)
             self.toasts.saved(self.c)  # a quiet "Saved" (D18): Settings applies every change at once
 
         dlg.changed.connect(saved)
@@ -964,6 +977,7 @@ class Controller(QObject):
         from . import netdiag
 
         netdiag.stop()  # connection diagnostics end with the account
+        self.notices.clear()  # and the notifications about it
         from . import avatar
 
         avatar.forget_all()  # the account picture leaves with the account

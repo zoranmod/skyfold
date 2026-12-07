@@ -152,6 +152,8 @@ FADE_IN, FADE_OUT = _MOTION["note_in_ms"], _MOTION["note_out_ms"]  # 140, 240
 HOLD_MS, PER_CHAR_MS = _MOTION["note_hold_ms"], _MOTION["note_hold_per_char_ms"]  # 2400, 35
 BUTTON_HOLD_MS = _NOTE["hold_with_button_ms"]  # 7000
 M = 34  # room around the note for its own shadow (Skyshot's)
+TEXT_SLACK = 6  # room for the text's own rounding on a scaled screen
+EDGE = TOKENS["note_result_card"]["inset"]  # 18: from the work area's bottom-right corner (as Skyshot's card)
 LEFT = 12  # the tile's distance from the note's left edge
 BUTTON_H = 30
 SWIPE = 48  # a swipe to the right this far dismisses the note
@@ -277,7 +279,9 @@ class ToastCard(QWidget):
         tw = max(QFontMetrics(self._title_font).horizontalAdvance(self.title),
                  QFontMetrics(self._detail_font).horizontalAdvance(self.detail))
         button = 10 + self._button_width() if self.actions else 0
-        return self.text_x() + tw + _NOTE["padding_x"] + button
+        # (+ a little: text measured here is painted on a scaled screen, where it comes out a hair wider;
+        # without it "Saved" was cut to "Sav…")
+        return self.text_x() + tw + TEXT_SLACK + _NOTE["padding_x"] + button
 
     def note_rect(self) -> QRectF:
         return QRectF(M, M, self.width() - 2 * M, H)
@@ -373,7 +377,7 @@ class ToastCard(QWidget):
         x = r.left() + self.text_x()
         right = (self.button_rect().left() - 10 + self._dragged) if self.actions else r.right() - _NOTE["padding_x"]
         width = max(0.0, right - x)
-        title = tf.elidedText(self.title, Qt.ElideRight, int(width))
+        title = tf.elidedText(self.title, Qt.ElideRight, int(width) + TEXT_SLACK)
         p.setPen(QColor(self.c["text"]))
         p.setFont(self._title_font)
         if not self.detail:
@@ -413,7 +417,7 @@ class ToastCard(QWidget):
         old = self.width()
         self.resize(self.note_width() + 2 * M, H + 2 * M)
         if self.width() != old:
-            self.move(self.x() + (old - self.width()) // 2, self.y())  # (still centred)
+            self.move(self.x() + old - self.width(), self.y())  # (its right edge stays in the corner)
         self.update()
         self.start_timer()
 
@@ -506,8 +510,8 @@ class ToastCard(QWidget):
 
 # The one note on screen -----------------------------------------------------------------------------
 class Toasts:
-    """Shows one note at a time, bottom centre of the screen the pointer is on, 26 px above the
-    taskbar's edge. A new note replaces the one showing; one of the same kind (the same title) is
+    """Shows one note at a time, in the bottom-right corner of the screen the pointer is on, 18 px from
+    the work area's edges. A new note replaces the one showing; one of the same kind (the same title) is
     counted into it: the note takes the newer words and starts its time again."""
 
     def __init__(self, palette: dict[str, str], anchor: Callable[[], QRect | None] | None = None,
@@ -610,8 +614,9 @@ class Toasts:
         return screen or QGuiApplication.primaryScreen()
 
     def _position(self, note: ToastCard) -> QPoint:
-        """The window's place: the note centred at the bottom of the work area, 26 px above its edge."""
+        """The window's place: the note in the bottom-right corner of the work area, 18 px from its edges,
+        where Skyshot puts its card (the owner's choice over the family's bottom centre, 2026-12-07)."""
         avail = self._screen().availableGeometry()
-        x = avail.left() + (avail.width() - note.width()) // 2
-        y = avail.bottom() + 1 - BOTTOM_GAP - H - M
+        x = avail.right() + 1 - EDGE - note.width() + M
+        y = avail.bottom() + 1 - EDGE - H - M
         return QPoint(x, y)

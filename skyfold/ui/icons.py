@@ -22,6 +22,7 @@ STATE_COLORS = {
 
 
 LOGO_MONO = False  # Stealth: the logo in the family's mono grey (set by theme.stylesheet)
+TRAY_STYLE = "colour"  # the tray icon: "colour" (the logo, blue) or "mono" (white / black by the taskbar)
 
 # The Skyfold glyph, the sync cloud (sky-design logos/skyfold.svg, D6/D15): a cloud with two arrows cut
 # out in opposite directions, on a 64-unit grid. Filled even-odd, so the arrows are holes.
@@ -209,6 +210,7 @@ def tray_icon(state: str, phase: int = 0, light_taskbar: bool | None = None) -> 
     from .tokens import LOGO_MONO_COLOUR, TRAY_STATE
 
     light = taskbar_is_light() if light_taskbar is None else light_taskbar
+    colour = TRAY_STYLE == "colour"  # (the owner's choice: the blue logo, Settings -> General -> Tray icon)
     if light:
         fg = TRAY_STATE["mark_on_light_taskbar"]
     else:
@@ -220,7 +222,10 @@ def tray_icon(state: str, phase: int = 0, light_taskbar: bool | None = None) -> 
         pm = QPixmap(size, size)
         pm.fill(Qt.transparent)
         p = QPainter(pm)
-        draw_glyph(p, size, QColor(fg))
+        if colour:
+            draw_logo(p, size)  # (Stealth: the logo's mono grey)
+        else:
+            draw_glyph(p, size, QColor(fg))
         if kind:
             draw_badge(p, size, kind, QColor(colours[kind]), phase)
         p.end()

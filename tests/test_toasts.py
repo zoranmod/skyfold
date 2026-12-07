@@ -164,7 +164,7 @@ def test_theme_change_restyles_the_open_note(qapp, still):
 
 
 # one at a time, bottom centre ---------------------------------------------------------------------
-def test_one_note_at_a_time_bottom_centre(qapp, still):
+def test_one_note_at_a_time_bottom_right(qapp, still):
     toasts = Toasts(theme.DARK, quiet=loud)
     try:
         first = toasts.show("One", "Text")
@@ -173,8 +173,8 @@ def test_one_note_at_a_time_bottom_centre(qapp, still):
         assert toasts.visible() == [second] and first not in toasts.cards  # a new note replaces the old one
         avail = QApplication.primaryScreen().availableGeometry()
         r = second.note_rect().translated(second.x(), second.y())
-        assert round(r.bottom()) == avail.bottom() + 1 - toast.BOTTOM_GAP  # 26 above the taskbar's edge
-        assert abs(r.center().x() - (avail.left() + avail.width() / 2)) <= 1  # centred
+        assert round(r.bottom()) == avail.bottom() + 1 - toast.EDGE  # 18 above the taskbar's edge
+        assert round(r.right()) == avail.right() + 1 - toast.EDGE  # and from the right edge
     finally:
         toasts.close_all()
         flush(qapp)
@@ -187,7 +187,7 @@ def test_the_same_kind_is_counted_into_the_note_showing(qapp, still):
         again = toasts.show("Photos synced", "Downloaded: 3")
         assert again is first and toasts.visible() == [first] and first.text == "Downloaded: 3"
         avail = QApplication.primaryScreen().availableGeometry()
-        assert abs(first.x() + first.width() / 2 - (avail.left() + avail.width() / 2)) <= 1  # still centred
+        assert first.x() + first.width() - toast.M == avail.right() + 1 - toast.EDGE  # still in the corner
     finally:
         toasts.close_all()
         flush(qapp)
@@ -756,3 +756,32 @@ def test_tray_menu_says_why_a_pass_ended(controller):
     assert ctl.m_status.text() == t("Sync stopped.").rstrip(".")
     ctl._on_state("idle", t("Everything is in sync."))
     assert ctl.m_status.text() == t("Everything is in sync")
+
+
+def test_the_bell_keeps_its_notifications_across_a_restart(tmp_path):
+    """An update restarts Skyfold: the bell's list must still be there afterwards (the owner noticed it
+    empty after updating). Clear empties it for good; a broken file only means an empty list."""
+    from skyfold.ui.notices import Notice, NoticeLog
+
+    path = tmp_path / "notifications.json"
+    first = NoticeLog(path)
+    first.add(Notice("Photos synced", "Downloaded: 2", "photo", None, ("open_photos",)))
+    first.add(Notice("Sign-in required", "Apple wants your password again.", "error", "err", ("sign_in",)))
+    again = NoticeLog(path)  # (the next start)
+    assert [n.title for n in again.items] == ["Sign-in required", "Photos synced"]
+    assert again.items[0].tone == "err" and again.items[1].actions == ("open_photos",) and again.unseen == 2
+    again.mark_seen()
+    assert NoticeLog(path).unseen == 0
+    again.clear()
+    assert NoticeLog(path).items == []
+    path.write_text("{not json", encoding="utf-8")
+    assert NoticeLog(path).items == []
+
+
+def test_signing_out_empties_the_bell(controller):
+    from skyfold.ui.notices import Notice
+
+    ctl, _calls = controller
+    ctl.notices.add(Notice("Photos synced", "Downloaded: 1"))
+    ctl.sign_out()
+    assert ctl.notices.items == []

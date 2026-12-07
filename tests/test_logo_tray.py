@@ -13,8 +13,10 @@ from tests.test_review27_codex_ui_probes import qapp  # noqa: F401
 @pytest.fixture(autouse=True)
 def _colour_logo():
     icons.LOGO_MONO = False
+    icons.TRAY_STYLE = "mono"  # (the tests of the white / black tray icon; the blue one has its own)
     yield
     icons.LOGO_MONO = False
+    icons.TRAY_STYLE = "colour"
 
 
 def _logo(size: int) -> QImage:
@@ -104,3 +106,29 @@ def test_shapes_differ_so_colour_is_not_the_only_cue(qapp):  # noqa: F811
 
 def test_the_busy_arc_turns(qapp):  # noqa: F811
     assert _tray("syncing", 32, False, 0) != _tray("syncing", 32, False, 2)
+
+
+def test_the_tray_icon_can_be_the_blue_logo(qapp):  # noqa: F811
+    icons.TRAY_STYLE = "colour"  # (Settings -> General -> Tray icon: "Blue, as the app", the default)
+    img = _tray("idle", 32, False)
+    c = img.pixelColor(5, 23)
+    assert c.alpha() == 255 and c.blue() > c.red() + 60  # the logo's blue, not white
+    badge = _tray("error", 32, False)  # (a state still gets its badge)
+    r = icons.badge_rect(32)
+    want = QColor(tokens.TRAY_STATE["dark"]["error"])
+    assert any(badge.pixelColor(x, y).rgb() == want.rgb() for x in range(r.left(), r.right() + 1)
+               for y in range(r.top(), r.bottom() + 1))
+
+
+def test_the_tray_icon_setting_is_kept_and_checked(tmp_path, monkeypatch):
+    import json
+
+    from skyfold import config
+
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(config, "SETTINGS_FILE", tmp_path / "settings.json")
+    assert config.Settings().tray_icon == "colour"
+    (tmp_path / "settings.json").write_text(json.dumps({"tray_icon": "mono"}), encoding="utf-8")
+    assert config.Settings.load().tray_icon == "mono"
+    (tmp_path / "settings.json").write_text(json.dumps({"tray_icon": "rainbow"}), encoding="utf-8")
+    assert config.Settings.load().tray_icon == "colour"

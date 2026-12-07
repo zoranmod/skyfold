@@ -405,6 +405,7 @@ class Settings:
     instant_local_deletes: bool = True
     notifications: bool = True
     notification_style: str = "skyfold"  # skyfold (its own cards) | windows; notifications=False: off
+    tray_icon: str = "colour"  # colour (the logo's blue) | mono (white or black by the taskbar, as Windows' own)
     start_with_windows: bool = False
     check_updates: bool = True  # ask GitHub once a day whether a newer Skyfold is out
     update_told: str = ""  # the newest version already announced (told once per version)
@@ -443,6 +444,8 @@ class Settings:
             clean.pop("folder_structure", None)
         if clean.get("notification_style") not in ("skyfold", "windows"):
             clean.pop("notification_style", None)
+        if clean.get("tray_icon") not in ("colour", "mono"):
+            clean.pop("tray_icon", None)
         if "poll_minutes" in clean:  # hand-edited values: keep timers in a sane range
             clean["poll_minutes"] = min(max(1, clean["poll_minutes"]), 24 * 60)
         if "delete_threshold" in clean:

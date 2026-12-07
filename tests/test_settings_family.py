@@ -129,8 +129,14 @@ def test_free_space_as_file_explorer_counts_it(monkeypatch, tmp_path):
     import shutil
     from types import SimpleNamespace
 
-    monkeypatch.setattr(shutil, "disk_usage", lambda _p: SimpleNamespace(free=364 * 10**9, total=0, used=0))
-    assert dialogs._free_text(str(tmp_path)) == "339.0 GB free on this drive"  # (364 x 10^9 bytes = 339 GiB)
+    # (the owner's drive: Explorer says 315 GB for 338,723,102,720 bytes free)
+    monkeypatch.setattr(shutil, "disk_usage", lambda _p: SimpleNamespace(free=338_723_102_720, total=0, used=0))
+    assert dialogs._free_text(str(tmp_path)) == "315 GB free on this drive"
+    from skyfold.ui_text import disk_text
+
+    assert disk_text(1_023_154_319_360) == "952 GB" and disk_text(684_431_216_640) == "637 GB"  # (its capacity, used)
+    assert disk_text(33_872_310_272) == "31.5 GB" and disk_text(3_387_231_027) == "3.15 GB"
+    assert disk_text(2 * 1024**4) == "2.00 TB"
 
 
 def test_a_tall_tab_never_reaches_under_the_taskbar(qapp, dlg, monkeypatch):  # noqa: F811
