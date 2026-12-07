@@ -108,3 +108,43 @@ def test_the_saved_note(qapp, monkeypatch):  # noqa: F811
     finally:
         notes.close_all()
         QApplication.processEvents()
+
+
+def test_the_wheel_over_a_choice_scrolls_the_page_and_changes_nothing(qapp, dlg):  # noqa: F811
+    from PySide6.QtCore import QPoint, QPointF, Qt
+    from PySide6.QtGui import QWheelEvent
+
+    dlg.show()
+    _settle(qapp)
+    before = dlg.notif.currentIndex()
+    centre = QPointF(dlg.notif.rect().center())
+    wheel = QWheelEvent(centre, QPointF(dlg.notif.mapToGlobal(centre.toPoint())), QPoint(0, 0), QPoint(0, -120),
+                        Qt.NoButton, Qt.NoModifier, Qt.NoScrollPhase, False)
+    QApplication.sendEvent(dlg.notif, wheel)
+    _settle(qapp)
+    assert dlg.notif.currentIndex() == before and not dlg.applied  # (it switched notifications off)
+
+
+def test_free_space_as_file_explorer_counts_it(monkeypatch, tmp_path):
+    import shutil
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(shutil, "disk_usage", lambda _p: SimpleNamespace(free=364 * 10**9, total=0, used=0))
+    assert dialogs._free_text(str(tmp_path)) == "339.0 GB free on this drive"  # (364 x 10^9 bytes = 339 GiB)
+
+
+def test_a_tall_tab_never_reaches_under_the_taskbar(qapp, dlg, monkeypatch):  # noqa: F811
+    from PySide6.QtCore import QRect
+
+    from skyfold.ui import glow
+
+    monkeypatch.setattr(glow, "animations_on", lambda: False)
+    screen = QApplication.primaryScreen()
+    monkeypatch.setattr(type(screen), "availableGeometry", lambda _s: QRect(0, 0, 1920, 1040))
+    dlg.show()
+    dlg.show_page("about")
+    _settle(qapp)
+    dlg.move(600, 1040 - dlg.frameGeometry().height() - 20)  # low on the screen, on a short tab
+    dlg.show_page("photos")  # a taller one
+    _settle(qapp)
+    assert dlg.frameGeometry().bottom() <= 1040 - 8 and dlg.y() >= 8

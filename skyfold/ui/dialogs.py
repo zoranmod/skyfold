@@ -778,6 +778,14 @@ class Combo(QComboBox):
         pop = self.view().window()
         pop.move(self.mapToGlobal(self.rect().bottomLeft()) + QPoint(0, 4))
 
+    def wheelEvent(self, e) -> None:  # noqa: N802
+        """The wheel scrolls the page under the pointer; it never changes a choice the pointer merely
+        passes over (in Settings, which applies every change at once, it switched notifications off)."""
+        if not self.view().isVisible():
+            e.ignore()
+            return
+        super().wheelEvent(e)
+
 
 class Spin(QLineEdit):
     """Whole-number field that looks exactly like the other inputs.
@@ -816,7 +824,7 @@ def _free_text(folder: str) -> str:
         free = shutil.disk_usage(probe).free
     except OSError:
         return ""
-    return t("{free} free on this drive", free=size_text(free))
+    return t("{free} free on this drive", free=size_text(free, 1024))  # (as File Explorer counts it)
 
 
 def _field(w: QLineEdit) -> QLineEdit:
@@ -1271,7 +1279,7 @@ class SettingsDialog(_Dialog):
         if self._glide is not None:
             self._glide.stop()
         if not animate or not animations_on() or self.height() == want:
-            self.setFixedHeight(want)
+            self._set_height(want)
             QTimer.singleShot(0, self, self._settle)
             return
         anim = QVariantAnimation(self)
@@ -1279,10 +1287,27 @@ class SettingsDialog(_Dialog):
         anim.setEasingCurve(QEasingCurve.OutCubic)
         anim.setStartValue(self.height())
         anim.setEndValue(want)
-        anim.valueChanged.connect(lambda v: self.setFixedHeight(int(v)))
+        anim.valueChanged.connect(lambda v: self._set_height(int(v)))
         anim.finished.connect(self._settle)
         self._glide = anim
         anim.start()
+
+    def _set_height(self, h: int) -> None:
+        """The window's height; if its bottom would reach under the taskbar, it moves up just enough
+        (never above the top of the screen's work area)."""
+        self.setFixedHeight(h)
+        screen = self.screen() or QApplication.primaryScreen()
+        if screen is None or not self.isVisible():
+            return
+        avail = screen.availableGeometry()
+        frame = self.frameGeometry()
+        over = frame.bottom() - (avail.bottom() - 8)
+        if over > 0:
+            self.move(self.x(), max(avail.top() + 8, self.y() - over))
+
+    def showEvent_place(self) -> None:
+        """Opened: within the screen's work area (its height may already be the tab's)."""
+        self._set_height(self.height())
 
     def _settle(self) -> None:
         """The tab laid out at its real width: the window takes exactly the height it needs (lines wrap
@@ -1295,7 +1320,7 @@ class SettingsDialog(_Dialog):
             need = self.HEADER + lay.totalHeightForWidth(page.viewport().width())
             target = min(self._limit(), max(need, self.nav.needed_height()))
             if abs(target - self.height()) > 1:
-                self.setFixedHeight(target)
+                self._set_height(target)
                 QTimer.singleShot(0, self, self._unscroll)  # (once the page is laid out at the new height)
                 return
         self._unscroll()
@@ -1305,12 +1330,13 @@ class SettingsDialog(_Dialog):
         page = self.stack.currentWidget()
         extra = page.verticalScrollBar().maximum() if isinstance(page, QScrollArea) else 0
         if extra > 0 and self.height() < self._limit():
-            self.setFixedHeight(min(self._limit(), self.height() + extra))
+            self._set_height(min(self._limit(), self.height() + extra))
 
     def showEvent(self, e) -> None:  # noqa: N802
         if self.glass:  # the screen under the window, before it shows (the window is never in it)
             self._glass.take(QRect(self.pos(), QSize(self.width(), self._limit())))
         QDialog.showEvent(self, e)
+        QTimer.singleShot(0, self, self.showEvent_place)
         if self.glass:
             self._glass_style()
             from .flyout import round_corners
@@ -1757,7 +1783,7 @@ class SettingsDialog(_Dialog):
         if est is None:
             heading = t("All of your iCloud Drive will be downloaded to {folder}.", folder=drive_dir)
             text = t("{free} free on {disk}. Large Drives can take a while to download.",
-                     free=size_text(free), disk=disk)
+                     free=size_text(free, 1024), disk=disk)
         elif est > free - DISK_RESERVE:
             warn(self, t("iCloud Drive"),
                  t("Your iCloud Drive holds up to about {size}, but only {free} is free there. "
