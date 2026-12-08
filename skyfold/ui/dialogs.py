@@ -798,6 +798,8 @@ class Spin(QLineEdit):
     number ends up clipped; a plain line edit with a validator has no such sub-controls.)
     """
 
+    left = Signal()  # the focus left the field (whatever it holds)
+
     def __init__(self, lo: int, hi: int, value: int, suffix: str = "") -> None:
         super().__init__(str(value))
         from PySide6.QtGui import QIntValidator
@@ -805,6 +807,10 @@ class Spin(QLineEdit):
         self.lo, self.hi = lo, hi
         self.setValidator(QIntValidator(lo, hi, self))
         self.setFixedHeight(32)
+
+    def focusOutEvent(self, e) -> None:  # noqa: N802
+        super().focusOutEvent(e)
+        self.left.emit()
 
     def value(self) -> int:
         try:
@@ -2060,7 +2066,7 @@ class SettingsDialog(_Dialog):
         for edit in (self.dir, self.drive_dir, self.notes_dir, self.bookmarks_dir):
             edit.textChanged.connect(lambda *_: self._schedule())
         self.threshold.textChanged.connect(lambda *_: self._threshold_typed())
-        self.threshold.editingFinished.connect(self._threshold_done)
+        self.threshold.left.connect(self._threshold_done)
 
     def _threshold_typed(self) -> None:
         """A number is applied after a short pause, and only a whole one in range: a field emptied to
@@ -2072,7 +2078,8 @@ class SettingsDialog(_Dialog):
             self._soon.stop()
 
     def _threshold_done(self) -> None:
-        """Leaving the field: it shows the number that is in use."""
+        """Leaving the field (also with a half-typed number, when Qt sends no editingFinished): it shows
+        the number that is in use."""
         text = self.threshold.text().strip()
         if not (text.isdigit() and self.threshold.lo <= int(text) <= self.threshold.hi):
             self._loading = True
@@ -2220,7 +2227,8 @@ class SettingsDialog(_Dialog):
         s.delete_cloud_to_pc = self.del_pc.isChecked()
         s.delete_pc_to_cloud = self.del_cloud.isChecked()
         s.instant_local_deletes = self.instant.isChecked()
-        s.delete_threshold = self.threshold.value()
+        if self.threshold.hasAcceptableInput():  # (a field being retyped keeps the number in use)
+            s.delete_threshold = self.threshold.value()
         s.start_with_windows = self.autostart.isChecked()
         s.notifications = self.notif.currentData() != "off"
         if s.notifications:

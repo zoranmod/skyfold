@@ -18,7 +18,6 @@ blur radius R spreads about 0.45 R).
 from __future__ import annotations
 
 import math
-import time
 
 from PySide6.QtCore import QPoint, QRect, QRectF, Qt
 from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter, QPixmap
@@ -172,20 +171,6 @@ def supported() -> bool:
         return True
 
 
-HANDOVER_S = 1.0  # how long a handed-over snapshot stays good
-
-# A window that goes away and makes room for another at once (a note replaced by the next, a note
-# clicked to open the panel) leaves its snapshot here: a snapshot taken now would still hold the
-# window going away, since Windows takes a moment to draw the screen without it.
-_handover: tuple[float, QImage, QPoint, float] | None = None
-
-
-def hand_over(glass: "Glass") -> None:
-    """The snapshot of a window about to go away, for the next window that takes one."""
-    global _handover
-    _handover = (time.monotonic(), glass._shot, QPoint(glass._origin), glass._dpr) if glass._shot is not None else None
-
-
 class Glass:
     """The drawn glass of one window. take() before the window shows (and after it moved for good);
     paint() in its paintEvent. The snapshot is the whole screen the window opens on, so the window may
@@ -202,15 +187,10 @@ class Glass:
         """Take the screen under where (global, logical). False: no snapshot (paint the solid surface)."""
         self._cache = None
         self._shot = None
-        global _handover
         screen = QGuiApplication.screenAt(where.center()) or QGuiApplication.primaryScreen()
         if screen is None:
             return False
         geo = screen.geometry()
-        got, _handover = _handover, None  # (used once)
-        if got is not None and time.monotonic() - got[0] <= HANDOVER_S and got[2] == geo.topLeft()                 and abs(got[1].width() / got[3] - geo.width()) <= 1:
-            self._shot, self._origin, self._dpr = got[1], got[2], got[3]
-            return True
         try:
             pm = screen.grabWindow(0, 0, 0, geo.width(), geo.height())
         except Exception:  # noqa: BLE001 - no snapshot: the solid surface
@@ -221,6 +201,11 @@ class Glass:
         self._origin = geo.topLeft()
         self._dpr = pm.devicePixelRatio() or screen.devicePixelRatio() or 1.0
         return True
+
+    def covers(self, where: QRect) -> bool:
+        """The snapshot is of the screen where is on."""
+        screen = QGuiApplication.screenAt(where.center())
+        return self._shot is not None and screen is not None and screen.geometry().topLeft() == self._origin
 
     def forget(self) -> None:
         """Drop the snapshot (the window was hidden: nothing of the screen is kept)."""

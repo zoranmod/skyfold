@@ -1731,8 +1731,10 @@ class Flyout(QWidget):
         self.refresh_activity_times()
         self._size_list()
         self._place()
-        if self.glass and not self.isVisible():  # the family's drawn glass: the screen under the panel,
-            self._glass.take(QRect(self.pos(), self.size()))  # blurred and tinted (never the panel itself)
+        if self.glass and (not self.isVisible() or not self._glass.covers(QRect(self.pos(), self.size()))):
+            # the family's drawn glass: the screen under the panel, blurred and tinted (taken before it
+            # shows, never with the panel itself in it; again only when it opens on another screen)
+            self._glass.take(QRect(self.pos(), self.size()))
         self.show()
         round_corners(self)
         self.raise_()

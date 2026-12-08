@@ -9,12 +9,12 @@ import json
 import time
 
 import pytest
-from PySide6.QtCore import QEvent, QPointF, QRect
-from PySide6.QtGui import QEnterEvent, QGuiApplication, QImage
+from PySide6.QtCore import QEvent, QPointF, Qt
+from PySide6.QtGui import QEnterEvent, QFocusEvent
 from PySide6.QtWidgets import QApplication
 
 from skyfold.config import Settings
-from skyfold.ui import dialogs, glass, icons, theme, toast
+from skyfold.ui import dialogs, icons, theme, toast
 from skyfold.ui.notices import NoticeLog
 from skyfold.ui.toast import Toasts
 from tests.test_review27_codex_ui_probes import qapp  # noqa: F401
@@ -65,8 +65,11 @@ def test_a_number_is_applied_only_when_whole(qapp, tmp_path, monkeypatch):  # no
             d.threshold.setText(half)
             _settle(qapp, 900)
             assert not d.applied
-        d.threshold.editingFinished.emit()  # leaving the field: it shows what is in use
-        assert d.threshold.text() == "50"
+        d.videos.setChecked(not d.videos.isChecked())  # another change while the field is half-typed
+        _settle(qapp, 300)
+        assert d.applied[-1][0].delete_threshold == 50  # (not the 1 a half-typed field clamps to)
+        d.threshold.focusOutEvent(QFocusEvent(QEvent.FocusOut, Qt.TabFocusReason))  # leaving the field
+        assert d.threshold.text() == "50"  # (Qt sends no editingFinished for a half-typed number)
         d.threshold.setText("120")
         _settle(qapp, 900)
         assert d.applied and d.applied[-1][0].delete_threshold == 120
@@ -145,6 +148,9 @@ def test_a_new_note_replaces_the_old_at_once(qapp, still):  # noqa: F811
         old = toasts.show("Photos synced", "Downloaded: 2")
         new = toasts.show("Drive synced", "Uploaded: 1")
         assert not old.isVisible() and toasts.visible() == [new]
+        assert not new.isVisible()  # a moment later: Windows first draws the screen without the old one
+        _settle(qapp, toast.GONE_MS + 100)
+        assert new.isVisible()
     finally:
         toasts.close_all()
         _settle(qapp)
@@ -179,16 +185,18 @@ def test_the_note_keeps_its_time_after_the_pointer(qapp, still, monkeypatch):  #
         _settle(qapp)
 
 
-def test_a_handed_over_snapshot_is_used_once(qapp):  # noqa: F811
-    screen = QGuiApplication.primaryScreen()
-    geo = screen.geometry()
-    old = glass.Glass()
-    old._shot = QImage(geo.width(), geo.height(), QImage.Format_ARGB32)
-    old._origin, old._dpr = geo.topLeft(), 1.0
-    glass.hand_over(old)
-    new = glass.Glass()
-    assert new.take(QRect(geo.topLeft(), geo.size() / 4)) and new._shot is old._shot
-    assert glass._handover is None
+def test_a_clicked_note_goes_before_its_action(qapp, still):  # noqa: F811
+    toasts = Toasts(theme.DARK, quiet=_loud)
+    seen = []
+    try:
+        card = toasts.show("Photos synced", "Downloaded: 2", on_click=lambda: seen.append(list(toasts.cards)))
+        card.clicked.emit()
+        assert not seen and not card.isVisible() and not toasts.cards
+        _settle(qapp, toast.GONE_MS + 100)
+        assert seen == [[]]  # the panel opened by the click never sees the note in its glass
+    finally:
+        toasts.close_all()
+        _settle(qapp)
 
 
 # the bell, the tray ------------------------------------------------------------------------------------

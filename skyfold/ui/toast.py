@@ -158,6 +158,7 @@ EDGE = TOKENS["note_result_card"]["inset"]  # 18: from the work area's bottom-ri
 LEFT = 12  # the tile's distance from the note's left edge
 BUTTON_H = 30
 SWIPE = 48  # a swipe to the right this far dismisses the note
+GONE_MS = 50  # a note taken away: Windows draws the screen without it before the next window's snapshot
 LINGER_MS = 1500  # after the pointer leaves the note, it stays this much longer
 
 TIMEOUT_MS = 6000  # (kept for callers: a note's time comes from its text, see hold_ms)
@@ -564,15 +565,9 @@ class Toasts:
         def run(fn: Callable[[], None] | None) -> Callable[[], None]:
             def go() -> None:
                 if made:
-                    from .glass import hand_over
-
-                    hand_over(made[0]._glass)  # (the panel opened next takes the screen without the note)
-                    self.drop(made[0])  # (at once: the panel opened next takes the screen for its glass)
-                if fn is not None:
-                    try:
-                        fn()
-                    except Exception:  # noqa: BLE001 - a button must never take the app down
-                        log.exception("Notification action failed")
+                    self.drop(made[0])  # at once, and what the click opens comes a moment later:
+                if fn is not None:  # the panel's glass is the screen without the note
+                    QTimer.singleShot(GONE_MS, lambda: self._act(fn))
             return go
 
         actions = list(actions)
@@ -584,12 +579,26 @@ class Toasts:
         note.closeRequested.connect(lambda: self.dismiss(note, swiped=True))
         note.expired.connect(lambda: self.dismiss(note))
         note.destroyed.connect(lambda *_: self._forget(note))
-        for old in self.visible():  # one at a time; gone at once, its snapshot (without it) to the new one
-            from .glass import hand_over
-
-            hand_over(old._glass)
+        gone = list(self.cards)  # one at a time: the one showing and any still fading out go at once,
+        for old in gone:  # and the new one shows a moment later, its glass the screen without them
             self.drop(old)
         self.cards.append(note)
+        if gone:
+            QTimer.singleShot(GONE_MS, lambda: self._appear(note))
+        else:
+            self._appear(note)
+        return note
+
+    @staticmethod
+    def _act(fn: Callable[[], None]) -> None:
+        try:
+            fn()
+        except Exception:  # noqa: BLE001 - a button must never take the app down
+            log.exception("Notification action failed")
+
+    def _appear(self, note: ToastCard) -> None:
+        if note.leaving or note not in self.cards:
+            return  # (closed before its turn)
         note.move(self._position(note))
         note.inside = self._screen().availableGeometry()
         note.setWindowOpacity(0.0 if animations_on() else 1.0)
@@ -598,7 +607,6 @@ class Toasts:
         note.fade(1.0, FADE_IN)
         note.announce()
         note.start_timer()
-        return note
 
     def saved(self, palette: dict[str, str] | None = None) -> ToastCard | None:
         """The quiet "Saved" after a settings change (D18): a check, about a second and a half. Not kept

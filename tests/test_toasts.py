@@ -169,7 +169,7 @@ def test_one_note_at_a_time_bottom_right(qapp, still):
     try:
         first = toasts.show("One", "Text")
         second = toasts.show("Two", "Text")
-        flush(qapp)
+        assert pump(lambda: second.isVisible())  # (a moment later: the screen is drawn without the first)
         assert toasts.visible() == [second] and first not in toasts.cards  # a new note replaces the old one
         avail = QApplication.primaryScreen().availableGeometry()
         r = second.note_rect().translated(second.x(), second.y())
@@ -251,21 +251,21 @@ def test_click_and_button_act_and_close_the_note(qapp, still):
         b = card.button_rect().center()
         _mouse(card, QEvent.MouseButtonPress, b.x(), b.y())
         _mouse(card, QEvent.MouseButtonRelease, b.x(), b.y())
-        assert seen == ["folder"] and card not in toasts.visible()
+        assert card not in toasts.visible() and pump(lambda: seen == ["folder"])  # (the note goes first)
         card = toasts.show("Photos synced", "x", actions=[("Open", lambda: seen.append("open")),
                                                           ("Show in folder", lambda: seen.append("folder"))])
         middle = card.note_rect().center()
         _mouse(card, QEvent.MouseButtonPress, card.note_rect().left() + 20, middle.y())
         _mouse(card, QEvent.MouseButtonRelease, card.note_rect().left() + 20, middle.y())
-        assert seen == ["folder", "open"] and card not in toasts.visible()
+        assert card not in toasts.visible() and pump(lambda: seen == ["folder", "open"])
         # one action ("Sign in"): the button and the click both do it
         card = toasts.show("Sign-in required", "x", actions=[("Sign in", lambda: seen.append("sign in"))])
         card.clicked.emit()
-        assert seen[-1] == "sign in"
+        assert pump(lambda: seen[-1] == "sign in")
         # no action: the click does what the caller asked
         card = toasts.show("Update available", "x", on_click=lambda: seen.append("click"))
         card.clicked.emit()
-        assert seen[-1] == "click" and card not in toasts.visible()
+        assert card not in toasts.visible() and pump(lambda: seen[-1] == "click")
     finally:
         toasts.close_all()
         flush(qapp)
