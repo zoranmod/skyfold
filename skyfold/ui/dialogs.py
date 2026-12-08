@@ -1164,6 +1164,7 @@ class SettingsDialog(_Dialog):
         self.reset_state = False
         self.reset_drive = False
         self._loading = False  # (controls being set from the settings: not a change of the user's)
+        self._held = 0  # the tallest the window has been since it opened: it never shrinks while open
         from .glass import Glass, supported
 
         self.glass = self.glass and supported()
@@ -1260,12 +1261,13 @@ class SettingsDialog(_Dialog):
         self.tab_title.setText(self.nav.tabs[index][0] if self.nav.tabs else "")
         self._fit(animate=self.isVisible())
 
-    def tab_height(self, index: int | None = None) -> int:
+    def tab_height(self, index: int | None = None, width: int | None = None) -> int:
         """The height a tab needs: its header and cards, never less than the column of tabs."""
         page = self.stack.widget(self.stack.currentIndex() if index is None else index)
         body = page.widget() if isinstance(page, QScrollArea) else page
         # (wrapped lines: the height for the page's real width, less a scroll bar that may show)
-        width = self.width() - self.nav.width() - 12
+        if width is None:  # (the page's width without a scroll bar: the cards are that wide on every tab)
+            width = self.stack.width() if self.stack.width() > 0 else self.width() - self.nav.width()
         if body is None:
             need = self.HEADER
         elif body.layout() is not None and body.layout().hasHeightForWidth():
@@ -1273,6 +1275,13 @@ class SettingsDialog(_Dialog):
         else:
             need = self.HEADER + body.sizeHint().height()
         return max(need, self.nav.needed_height())
+
+    def window_height(self, width: int | None = None) -> int:
+        """One height for every tab: the tallest tab's (up to the screen), so the window keeps its
+        size when the tab changes; a shorter tab leaves room under its last card."""
+        tallest = max((self.tab_height(i, width) for i in range(self.stack.count())), default=self.HEADER)
+        # (a line that wrapped more than measured made it taller once: it stays so on every tab)
+        return min(max(tallest, self._held if self.isVisible() else 0), self._limit())
 
     def _limit(self) -> int:
         """Up to the screen (less a margin) the window is on."""
@@ -1286,7 +1295,7 @@ class SettingsDialog(_Dialog):
         from .glow import animations_on
         from .tokens import TOKENS
 
-        want = min(self.tab_height(), self._limit())
+        want = self.window_height()
         if self._glide is not None:
             self._glide.stop()
         if not animate or not animations_on() or self.height() == want:
@@ -1307,6 +1316,8 @@ class SettingsDialog(_Dialog):
         """The window's height; if its bottom would reach under the taskbar, it moves up just enough
         (never above the top of the screen's work area)."""
         self.setFixedHeight(h)
+        if self.isVisible() and (self._glide is None or self._glide.state() != self._glide.State.Running):
+            self._held = max(self._held, h)
         screen = self.screen() or QApplication.primaryScreen()
         if screen is None or not self.isVisible():
             return
@@ -1321,15 +1332,14 @@ class SettingsDialog(_Dialog):
         self._set_height(self.height())
 
     def _settle(self) -> None:
-        """The tab laid out at its real width: the window takes exactly the height it needs (lines wrap
-        at the page's real width), no empty room under the last card and no scrolling (up to the screen)."""
+        """The tabs laid out at their real width: the window takes the tallest tab's height (lines wrap
+        at the page's real width), so no tab scrolls (up to the screen) and the size never changes."""
         page = self.stack.currentWidget()
         if not isinstance(page, QScrollArea) or page.widget() is None:
             return
         lay = page.widget().layout()
         if lay is not None and lay.hasHeightForWidth():
-            need = self.HEADER + lay.totalHeightForWidth(page.viewport().width())
-            target = min(self._limit(), max(need, self.nav.needed_height()))
+            target = self.window_height(self.stack.width())
             if abs(target - self.height()) > 1:
                 self._set_height(target)
                 QTimer.singleShot(0, self, self._unscroll)  # (once the page is laid out at the new height)
@@ -1342,6 +1352,22 @@ class SettingsDialog(_Dialog):
         extra = page.verticalScrollBar().maximum() if isinstance(page, QScrollArea) else 0
         if extra > 0 and self.height() < self._limit():
             self._set_height(min(self._limit(), self.height() + extra))
+        self._steady_columns()
+
+    def _steady_columns(self) -> None:
+        """The cards one width on every tab: a tab that scrolls (a short screen) gives the scroll bar
+        part of its right margin, so its lines wrap where they do on the other tabs."""
+        for i in range(self.stack.count()):
+            page = self.stack.widget(i)
+            if not isinstance(page, QScrollArea) or page.widget() is None or page.widget().layout() is None:
+                continue
+            lay = page.widget().layout()
+            m = lay.contentsMargins()
+            bar = page.verticalScrollBar()
+            scrolls = bar.maximum() > 0 or self.tab_height(i, self.stack.width()) > self.height()
+            right = max(0, self.PAGE_MARGIN - bar.sizeHint().width()) if scrolls else self.PAGE_MARGIN
+            if m.right() != right:
+                lay.setContentsMargins(m.left(), m.top(), right, m.bottom())
 
     def showEvent(self, e) -> None:  # noqa: N802
         if self.glass:  # the screen under the window, before it shows (the window is never in it)
@@ -1357,6 +1383,7 @@ class SettingsDialog(_Dialog):
             self._match_frame()
 
     def hideEvent(self, e) -> None:  # noqa: N802
+        self._held = 0
         self._glass.forget()
         super().hideEvent(e)
 
@@ -1390,7 +1417,7 @@ class SettingsDialog(_Dialog):
         body = QWidget()
         body.setObjectName("Root")
         lay = QVBoxLayout(body)
-        lay.setContentsMargins(20, 0, 20, 20)
+        lay.setContentsMargins(self.PAGE_MARGIN, 0, self.PAGE_MARGIN, self.PAGE_MARGIN)
         lay.setSpacing(CARD_GAP)
         scroll.setWidget(body)
         self.stack.addWidget(scroll)
@@ -1462,6 +1489,7 @@ class SettingsDialog(_Dialog):
         sw.setCursor(Qt.PointingHandCursor)
         return sw
 
+    PAGE_MARGIN = 20  # around a tab's cards
     CONTROL_WIDTH = 200  # every choice and number in one column: the same width in every row (as Skyshot)
     BUTTON_WIDTH = 132  # Change…, Choose folders…, Sign out: one width too
 

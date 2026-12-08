@@ -154,3 +154,48 @@ def test_a_tall_tab_never_reaches_under_the_taskbar(qapp, dlg, monkeypatch):  # 
     dlg.show_page("photos")  # a taller one
     _settle(qapp)
     assert dlg.frameGeometry().bottom() <= 1040 - 8 and dlg.y() >= 8
+
+
+def test_every_tab_has_the_same_window_size(qapp, dlg, monkeypatch):  # noqa: F811
+    """The window keeps one size: changing the tab never makes it grow or shrink."""
+    from PySide6.QtCore import QRect
+
+    from skyfold.ui import glow
+
+    monkeypatch.setattr(glow, "animations_on", lambda: False)
+    screen = QApplication.primaryScreen()
+    monkeypatch.setattr(type(screen), "availableGeometry", lambda _s: QRect(0, 0, 1920, 1040))
+    dlg.show()
+    _settle(qapp)
+    sizes, columns = set(), {}
+    for name in dlg.PAGES:
+        dlg.show_page(name)
+        _settle(qapp)
+        sizes.add((dlg.width(), dlg.height()))
+        body = dlg.stack.currentWidget().widget()
+        first = body.layout().itemAt(0).widget()
+        columns[name] = first.width()  # the lines wrap at the same width on every tab
+    assert len(sizes) == 1, sizes
+    assert len(set(columns.values())) == 1, columns
+
+
+def test_a_short_screen_keeps_the_cards_one_width(qapp, dlg, monkeypatch):  # noqa: F811
+    """A tab that scrolls (a short screen) gives its scroll bar room from its margin: the text never shifts."""
+    from PySide6.QtCore import QRect
+
+    from skyfold.ui import glow
+
+    monkeypatch.setattr(glow, "animations_on", lambda: False)
+    screen = QApplication.primaryScreen()
+    monkeypatch.setattr(type(screen), "availableGeometry", lambda _s: QRect(0, 0, 1280, 560))
+    dlg.show()
+    _settle(qapp)
+    columns = {}
+    for name in dlg.PAGES:
+        dlg.show_page(name)
+        _settle(qapp)
+        _settle(qapp)
+        page = dlg.stack.currentWidget()
+        columns[name] = (page.widget().layout().itemAt(0).widget().width(), page.verticalScrollBar().maximum() > 0)
+    assert any(scrolls for _w, scrolls in columns.values())  # (the screen is short enough)
+    assert len({w for w, _s in columns.values()}) == 1, columns
