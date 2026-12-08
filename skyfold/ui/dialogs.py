@@ -48,7 +48,11 @@ from ..safelog import brief, describe
 from .icons import app_icon, draw_logo, glyph
 from .panel_parts import SoftCard
 from .safe_text import plain_tip
+from .tokens import TOKENS
 from .window_chrome import TITLE_HEIGHT, OwnTitleBar
+
+ROW_HEIGHT = TOKENS["size"]["settings"]["row_height"]  # 42: a row of a Settings card
+CARD_GAP = TOKENS["size"]["settings"]["card_gap"]  # 12: between the cards (and a row's parts)
 
 log = logging.getLogger(__name__)
 
@@ -1206,6 +1210,7 @@ class SettingsDialog(_Dialog):
         self._build_bookmarks()
         self._build_about()
         self._connect_changes()
+        self._remember_shown()
         self._glide = None
         self._tab_changed(0)
         for b in self.findChildren(QPushButton):  # Enter in a field never presses a button by itself
@@ -1380,7 +1385,7 @@ class SettingsDialog(_Dialog):
         body.setObjectName("Root")
         lay = QVBoxLayout(body)
         lay.setContentsMargins(20, 0, 20, 20)
-        lay.setSpacing(12)  # cards 12 apart
+        lay.setSpacing(CARD_GAP)
         scroll.setWidget(body)
         self.stack.addWidget(scroll)
         return lay
@@ -1406,7 +1411,7 @@ class SettingsDialog(_Dialog):
         parent.addWidget(box)
         return rows
 
-    def _row(self, group, min_height: int = 42) -> tuple[QFrame, QHBoxLayout]:
+    def _row(self, group, min_height: int = ROW_HEIGHT) -> tuple[QFrame, QHBoxLayout]:
         """A new row in a card: a hairline above it unless it is the card's first."""
         if group.count():
             line = QFrame()
@@ -1418,7 +1423,7 @@ class SettingsDialog(_Dialog):
         row.setMinimumHeight(min_height)
         lay = QHBoxLayout(row)
         lay.setContentsMargins(14, 6, 12, 6)
-        lay.setSpacing(12)
+        lay.setSpacing(CARD_GAP)
         group.addWidget(row)
         return row, lay
 
@@ -1488,14 +1493,14 @@ class SettingsDialog(_Dialog):
             group.addWidget(line)
         card = ClickCard()
         card.setObjectName("LinkRow")
-        card.setMinimumHeight(42)
+        card.setMinimumHeight(ROW_HEIGHT)
         _as_control(card, "button")  # a button for screen readers: its Press action clicks it, as Enter does
         card.setAccessibleName(title)
         if sub:
             card.setAccessibleDescription(sub)
         row = QHBoxLayout(card)
         row.setContentsMargins(14, 6, 12, 6)
-        row.setSpacing(12)
+        row.setSpacing(CARD_GAP)
         col = QVBoxLayout()
         col.setSpacing(1)
         col.addWidget(_label(title, "RowLabel", True))
@@ -2020,13 +2025,15 @@ class SettingsDialog(_Dialog):
         inform(self, APP_NAME, t("Photos deleted only on this PC will be downloaded again."))
 
     def _check_folder(self, new_dir: str, old_dir: str, title: str) -> bool | None:
-        """Validate a folder change. Returns None to abort, True if it changed, False if not."""
+        """Validate a folder change. Returns None to abort, True if it changed, False if not.
+        A folder that did not change is not checked again: a drive unplugged for now never blocks
+        another setting (the sync itself waits for the drive)."""
+        if Path(new_dir) == Path(old_dir):
+            return False
         error, warning = check_photos_dir(new_dir)
         if error:
             warn(self, title, error)
             return None
-        if Path(new_dir) == Path(old_dir):
-            return False
         if warning and ask(self, title, warning + "\n\n" + t("Use this folder anyway?")) != QMessageBox.Yes:
             return None
         ans = ask(
@@ -2052,7 +2059,44 @@ class SettingsDialog(_Dialog):
             switch.toggled.connect(lambda *_: self._schedule())
         for edit in (self.dir, self.drive_dir, self.notes_dir, self.bookmarks_dir):
             edit.textChanged.connect(lambda *_: self._schedule())
-        self.threshold.textChanged.connect(lambda *_: self._schedule(700))
+        self.threshold.textChanged.connect(lambda *_: self._threshold_typed())
+        self.threshold.editingFinished.connect(self._threshold_done)
+
+    def _threshold_typed(self) -> None:
+        """A number is applied after a short pause, and only a whole one in range: a field emptied to
+        type a new number, or a 0 on the way to 10, is never saved."""
+        text = self.threshold.text().strip()
+        if text.isdigit() and self.threshold.lo <= int(text) <= self.threshold.hi:
+            self._schedule(700)
+        else:
+            self._soon.stop()
+
+    def _threshold_done(self) -> None:
+        """Leaving the field: it shows the number that is in use."""
+        text = self.threshold.text().strip()
+        if not (text.isdigit() and self.threshold.lo <= int(text) <= self.threshold.hi):
+            self._loading = True
+            try:
+                self.threshold.setText(str(self.s.delete_threshold))
+            finally:
+                self._loading = False
+
+    def _remember_shown(self) -> None:
+        """Which entry each list showed for the saved value. A value set by hand in settings.json that
+        no entry matches (a 3 MB/s limit, a 7-minute check) stays until that list is changed."""
+        self._shown = {combo: combo.currentIndex() for combo in (self.poll, self.limit, self.upbuf)}
+
+    def _picked(self, combo) -> bool:
+        return combo.currentIndex() != self._shown.get(combo, -1)
+
+    def keep_autostart(self, on: bool) -> None:
+        """Start with Windows could not be changed: the switch and the window's settings say what is."""
+        self.s.start_with_windows = on
+        self._loading = True
+        try:
+            self.autostart.setChecked(on)
+        finally:
+            self._loading = False
 
     def _schedule(self, ms: int = 0) -> None:
         if not self._loading:
@@ -2063,6 +2107,7 @@ class SettingsDialog(_Dialog):
         be used, a question answered with Cancel) puts the controls back as they were."""
         self._soon.stop()
         if self._try_apply():
+            self._remember_shown()
             self.changed.emit()
             self.reset_state = self.reset_drive = False  # (each change is applied once)
             self.drive_trash = []
@@ -2076,6 +2121,9 @@ class SettingsDialog(_Dialog):
         """The controls as the settings were last applied."""
         s = self.s
         self.drive_trash = []  # (an answer given for the refused change is withdrawn with it)
+        self.reset_state = self.reset_drive = False  # (nor does a refused change reset anything)
+        if not s.drive_enabled:
+            self.folders_chosen = False  # (Drive turned on again asks again what to sync)
         self._loading = True
         try:
             self.poll.setCurrentIndex(min(range(len(POLL_PRESETS)), key=lambda i: abs(POLL_PRESETS[i] - s.poll_minutes)))
@@ -2105,6 +2153,7 @@ class SettingsDialog(_Dialog):
             self.bookmarks_dir.setText(s.bookmarks_dir)
         finally:
             self._loading = False
+        self._remember_shown()
         self._drive_enabled_changed(self.drive_on.isChecked())
         self.notes_card.setEnabled(self.notes_on.isChecked())
         self.bookmarks_card.setEnabled(self.bookmarks_on.isChecked())
@@ -2115,7 +2164,7 @@ class SettingsDialog(_Dialog):
         changed = self._check_folder(new_dir, self.s.photos_dir, t("Photos folder"))
         if changed is None:
             return False
-        self.reset_state = changed
+        reset_state, reset_drive = changed, False  # (kept only if the whole change is applied)
         drive_dir = self.drive_dir.text().strip()
         if self.drive_on.isChecked():
             if Path(drive_dir) == Path(new_dir) or Path(drive_dir) in Path(new_dir).parents or \
@@ -2126,7 +2175,7 @@ class SettingsDialog(_Dialog):
                 changed = self._check_folder(drive_dir, self.s.drive_dir, t("iCloud Drive"))
                 if changed is None:
                     return False
-                self.reset_drive = changed
+                reset_drive = changed
             else:  # turning Drive on: validate the folder and show what will be downloaded
                 error, warning = check_photos_dir(drive_dir)
                 if error:
@@ -2139,12 +2188,13 @@ class SettingsDialog(_Dialog):
                     return False
                 if self.drive_folders is None and not self._confirm_drive_size(drive_dir):
                     return False
-            if self.s.drive_enabled and not self.reset_drive and self.drive_folders != self.s.drive_folders:
+            if self.s.drive_enabled and not reset_drive and self.drive_folders != self.s.drive_folders:
                 if not self._ask_about_unsynced(drive_dir):
                     return False
         notes_dir = self.notes_dir.text().strip()
         if self.notes_on.isChecked():
-            error, _warning = check_photos_dir(notes_dir)
+            fresh = not self.s.notes_enabled or Path(notes_dir) != Path(self.s.notes_dir)
+            error = check_photos_dir(notes_dir)[0] if fresh else None
             if error:
                 warn(self, t("Notes"), error)
                 return False
@@ -2156,10 +2206,12 @@ class SettingsDialog(_Dialog):
         s = self.s
         s.photos_dir = new_dir
         s.folder_structure = self.structure.currentData()
-        s.poll_minutes = self.poll.currentData()
-        s.speed_limit_mb = self.limit.currentData()
-        if self.upbuf.findData(s.upload_buffer_mb) >= 0 or self.upbuf.currentData() != 0:
-            s.upload_buffer_mb = self.upbuf.currentData()  # (a hand-set size stays unless you change it)
+        if self._picked(self.poll):  # (a value set by hand stays unless its list is changed)
+            s.poll_minutes = self.poll.currentData()
+        if self._picked(self.limit):
+            s.speed_limit_mb = self.limit.currentData()
+        if self._picked(self.upbuf):
+            s.upload_buffer_mb = self.upbuf.currentData()
         s.include_videos = self.videos.isChecked()
         s.include_live_video = self.live.isChecked()
         s.albums_as_folders = self.albums.isChecked()
@@ -2185,6 +2237,7 @@ class SettingsDialog(_Dialog):
         s.bookmarks_enabled = self.bookmarks_on.isChecked()
         s.bookmarks_dir = self.bookmarks_dir.text().strip() or s.bookmarks_dir
         s.notes_dir = notes_dir
+        self.reset_state, self.reset_drive = reset_state, reset_drive
         return True
 
     def result_settings(self) -> Settings:

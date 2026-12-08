@@ -256,8 +256,28 @@ class SettingsTabs(QWidget):
         self.setAttribute(Qt.WA_Hover)
         self.setAccessibleName(subtitle)
 
+    def _announce(self) -> None:
+        """Screen readers hear the chosen tab: the tabs are painted, not widgets of their own, so their
+        name says which one is chosen and where it is (no accessibility interface of our own: one
+        written in Python could crash Skyfold, see pressable)."""
+        if not self.tabs:
+            return
+        from ..i18n import t
+
+        name = self.tabs[self.current][0]
+        self.setAccessibleName(t("{subtitle}: {tab} tab", subtitle=self.subtitle, tab=name))
+        self.setAccessibleDescription(t("{n} of {count}. The arrow keys change the tab.",
+                                        n=self.current + 1, count=len(self.tabs)))
+        try:
+            from PySide6.QtGui import QAccessible, QAccessibleEvent
+
+            QAccessible.updateAccessibility(QAccessibleEvent(self, QAccessible.Event.NameChanged))
+        except Exception:  # noqa: BLE001 - no accessibility bridge
+            pass
+
     def add(self, name: str, glyph_name: str) -> int:
         self.tabs.append((name, glyph_name))
+        self._announce()
         self.update()
         return len(self.tabs) - 1
 
@@ -268,6 +288,7 @@ class SettingsTabs(QWidget):
         index = max(0, min(index, len(self.tabs) - 1))
         if index != self.current:
             self.current = index
+            self._announce()
             self.update()
             self.currentChanged.emit(index)
 

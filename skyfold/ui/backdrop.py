@@ -138,7 +138,9 @@ def glass_colours(c: dict[str, str], dark: bool) -> dict[str, str]:
     The tint is about as dense as the design's material (80 % over the blurred desktop): enough for
     small text to stay readable over a bright wallpaper. OLED is its own, much blacker material,
     so it stays clearly apart from Dark."""
-    if c.get("bg") == "#000000":  # OLED (and OLED Stealth): nearly black glass
+    from .glass import OLED_BG
+
+    if c.get("bg", "").lower() == OLED_BG:  # OLED (and OLED Stealth): nearly black glass
         return dict(GLASS["oled"])
     if dark:  # Stealth's tint is a neutral grey, Dark's a little blue
         return dict(GLASS["stealth" if "glass_tint" in c else "dark"])

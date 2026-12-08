@@ -66,13 +66,15 @@ class NoticeLog:
                             tone=n.get("tone") if n.get("tone") in ("warn", "err") else None,
                             actions=tuple(str(a) for a in n.get("actions") or ()), ts=str(n.get("ts") or ""))
                      for n in data.get("items", [])[:LIMIT]]
+            unseen = data.get("unseen", 0)
+            unseen = max(0, min(int(unseen), len(items))) if isinstance(unseen, int) else 0
         except FileNotFoundError:
             return
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
             log.info("Notifications list not read: %s", exc.__class__.__name__)
             return
         self.items = items
-        self.unseen = max(0, min(int(data.get("unseen", 0) or 0), len(items)))
+        self.unseen = unseen
 
     def _save(self) -> None:
         if self.path is None:

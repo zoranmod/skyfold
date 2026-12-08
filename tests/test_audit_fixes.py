@@ -1,0 +1,209 @@
+"""The pre-release audit of the Sky family version: a refused change resets nothing, a number is applied
+only when whole, values set by hand stay, an unplugged drive blocks only its own folder, the note's
+time and hover, one note never in another's glass, the bell list read safely, Stealth's tray icon on a
+light taskbar, the Settings tabs for screen readers. Made-up settings and paths only."""
+
+from __future__ import annotations
+
+import json
+import time
+
+import pytest
+from PySide6.QtCore import QEvent, QPointF, QRect
+from PySide6.QtGui import QEnterEvent, QGuiApplication, QImage
+from PySide6.QtWidgets import QApplication
+
+from skyfold.config import Settings
+from skyfold.ui import dialogs, glass, icons, theme, toast
+from skyfold.ui.notices import NoticeLog
+from skyfold.ui.toast import Toasts
+from tests.test_review27_codex_ui_probes import qapp  # noqa: F401
+
+
+def _settle(app, ms: int = 0) -> None:
+    end = time.monotonic() + ms / 1000
+    while True:
+        for _ in range(5):
+            app.processEvents()
+        if time.monotonic() >= end:
+            return
+        time.sleep(0.02)
+
+
+def _dialog(s: Settings, monkeypatch):
+    monkeypatch.setattr(dialogs, "warn", lambda *a, **k: None)
+    d = dialogs.SettingsDialog(s, theme.DARK)
+    d.applied = []
+    d.changed.connect(lambda: d.applied.append((d.result_settings(), d.reset_state, d.reset_drive)))
+    return d
+
+
+# Settings ----------------------------------------------------------------------------------------
+def test_a_refused_change_leaves_no_reset_behind(qapp, tmp_path, monkeypatch):  # noqa: F811
+    """A new Drive folder that the notes check then refused must not reset Drive later (on any change)."""
+    monkeypatch.setattr(dialogs, "check_photos_dir", lambda path: (None, None))
+    s = Settings(photos_dir=str(tmp_path / "Photos"), photos_dir_confirmed=True, drive_enabled=True,
+                 drive_dir=str(tmp_path / "Drive"), notes_enabled=True, notes_dir=str(tmp_path / "Shared" / "Notes"))
+    d = _dialog(s, monkeypatch)
+    monkeypatch.setattr(d, "_check_folder", lambda new, old, title: True if new != old else False)
+    try:
+        d.drive_dir.setText(str(tmp_path / "Shared"))  # the notes folder is inside it: refused
+        _settle(qapp)
+        assert not d.applied and d.drive_dir.text() == str(tmp_path / "Drive")
+        assert not d.reset_drive and not d.reset_state
+        d.drive_on.setChecked(False)
+        _settle(qapp, 300)
+        assert d.applied and d.applied[-1][2] is False  # Drive switched off: nothing of it reset
+    finally:
+        d.close()
+
+
+def test_a_number_is_applied_only_when_whole(qapp, tmp_path, monkeypatch):  # noqa: F811
+    d = _dialog(Settings(photos_dir=str(tmp_path / "P"), photos_dir_confirmed=True, delete_threshold=50), monkeypatch)
+    try:
+        for half in ("", "0"):
+            d.threshold.setText(half)
+            _settle(qapp, 900)
+            assert not d.applied
+        d.threshold.editingFinished.emit()  # leaving the field: it shows what is in use
+        assert d.threshold.text() == "50"
+        d.threshold.setText("120")
+        _settle(qapp, 900)
+        assert d.applied and d.applied[-1][0].delete_threshold == 120
+    finally:
+        d.close()
+
+
+def test_values_set_by_hand_stay(qapp, tmp_path, monkeypatch):  # noqa: F811
+    s = Settings(photos_dir=str(tmp_path / "P"), photos_dir_confirmed=True)
+    s.speed_limit_mb, s.poll_minutes, s.upload_buffer_mb = 3, 7, 12
+    d = _dialog(s, monkeypatch)
+    try:
+        d.videos.setChecked(not d.videos.isChecked())
+        _settle(qapp, 300)
+        got = d.applied[-1][0]
+        assert (got.speed_limit_mb, got.poll_minutes, got.upload_buffer_mb) == (3, 7, 12)
+        d.limit.setCurrentIndex(d.limit.findData(0))  # (already showing "No limit": pick another, then back)
+        other = next(i for i in range(d.limit.count()) if d.limit.itemData(i) != 3 and i != d.limit.currentIndex())
+        d.limit.setCurrentIndex(other)
+        _settle(qapp, 300)
+        assert d.applied[-1][0].speed_limit_mb == d.limit.itemData(other)
+    finally:
+        d.close()
+
+
+def test_an_unplugged_drive_blocks_only_its_own_folder(qapp, tmp_path, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(dialogs, "check_photos_dir", lambda path: ("Drive X: is not available.", None))
+    d = _dialog(Settings(photos_dir=str(tmp_path / "P"), photos_dir_confirmed=True, notes_enabled=True,
+                         notes_dir=str(tmp_path / "Notes")), monkeypatch)
+    try:
+        d.theme.setCurrentIndex(d.theme.findData("oled"))
+        _settle(qapp, 300)
+        assert d.applied and d.applied[-1][0].theme == "oled"
+    finally:
+        d.close()
+
+
+def test_start_with_windows_that_failed_is_shown_off(qapp, tmp_path, monkeypatch):  # noqa: F811
+    d = _dialog(Settings(photos_dir=str(tmp_path / "P"), photos_dir_confirmed=True), monkeypatch)
+    try:
+        d.autostart.setChecked(True)
+        _settle(qapp, 300)
+        n = len(d.applied)
+        d.keep_autostart(False)
+        _settle(qapp, 300)
+        assert not d.autostart.isChecked() and d.s.start_with_windows is False
+        assert len(d.applied) == n  # (putting it back is not another change)
+    finally:
+        d.close()
+
+
+def test_tabs_say_which_one_is_chosen(qapp, tmp_path, monkeypatch):  # noqa: F811
+    d = _dialog(Settings(photos_dir=str(tmp_path / "P"), photos_dir_confirmed=True), monkeypatch)
+    try:
+        d.nav.set_current(1)
+        name = d.nav.tabs[1][0]
+        assert name in d.nav.accessibleName()
+        assert d.nav.accessibleDescription().startswith("2 of ")
+    finally:
+        d.close()
+
+
+# the note --------------------------------------------------------------------------------------------
+def _loud() -> None:
+    return None
+
+
+@pytest.fixture
+def still(monkeypatch):
+    monkeypatch.setattr(toast, "animations_on", lambda: False)
+
+
+def test_a_new_note_replaces_the_old_at_once(qapp, still):  # noqa: F811
+    toasts = Toasts(theme.DARK, quiet=_loud)
+    try:
+        old = toasts.show("Photos synced", "Downloaded: 2")
+        new = toasts.show("Drive synced", "Uploaded: 1")
+        assert not old.isVisible() and toasts.visible() == [new]
+    finally:
+        toasts.close_all()
+        _settle(qapp)
+
+
+def test_saved_never_replaces_a_note_that_asks(qapp, still):  # noqa: F811
+    toasts = Toasts(theme.DARK, quiet=_loud)
+    try:
+        ask = toasts.show("Sign-in required", "Sign in again.", actions=[("Sign in", lambda: None)])
+        assert toasts.saved() is None and toasts.visible() == [ask]
+    finally:
+        toasts.close_all()
+        _settle(qapp)
+
+
+def test_the_note_keeps_its_time_after_the_pointer(qapp, still, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(toast, "hold_ms", lambda detail, button=False: 5000)
+    toasts = Toasts(theme.DARK, quiet=_loud)
+    try:
+        card = toasts.show("Photos synced", "Downloaded: 2")
+        edge = QPointF(2, 2)  # the clear room for the shadow: not the note
+        QApplication.sendEvent(card, QEnterEvent(edge, edge, card.mapToGlobal(edge)))
+        assert not card.hovered
+        p = QPointF(toast.M + 10, toast.M + 10)
+        QApplication.sendEvent(card, QEnterEvent(p, p, card.mapToGlobal(p)))
+        assert card.hovered
+        QApplication.sendEvent(card, QEvent(QEvent.Leave))
+        assert card.remaining() > toast.LINGER_MS  # not cut to the short linger
+        assert card.inside is not None
+    finally:
+        toasts.close_all()
+        _settle(qapp)
+
+
+def test_a_handed_over_snapshot_is_used_once(qapp):  # noqa: F811
+    screen = QGuiApplication.primaryScreen()
+    geo = screen.geometry()
+    old = glass.Glass()
+    old._shot = QImage(geo.width(), geo.height(), QImage.Format_ARGB32)
+    old._origin, old._dpr = geo.topLeft(), 1.0
+    glass.hand_over(old)
+    new = glass.Glass()
+    assert new.take(QRect(geo.topLeft(), geo.size() / 4)) and new._shot is old._shot
+    assert glass._handover is None
+
+
+# the bell, the tray ------------------------------------------------------------------------------------
+@pytest.mark.parametrize("unseen", ['"x"', "NaN", "[1]", '{"a": 1}'])
+def test_a_damaged_bell_file_never_stops_skyfold(tmp_path, unseen):
+    path = tmp_path / "notifications.json"
+    item = {"title": "Photos synced", "text": "Downloaded: 2", "icon": "photos", "ts": ""}
+    path.write_text('{"items": [' + json.dumps(item) + '], "unseen": ' + unseen + "}", encoding="utf-8")
+    log = NoticeLog(path)
+    assert [n.title for n in log.items] == ["Photos synced"] and log.unseen == 0
+
+
+def test_stealth_tray_icon_shows_on_a_light_taskbar(qapp, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(icons, "LOGO_MONO", True)
+    monkeypatch.setattr(icons, "TRAY_STYLE", "colour")
+    img = icons.tray_icon("idle", light_taskbar=True).pixmap(32, 32).toImage()
+    seen = [img.pixelColor(x, y) for x in range(32) for y in range(32) if img.pixelColor(x, y).alpha() > 200]
+    assert seen and max(c.lightness() for c in seen) < 100  # dark on the light taskbar

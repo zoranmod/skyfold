@@ -142,6 +142,7 @@ def quiet_reason() -> str | None:
 # The note ------------------------------------------------------------------------------------------
 _NOTE = {k: v for k, v in TOKENS["size"]["note"].items() if not k.startswith("$")}
 _MOTION = TOKENS["motion"]
+_SHADOW = TOKENS["glass"]["drawn"]  # the note's own shadow, contact line and hairline (Skyshot's)
 H = _NOTE["height"]  # 52
 TILE = _NOTE["tile"]  # 30
 TILE_RADIUS = _NOTE["tile_radius"]  # 8
@@ -235,9 +236,11 @@ class ToastCard(QWidget):
         self.title, self.text, self.icon, self.tone = title, text, icon, tone
         self.actions = list(actions)[:1]  # at most one button
         self.buttons = self.actions  # (callers ask whether a note has a button)
-        self.hovered = False
+        self.hovered = False  # the pointer is on the note itself (not on the room for its shadow)
+        self._left = -1  # what was left of its time when the pointer came onto it
         self.hot = False  # the pointer is on the button
         self.leaving = False
+        self.inside: QRect | None = None  # the work area: nothing is drawn (or clicked) outside it
         self._press: QPoint | None = None
         self._dragged = 0
         self._shots: list[QPixmap] = []
@@ -247,7 +250,6 @@ class ToastCard(QWidget):
         self.detail = fit(text, self._detail_font)
         self.timeout = hold_ms(self.detail, bool(self.actions))
         self.resize(self.note_width() + 2 * M, H + 2 * M)
-        self.setCursor(Qt.PointingHandCursor)  # (a click always leads somewhere: the panel, at least)
         if self._wanted:
             from .panel_parts import Thumbs
 
@@ -311,14 +313,20 @@ class ToastCard(QWidget):
         p.setRenderHint(QPainter.Antialiasing)
         r = self.note_rect().translated(self._dragged, 0)
         light = theme_kind(c) == "light"
+        if self.inside is not None:
+            # The room for the shadow reaches past the work area (over the taskbar, onto the next
+            # screen). Nothing is drawn there, so those pixels stay fully clear and a click on the
+            # taskbar under them still reaches the taskbar.
+            p.setClipRect(QRect(self.mapFromGlobal(self.inside.topLeft()), self.inside.size()))
         # a soft shadow that fades out with no visible edge, and a thin contact line (Skyshot's)
         p.setPen(Qt.NoPen)
-        for i in range(14, 0, -1):
-            g = i * 2.0
-            a = max(1, round(14 * (1 - i / 15) ** 2))
+        steps, step, dy = _SHADOW["shadow_steps"], _SHADOW["shadow_step"], _SHADOW["shadow_offset_y"]
+        for i in range(steps, 0, -1):
+            g = i * float(step)
+            a = max(1, round(_SHADOW["shadow_max_alpha"] * (1 - i / (steps + 1)) ** 2))
             p.setBrush(QColor(0, 0, 0, a))
-            p.drawRoundedRect(r.adjusted(-g, -g + 8, g, g + 8), RADIUS + g, RADIUS + g)
-        p.setPen(QPen(QColor(0, 0, 0, 30 if light else 70), 1))
+            p.drawRoundedRect(r.adjusted(-g, -g + dy, g, g + dy), RADIUS + g, RADIUS + g)
+        p.setPen(QPen(QColor(0, 0, 0, _SHADOW["hairline_alpha"] if light else _SHADOW["contact_line_alpha"]), 1))
         p.setBrush(Qt.NoBrush)
         p.drawRoundedRect(r.adjusted(-1, -1, 1, 1), RADIUS + 1, RADIUS + 1)
         card = QPainterPath()
@@ -336,7 +344,8 @@ class ToastCard(QWidget):
             p.fillRect(r, QColor(c["surface"]))
         p.restore()
         # one hairline that follows the corners
-        p.setPen(QPen(QColor(0, 0, 0, 30) if light else QColor(255, 255, 255, 30), 1))
+        hair = _SHADOW["hairline_alpha"]
+        p.setPen(QPen(QColor(0, 0, 0, hair) if light else QColor(255, 255, 255, hair), 1))
         p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), RADIUS - 0.5, RADIUS - 0.5)
         self._paint_lead(p, r)
         self._paint_text(p, r)
@@ -414,6 +423,8 @@ class ToastCard(QWidget):
         self.setAccessibleDescription(text)
         self.detail = fit(text, self._detail_font)
         self.timeout = hold_ms(self.detail, bool(self.actions))
+        if self.hovered:
+            self._left = self.timeout  # (the new words get their whole time once the pointer leaves)
         old = self.width()
         self.resize(self.note_width() + 2 * M, H + 2 * M)
         if self.width() != old:
@@ -431,17 +442,29 @@ class ToastCard(QWidget):
         self._glass.forget()
         super().hideEvent(e)
 
-    def enterEvent(self, e) -> None:  # noqa: N802 - the note stays while the pointer is on it
-        self.hovered = True
-        self._timer.stop()
+    def _hover(self, on: bool) -> None:
+        """The note stays while the pointer is on it, and keeps the rest of its time (at least a moment
+        more) when the pointer leaves. Only the note counts, not the clear room around it."""
+        if on == self.hovered:
+            return
+        self.hovered = on
+        if on:
+            self._left = self.remaining()
+            self._timer.stop()
+            self.setCursor(Qt.PointingHandCursor)  # (a click always leads somewhere: the panel, at least)
+        else:
+            self.hot = False
+            self.unsetCursor()
+            self.update()
+            if not self.leaving:
+                self._timer.start(max(self._left, LINGER_MS))
+
+    def enterEvent(self, e) -> None:  # noqa: N802
+        self._hover(self.note_rect().contains(e.position()))
         super().enterEvent(e)
 
     def leaveEvent(self, e) -> None:  # noqa: N802
-        self.hovered = False
-        self.hot = False
-        self.update()
-        if not self.leaving:
-            self._timer.start(LINGER_MS)
+        self._hover(False)
         super().leaveEvent(e)
 
     def mousePressEvent(self, e) -> None:  # noqa: N802
@@ -450,6 +473,8 @@ class ToastCard(QWidget):
         super().mousePressEvent(e)
 
     def mouseMoveEvent(self, e) -> None:  # noqa: N802
+        if self._press is None:
+            self._hover(self.note_rect().contains(e.position()))
         hot = bool(self.actions) and self.button_rect().contains(e.position())
         if hot != self.hot:
             self.hot = hot
@@ -539,7 +564,10 @@ class Toasts:
         def run(fn: Callable[[], None] | None) -> Callable[[], None]:
             def go() -> None:
                 if made:
-                    self.dismiss(made[0])
+                    from .glass import hand_over
+
+                    hand_over(made[0]._glass)  # (the panel opened next takes the screen without the note)
+                    self.drop(made[0])  # (at once: the panel opened next takes the screen for its glass)
                 if fn is not None:
                     try:
                         fn()
@@ -556,10 +584,14 @@ class Toasts:
         note.closeRequested.connect(lambda: self.dismiss(note, swiped=True))
         note.expired.connect(lambda: self.dismiss(note))
         note.destroyed.connect(lambda *_: self._forget(note))
-        for old in self.visible():  # one at a time
-            self.dismiss(old)
+        for old in self.visible():  # one at a time; gone at once, its snapshot (without it) to the new one
+            from .glass import hand_over
+
+            hand_over(old._glass)
+            self.drop(old)
         self.cards.append(note)
         note.move(self._position(note))
+        note.inside = self._screen().availableGeometry()
         note.setWindowOpacity(0.0 if animations_on() else 1.0)
         note.show()
         note.raise_()
@@ -575,6 +607,8 @@ class Toasts:
 
         if palette is not None:
             self.c = palette
+        if any(n.actions for n in self.visible()):
+            return None  # (a note that asks for something, "Sign in" say, is never replaced by this)
         note = self.show(t("Saved"), "", icon="cloud")
         if note is not None:
             note.timeout = _NOTE["saved_ms"]
@@ -587,6 +621,17 @@ class Toasts:
         note.leaving = True
         note._timer.stop()
         note.fade(0.0, 120 if swiped else FADE_OUT, done=note.close)
+
+    def drop(self, note: ToastCard) -> None:
+        """Gone now, with no fade."""
+        if note in self.cards:
+            self.cards.remove(note)
+        note.leaving = True
+        note._timer.stop()
+        if note._anim is not None:
+            note._anim.stop()
+        note.hide()
+        note.close()
 
     def close_all(self) -> None:
         for note in list(self.cards):

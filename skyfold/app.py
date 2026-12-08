@@ -350,6 +350,15 @@ class Controller(QObject):
             app.styleHints().colorSchemeChanged.connect(self._on_theme_changed)
         except AttributeError:  # Qt < 6.5
             pass
+        # Windows keeps the taskbar's light or dark apart from the apps' (Personalisation -> Colours ->
+        # Custom), and Qt only reports the apps': the tray mark follows the taskbar by looking now and then.
+        from .ui.icons import taskbar_is_light
+
+        self._taskbar_light = taskbar_is_light()
+        self.taskbar_watch = QTimer()
+        self.taskbar_watch.setInterval(3000)
+        self.taskbar_watch.timeout.connect(self._check_taskbar)
+        self.taskbar_watch.start()
 
         w, f = self.worker, self.flyout
         # Everything the worker emits touches widgets, so it must run on the UI thread:
@@ -474,6 +483,14 @@ class Controller(QObject):
         else:
             self.anim.stop()
             self.tray.setIcon(tray_icon("paused" if self._pending and state == "idle" else state))
+
+    def _check_taskbar(self) -> None:
+        from .ui.icons import taskbar_is_light
+
+        light = taskbar_is_light()
+        if light != self._taskbar_light:
+            self._taskbar_light = light
+            self._on_state(self.state, self.flyout.state_text)
 
     def _on_theme_changed(self, *_args) -> None:
         self.c = theme.palette(self.settings.theme)
@@ -924,6 +941,7 @@ class Controller(QObject):
                 except OSError as exc:
                     warn(None, APP_NAME, t("Could not set up start with Windows: {error}", error=exc))
                     new.start_with_windows = self.settings.start_with_windows
+                    dlg.keep_autostart(starts_with_windows(new.start_with_windows))  # (asked once, not again)
             new.paused = self.settings.paused
             # not shown in the window, and may have changed while it was open (an update announced,
             # the photos folder confirmed): kept as they are now, never rolled back
@@ -944,7 +962,8 @@ class Controller(QObject):
             icons.TRAY_STYLE = self.settings.tray_icon
             if tray_changed and not theme_changed:  # (a theme change draws the tray icon again by itself)
                 self._on_state(self.state, self.flyout.state_text)
-            self.toasts.saved(self.c)  # a quiet "Saved" (D18): Settings applies every change at once
+            if self.settings.notifications and self.settings.notification_style != "windows":
+                self.toasts.saved(self.c)  # a quiet "Saved" (D18): Settings applies every change at once
 
         dlg.changed.connect(saved)
         dlg.signOut.connect(self.sign_out)
@@ -978,6 +997,7 @@ class Controller(QObject):
 
         netdiag.stop()  # connection diagnostics end with the account
         self.notices.clear()  # and the notifications about it
+        self.toasts.close_all()  # (on screen too)
         from . import avatar
 
         avatar.forget_all()  # the account picture leaves with the account

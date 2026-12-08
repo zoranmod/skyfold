@@ -210,7 +210,9 @@ def tray_icon(state: str, phase: int = 0, light_taskbar: bool | None = None) -> 
     from .tokens import LOGO_MONO_COLOUR, TRAY_STATE
 
     light = taskbar_is_light() if light_taskbar is None else light_taskbar
-    colour = TRAY_STYLE == "colour"  # (the owner's choice: the blue logo, Settings -> General -> Tray icon)
+    # the owner's choice: the blue logo (Settings -> General -> Tray icon). Stealth's logo is a light grey,
+    # lost on a light taskbar: there it is the near-black mark, as the "White or black" choice draws it.
+    colour = TRAY_STYLE == "colour" and not (LOGO_MONO and light)
     if light:
         fg = TRAY_STATE["mark_on_light_taskbar"]
     else:

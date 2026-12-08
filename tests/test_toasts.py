@@ -223,7 +223,7 @@ def test_note_stays_while_the_mouse_is_on_it(qapp, still, monkeypatch):
         assert card.hovered and card.remaining() == -1
         assert not pump(lambda: card not in toasts.visible(), 0.5)  # well past its time: still there
         leave(card)
-        assert not card.hovered and 0 <= card.remaining() <= 100
+        assert not card.hovered and 0 <= card.remaining() <= 120  # (the rest of its time, at least the linger)
         assert pump(lambda: card not in toasts.visible(), 2.0)
     finally:
         toasts.close_all()
@@ -313,8 +313,8 @@ def test_notes_fade_in_and_out_when_windows_animates(qapp, monkeypatch):
         place = first.pos()
         assert pump(lambda: first.windowOpacity() > 0.99) and first.pos() == place
         second = toasts.show("Two", "Text")
-        assert first.leaving and first in toasts.cards  # fading out
-        assert pump(lambda: first not in toasts.cards)
+        assert first.leaving and first not in toasts.cards  # gone at once: never in the new note's glass
+        assert not first.isVisible()
         assert pump(lambda: second.windowOpacity() > 0.99)
     finally:
         toasts.close_all()

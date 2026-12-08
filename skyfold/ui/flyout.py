@@ -1731,8 +1731,8 @@ class Flyout(QWidget):
         self.refresh_activity_times()
         self._size_list()
         self._place()
-        if self.glass:  # the family's drawn glass: the screen under the panel, blurred and tinted
-            self._glass.take(QRect(self.pos(), self.size()))
+        if self.glass and not self.isVisible():  # the family's drawn glass: the screen under the panel,
+            self._glass.take(QRect(self.pos(), self.size()))  # blurred and tinted (never the panel itself)
         self.show()
         round_corners(self)
         self.raise_()
