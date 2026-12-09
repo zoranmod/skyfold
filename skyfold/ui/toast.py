@@ -184,11 +184,20 @@ def _fonts() -> tuple[QFont, QFont]:
     return title, detail
 
 
+BACKSLASH = chr(92)
+
+
 def fit(text: str, font: QFont, width: int = MAX_DETAIL) -> str:
     """One line of detail that fits: a path loses its front ("…\\Photos\\IMG_0001.HEIC", so the file name
     shows), other text its end."""
     text = " ".join(str(text).split())
     fm = QFontMetrics(font)
+    lead, sep, rest = text.partition(": ")
+    if sep and (BACKSLASH in rest or "/" in rest) and fm.horizontalAdvance(text) > width:
+        # ("Uploaded: Projects/…/Budget.xlsx": the words before the path stay, the path loses its front)
+        room = width - fm.horizontalAdvance(lead + sep)
+        if room > fm.horizontalAdvance("…") * 4:
+            return lead + sep + fit(rest, font, room)
     path = bool(re.match(r"^([A-Za-z]:[\\/]|\\\\)", text)) or text.count("\\") + text.count("/") >= 2
     return fm.elidedText(text, Qt.ElideLeft if path else Qt.ElideRight, width)
 
@@ -275,11 +284,12 @@ class ToastCard(QWidget):
     def _button_width(self) -> int:
         if not self.actions:
             return 0
-        return QFontMetrics(self._detail_font).horizontalAdvance(self.actions[0][0]) + 28
+        label = fit(self.actions[0][0], self._detail_font, MAX_DETAIL // 2)  # (a long label never makes the note run off)
+        return QFontMetrics(self._detail_font).horizontalAdvance(label) + 28
 
     def note_width(self) -> int:
         """As wide as its text (Skyshot's measure): tile, text, 18 to the edge, and the button."""
-        tw = max(QFontMetrics(self._title_font).horizontalAdvance(self.title),
+        tw = max(QFontMetrics(self._title_font).horizontalAdvance(fit(self.title, self._title_font)),
                  QFontMetrics(self._detail_font).horizontalAdvance(self.detail))
         button = 10 + self._button_width() if self.actions else 0
         # (+ a little: text measured here is painted on a scaled screen, where it comes out a hair wider;
@@ -408,7 +418,7 @@ class ToastCard(QWidget):
         p.drawRoundedRect(b, radius, radius)
         p.setPen(QColor(self.c["accent_text"]))
         p.setFont(self._detail_font)
-        p.drawText(b, Qt.AlignCenter, self.actions[0][0])
+        p.drawText(b, Qt.AlignCenter, fit(self.actions[0][0], self._detail_font, MAX_DETAIL // 2))
 
     # time ------------------------------------------------------------------------------------------
     def start_timer(self, ms: int | None = None) -> None:
@@ -432,6 +442,7 @@ class ToastCard(QWidget):
             self.move(self.x() + old - self.width(), self.y())  # (its right edge stays in the corner)
         self.update()
         self.start_timer()
+        self.announce()  # (a screen reader hears the newer words too)
 
     # the pointer ------------------------------------------------------------------------------------
     def showEvent(self, e) -> None:  # noqa: N802
@@ -557,7 +568,9 @@ class Toasts:
             log.info("Notification not shown (%s): %s", why, title)
             return None
         same = next((n for n in self.visible() if n.title == title), None)
-        if same is not None and not images:
+        # (counted into the one showing only when neither has a button: a note with a button gets a card
+        # of its own, so a button never acts on the older note's files)
+        if same is not None and not images and not actions and not same.actions:
             same.restart(title, text)
             return same
         made: list[ToastCard] = []

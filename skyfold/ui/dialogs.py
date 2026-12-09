@@ -1267,7 +1267,7 @@ class SettingsDialog(_Dialog):
         body = page.widget() if isinstance(page, QScrollArea) else page
         # (wrapped lines: the height for the page's real width, less a scroll bar that may show)
         if width is None:  # (the page's width without a scroll bar: the cards are that wide on every tab)
-            width = self.stack.width() if self.stack.width() > 0 else self.width() - self.nav.width()
+            width = self.stack.width() if self.isVisible() else self.width() - self.nav.width()
         if body is None:
             need = self.HEADER
         elif body.layout() is not None and body.layout().hasHeightForWidth():
@@ -1370,9 +1370,15 @@ class SettingsDialog(_Dialog):
                 lay.setContentsMargins(m.left(), m.top(), right, m.bottom())
 
     def showEvent(self, e) -> None:  # noqa: N802
+        if e.spontaneous() and self._glass.ready:  # (back from the taskbar: the window is already on screen)
+            QDialog.showEvent(self, e)
+            return
         if self.glass:  # the screen under the window, before it shows (the window is never in it)
             self._glass.take(QRect(self.pos(), QSize(self.width(), self._limit())))
         QDialog.showEvent(self, e)
+        if self.windowHandle() is not None and not getattr(self, "_watching_screen", False):
+            self._watching_screen = True  # another screen: its own height limit (and the window within it)
+            self.windowHandle().screenChanged.connect(lambda *_: self._screen_changed())
         QTimer.singleShot(0, self, self.showEvent_place)
         if self.glass:
             self._glass_style()
@@ -1383,9 +1389,15 @@ class SettingsDialog(_Dialog):
             self._match_frame()
 
     def hideEvent(self, e) -> None:  # noqa: N802
-        self._held = 0
-        self._glass.forget()
+        if not e.spontaneous():  # (minimized: kept for its return)
+            self._held = 0
+            self._glass.forget()
         super().hideEvent(e)
+
+    def _screen_changed(self) -> None:
+        """Moved to another screen: the height that screen allows (a shorter one never cuts it off)."""
+        self._held = min(self._held, self._limit())
+        self._fit()
 
     def paintEvent(self, e) -> None:  # noqa: N802
         p = QPainter(self)
@@ -1414,6 +1426,7 @@ class SettingsDialog(_Dialog):
         scroll.setWidgetResizable(True)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setFocusPolicy(Qt.NoFocus)  # (Tab goes from the tabs straight to the settings)
         body = QWidget()
         body.setObjectName("Root")
         lay = QVBoxLayout(body)
@@ -1610,22 +1623,20 @@ class SettingsDialog(_Dialog):
         idx = min(range(len(POLL_PRESETS)), key=lambda i: abs(POLL_PRESETS[i] - self.s.poll_minutes))
         self.poll.setCurrentIndex(idx)
         self._setting(sync, "clock", t("Check iCloud every"),
-                      t("Apple doesn't notify apps about changes, so iCloud is checked at intervals. Each check only "
-                        "reads what changed; the whole library is compared once a day."), self._wide(self.poll))
+                      t("Each check reads only what changed."), self._wide(self.poll))
         self.limit = Combo()
         for mb in (0, 1, 2, 5, 10, 20, 50):
             self.limit.addItem(t("No limit") if not mb else t("{n} MB/s", n=mb), mb)
         self.limit.setCurrentIndex(max(0, self.limit.findData(self.s.speed_limit_mb)))
         self._setting(sync, "speed", t("Download speed limit"),
-                      t("Keeps some of your connection free while Skyfold downloads, for example during "
-                        "video calls."), self._wide(self.limit))
+                      t("Keeps some of your connection free for calls."), self._wide(self.limit))
         self.threshold = Spin(1, 10000, self.s.delete_threshold)
         self._wide(self.threshold)
         self._setting(sync, "shield", t("Ask before deleting more than"), t("Larger deletions wait for your OK."),
                       self.threshold)
         self.instant = self._switch(self.s.instant_local_deletes)
-        self._setting(sync, "trash", t("Send deletions on this PC right away (watch the folder)"),
-                      t("Otherwise they are sent with the next check."), self.instant)
+        self._setting(sync, "trash", t("Send PC deletions right away"),
+                      t("Otherwise with the next check."), self.instant)
         self.upbuf = Combo()
         self.upbuf.addItem(t("Automatic"), 0)
         self.upbuf.addItem(t("Fixed 8 MB"), 8)
@@ -1643,13 +1654,12 @@ class SettingsDialog(_Dialog):
         self.notif.setCurrentIndex(max(0, self.notif.findData(
             self.s.notification_style if self.s.notifications else "off")))
         self._setting(win, "bell", t("Notifications"),
-                      t("Skyfold's own notifications follow the app's theme and stay away while Do Not Disturb "
-                        "is on or a program runs full screen."), self._wide(self.notif))
+                      t("Skyfold's own keep quiet during Do Not Disturb."), self._wide(self.notif))
         self.tray_style = Combo()
         self.tray_style.addItem(t("Blue, as the app"), "colour")
         self.tray_style.addItem(t("White or black"), "mono")
         self.tray_style.setCurrentIndex(max(0, self.tray_style.findData(self.s.tray_icon)))
-        self._setting(win, "palette", t("Tray icon"), t("White or black follows the taskbar, as Windows' own icons."),
+        self._setting(win, "palette", t("Tray icon"), t("White or black follows the taskbar."),
                       self._wide(self.tray_style))
         from .theme import THEMES
 
@@ -1657,11 +1667,13 @@ class SettingsDialog(_Dialog):
         for code, name in THEMES.items():
             self.theme.addItem(t(name), code)
         self.theme.setCurrentIndex(list(THEMES).index(self.s.theme) if self.s.theme in THEMES else 0)
-        self._setting(win, "palette", t("Theme"), t("Follows Windows, or always light, dark, OLED, or Stealth and OLED Stealth (no colour)."),
+        self._setting(win, "palette", t("Theme"), t("Follows Windows, or one look always."),
                       self._wide(self.theme))
 
         acc = self._group(lay, t("Account"))
         out = QPushButton(t("Sign out"))
+        out.setAccessibleName(t("Sign out"))  # (not the row's title, the Apple ID)
+        out.setAccessibleDescription(self.s.apple_id or "")
         out.setObjectName("Danger")
         out.setEnabled(bool(self.s.apple_id))
         out.clicked.connect(self._sign_out)
@@ -1685,7 +1697,7 @@ class SettingsDialog(_Dialog):
         for key, label in FOLDER_STRUCTURES.items():
             self.structure.addItem(t(label), key)
         self.structure.setCurrentIndex(list(FOLDER_STRUCTURES).index(self.s.folder_structure))
-        self._setting(fold, "layout", t("Layout"), t("The layout applies to new photos; existing ones stay where they are."),
+        self._setting(fold, "layout", t("Layout"), t("Folders for new photos, as 2025/11; existing ones stay."),
                       self._wide(self.structure))
 
         view = self._group(lay, t("Photos window"))
@@ -2255,8 +2267,9 @@ class SettingsDialog(_Dialog):
         s.delete_cloud_to_pc = self.del_pc.isChecked()
         s.delete_pc_to_cloud = self.del_cloud.isChecked()
         s.instant_local_deletes = self.instant.isChecked()
-        if self.threshold.hasAcceptableInput():  # (a field being retyped keeps the number in use)
-            s.delete_threshold = self.threshold.value()
+        typed = self.threshold.text().strip()  # (a field being retyped, or "1.000", keeps the number in use)
+        if typed.isascii() and typed.isdigit() and self.threshold.lo <= int(typed) <= self.threshold.hi:
+            s.delete_threshold = int(typed)
         s.start_with_windows = self.autostart.isChecked()
         s.notifications = self.notif.currentData() != "off"
         if s.notifications:

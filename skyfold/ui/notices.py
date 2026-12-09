@@ -64,7 +64,7 @@ class NoticeLog:
             data = json.loads(self.path.read_text(encoding="utf-8"))
             items = [Notice(title=str(n["title"]), text=str(n["text"]), icon=str(n.get("icon") or "cloud"),
                             tone=n.get("tone") if n.get("tone") in ("warn", "err") else None,
-                            actions=tuple(str(a) for a in n.get("actions") or ()), ts=str(n.get("ts") or ""))
+                            actions=tuple(str(a) for a in n.get("actions") or ()), ts=_good_time(n.get("ts")))
                      for n in data.get("items", [])[:LIMIT]]
             unseen = data.get("unseen", 0)
             unseen = max(0, min(int(unseen), len(items))) if isinstance(unseen, int) else 0
@@ -167,6 +167,15 @@ class BellButton(QToolButton):
         p.setPen(QColor(self.c["accent_text"]))
         p.drawText(r, Qt.AlignCenter, text)
         p.end()
+
+
+def _good_time(ts) -> str:
+    """A time read from the file, or "" when it isn't one Windows can show (year 1 or 9999)."""
+    try:
+        datetime.fromisoformat(str(ts)).astimezone()
+        return str(ts)
+    except (TypeError, ValueError, OSError, OverflowError):
+        return ""
 
 
 def short_time(ts: str) -> str:

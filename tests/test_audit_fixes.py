@@ -215,3 +215,79 @@ def test_stealth_tray_icon_shows_on_a_light_taskbar(qapp, monkeypatch):  # noqa:
     img = icons.tray_icon("idle", light_taskbar=True).pixmap(32, 32).toImage()
     seen = [img.pixelColor(x, y) for x in range(32) for y in range(32) if img.pixelColor(x, y).alpha() > 200]
     assert seen and max(c.lightness() for c in seen) < 100  # dark on the light taskbar
+
+
+# The second audit ----------------------------------------------------------------------------------
+def test_a_number_with_a_separator_is_never_saved(qapp, tmp_path, monkeypatch):  # noqa: F811
+    """"1.000" (a thousands separator) is not 1: the number in use stays."""
+    d = _dialog(Settings(photos_dir=str(tmp_path / "P"), photos_dir_confirmed=True, delete_threshold=50), monkeypatch)
+    try:
+        for typed in ("1.000", "1,000"):
+            d.threshold.setText(typed)
+            d.videos.setChecked(not d.videos.isChecked())
+            _settle(qapp, 300)
+            assert d.applied[-1][0].delete_threshold == 50, typed
+    finally:
+        d.close()
+
+
+def test_sign_out_is_named_sign_out(qapp, tmp_path, monkeypatch):  # noqa: F811
+    d = _dialog(Settings(photos_dir=str(tmp_path / "P"), photos_dir_confirmed=True, apple_id="someone@example.invalid"),
+                monkeypatch)
+    try:
+        out = next(b for b in d.findChildren(dialogs.QPushButton) if b.text() == dialogs.t("Sign out"))
+        assert out.accessibleName() == dialogs.t("Sign out")
+    finally:
+        d.close()
+
+
+def test_a_note_with_a_button_never_takes_over_another(qapp, still):  # noqa: F811
+    """A newer note of the same kind with a button gets its own card: the button acts on its own files."""
+    toasts = Toasts(theme.DARK, quiet=_loud)
+    ran = []
+    try:
+        first = toasts.show("Photos synced", "Deleted: 2")
+        second = toasts.show("Photos synced", "Downloaded: 1", actions=[("Show in folder", lambda: ran.append("new"))])
+        assert second is not first and toasts.visible() == [second]
+        third = toasts.show("Photos synced", "Deleted: 5")
+        assert third is not second  # (the old card's button never stays on newer words)
+    finally:
+        toasts.close_all()
+        _settle(qapp)
+
+
+def test_a_long_title_never_runs_off_the_screen(qapp):  # noqa: F811
+    card = toast.ToastCard("Synced " * 200, "Downloaded: 1", theme.DARK, "cloud", None,
+                           [("Show " * 100, lambda: None)], 5000, ())
+    try:
+        assert card.note_width() < 3 * toast.MAX_DETAIL
+    finally:
+        card.close()
+
+
+def test_the_words_before_a_path_stay(qapp):  # noqa: F811
+    title, detail = toast._fonts()
+    shown = toast.fit("Uploaded: Projects/Early planning/2026/Budget for the whole year final.xlsx", detail, 200)
+    assert shown.startswith("Uploaded: …") and shown.endswith(".xlsx")
+
+
+def test_a_bell_time_windows_cannot_show_is_dropped(tmp_path):
+    path = tmp_path / "notifications.json"
+    item = {"title": "Photos synced", "text": "Downloaded: 2", "icon": "photos", "ts": "0001-01-01T00:00:00"}
+    path.write_text('{"items": [' + json.dumps(item) + '], "unseen": 1}', encoding="utf-8")
+    log = NoticeLog(path)
+    assert [n.ts for n in log.items] == [""]
+
+
+def test_glass_never_stretches_over_another_screen(qapp):  # noqa: F811
+    from PySide6.QtCore import QPoint, QRect
+    from PySide6.QtGui import QImage
+
+    from skyfold.ui.glass import Glass
+
+    g = Glass()
+    g._shot = QImage(1000, 800, QImage.Format_ARGB32)
+    g._shot.fill(0)
+    g._origin = QPoint(0, 0)
+    assert g.image(QRect(100, 100, 300, 300), "dark") is not None
+    assert g.image(QRect(800, 100, 300, 300), "dark") is None  # (half off the snapshot: the solid surface)

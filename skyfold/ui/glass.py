@@ -226,9 +226,8 @@ class Glass:
         d = self._dpr
         local = rect.translated(-self._origin)
         src = QRect(round(local.x() * d), round(local.y() * d), round(rect.width() * d), round(rect.height() * d))
-        src = src.intersected(self._shot.rect())
-        if src.isEmpty():
-            return None
+        if src.intersected(self._shot.rect()) != src:
+            return None  # (partly off the snapshot's screen: the solid surface, never a stretched picture)
         size = (rect.width() / self.calm_scale, rect.height() / self.calm_scale)
         img = compose(self._shot.copy(src), size, kind, d, self.base)
         self._cache = (key, img)

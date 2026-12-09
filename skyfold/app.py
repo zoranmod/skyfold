@@ -826,6 +826,7 @@ class Controller(QObject):
     def _show_dialog(self, key: str, dlg) -> None:
         from shiboken6 import isValid
 
+        panel_was_open = bool(getattr(self.flyout, "isVisible", lambda: False)())
         self.flyout.hide()  # the topmost tray panel must also yield to an existing window
         old = self._dialogs.get(key)
         if old is not None and isValid(old) and old.isVisible():
@@ -837,10 +838,19 @@ class Controller(QObject):
             old.activateWindow()
             return
         self._dialogs[key] = dlg
-        self.flyout.hide()
-        dlg.show()
-        dlg.raise_()
-        dlg.activateWindow()
+
+        def show() -> None:
+            if isValid(dlg) and self._dialogs.get(key) is dlg:
+                dlg.show()
+                dlg.raise_()
+                dlg.activateWindow()
+
+        if getattr(dlg, "glass", False) and panel_was_open:
+            from .ui.toast import GONE_MS
+
+            QTimer.singleShot(GONE_MS, show)  # (Windows draws the screen without the panel before the glass is taken)
+        else:
+            show()
 
     def open_login(self) -> None:
         try:

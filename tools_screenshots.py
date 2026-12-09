@@ -240,8 +240,7 @@ def flyout(mode: str) -> None:
 def settings_page(row: int, name: str) -> None:
     c = use("dark")
     d = dialogs.SettingsDialog(settings(), c, storage=STATS["storage"])
-    d.nav.setCurrentRow(row)
-    d.resize(980, 700)  # (the design's window size; a long page scrolls, as on a real screen)
+    d.show_page(row)
     save(d, name)
 
 
