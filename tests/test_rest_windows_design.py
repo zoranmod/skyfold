@@ -170,8 +170,10 @@ def test_menus_have_icons_and_take_a_new_theme(app):
 
     m = Menu(theme.LIGHT)
     ran = []
-    a = m.add("sync", "Sync now", lambda: ran.append(1))
-    assert a.property(menus.GLYPH) == "sync" and m.item_look(a)["icon"] == QColor(theme.LIGHT["accent_fg"])
+    sync = m.add("sync", "Sync now", lambda: None)
+    assert menus.item_colour(theme.LIGHT, "sync") is None  # a command: neutral (a colour is a place)
+    a = m.add("pin", "Find My devices…", lambda: ran.append(1))
+    assert a.property(menus.GLYPH) == "pin" and m.item_look(a)["icon"] == QColor(theme.LIGHT["ok"])
     m.popup(QPoint(10, 10))
     app.processEvents()
     before = tile(m, a)
@@ -181,7 +183,8 @@ def test_menus_have_icons_and_take_a_new_theme(app):
     assert solid.pixelColor(m.width() // 2, 2) == QColor(theme.LIGHT["surface"])  # ... in the theme's surface
     dialogs.refresh_palette(theme.DARK)  # (a menu is a window of its own: reached like the others)
     app.processEvents()
-    assert m.c is theme.DARK and m.item_look(a)["icon"] == QColor(theme.DARK["accent_fg"])
+    assert m.c is theme.DARK and m.item_look(a)["icon"] == QColor(theme.DARK["ok"])
+    assert sync.property(menus.GLYPH) == "sync"
     assert tile(m, a) != before
     m.close()
     a.trigger()

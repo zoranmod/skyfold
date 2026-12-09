@@ -375,7 +375,7 @@ def test_items_carry_the_panels_colours(qapp, mode):  # noqa: F811
         solid = QColor("#0b0b0c" if mode == "oled" else c["surface"])
         assert img.pixelColor(m.width() // 2, 3) == solid
         for text, colour in (("Photos", theme.service_color(c, "photo")), ("Notes", theme.service_color(c, "note")),
-                             ("Find My devices…", c["ok"]), ("Sync now", c["accent_fg"]), ("Show", c["muted"])):
+                             ("Find My devices…", c["ok"]), ("Sync now", c["muted"]), ("Show", c["muted"])):  # (a colour is a place)
             assert m.item_look(acts[text])["icon"] == QColor(colour), text
             tile = QRect(m.actionGeometry(acts[text]).left() + menus.TILE_X, m.actionGeometry(acts[text]).top(),
                          menus.TILE, menus.ROW)

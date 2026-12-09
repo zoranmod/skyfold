@@ -5,7 +5,7 @@ The same see-through material as the panel (Windows' blur of the desktop under t
 rounded card where Windows has transparency switched off), and rows like the panel's: a small rounded
 tile tinted in the item's colour with a line icon in it, the label beside it, a soft rounded layer under
 the pointer or the keyboard's current item, hairlines between the groups. Photos, Notes and Find My
-carry their service colours, "Sync now" the accent; the rest are neutral. An item that ends something
+carry their service colours (a colour is a place the item opens); the commands are neutral. An item that ends something
 ("Quit") is quiet until it is the current one, then red. The tray menu opens with a header: the app's
 tile, "Skyfold" and the sync status in its state's colour, as at the top of the panel.
 
@@ -71,9 +71,9 @@ def colours(c: dict[str, str], glass: bool) -> dict[str, QColor]:
 def item_colour(c: dict[str, str], glyph_name: str) -> str | None:
     """The colour an item's tile and icon take, or None for a neutral one: the service colours, as on
     the panel's rows (Photos pink, Drive blue, Notes amber, bookmarks violet), green for Find My (as
-    Apple's own), the accent for the one main action, "Sync now", and amber for "Resume syncing" (the
-    paused state's colour: the way back stands out while syncing is paused)."""
-    return service_color(c, glyph_name) or {"pin": c["ok"], "sync": c["accent_fg"], "play": c["warn"]}.get(glyph_name)
+    Apple's own): a colour is a place the item opens. Commands ("Sync now", "Pause"…) are neutral, but
+    "Resume syncing" is amber (the paused state's colour: the way back stands out while paused)."""
+    return service_color(c, glyph_name) or {"pin": c["ok"], "play": c["warn"]}.get(glyph_name)
 
 
 def _alpha(colour: str | QColor, alpha: float) -> QColor:
