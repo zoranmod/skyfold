@@ -199,3 +199,27 @@ def test_a_short_screen_keeps_the_cards_one_width(qapp, dlg, monkeypatch):  # no
         columns[name] = (page.widget().layout().itemAt(0).widget().width(), page.verticalScrollBar().maximum() > 0)
     assert any(scrolls for _w, scrolls in columns.values())  # (the screen is short enough)
     assert len({w for w, _s in columns.values()}) == 1, columns
+
+
+@pytest.mark.parametrize("height", [1040, 600])
+def test_the_cards_never_change_width_when_the_tab_changes(qapp, dlg, monkeypatch, height):  # noqa: F811
+    """Not even for a moment: a tab's cards are as wide as soon as it shows as after it settles, on
+    every visit (a hidden tab's stale scroll bar once changed them a little on arrival)."""
+    from PySide6.QtCore import QRect
+
+    from skyfold.ui import glow
+
+    monkeypatch.setattr(glow, "animations_on", lambda: False)
+    screen = QApplication.primaryScreen()
+    monkeypatch.setattr(type(screen), "availableGeometry", lambda _s: QRect(0, 0, 1280, height))
+    dlg.show()
+    _settle(qapp)
+    seen = set()
+    for name in list(dlg.PAGES) * 2:
+        dlg.show_page(name)
+        qapp.processEvents()
+        card = dlg.stack.currentWidget().widget().layout().itemAt(0).widget()
+        seen.add((name, "arrival", card.width()))
+        _settle(qapp)
+        seen.add((name, "settled", card.width()))
+    assert len({w for _n, _when, w in seen}) == 1, sorted(seen)

@@ -1165,6 +1165,7 @@ class SettingsDialog(_Dialog):
         self.reset_drive = False
         self._loading = False  # (controls being set from the settings: not a change of the user's)
         self._held = 0  # the tallest the window has been since it opened: it never shrinks while open
+        self._scrolling: set[int] = set()  # tabs seen scrolling while the window is open
         from .glass import Glass, supported
 
         self.glass = self.glass and supported()
@@ -1355,16 +1356,22 @@ class SettingsDialog(_Dialog):
         self._steady_columns()
 
     def _steady_columns(self) -> None:
-        """The cards one width on every tab: a tab that scrolls (a short screen) gives the scroll bar
-        part of its right margin, so its lines wrap where they do on the other tabs."""
+        """The cards one width on every tab, already when a tab arrives: a tab that scrolls (a short
+        screen) gives the scroll bar its room from its right margin. The tab on screen is known by its
+        scroll bar; a hidden tab by its measured height, never by its scroll bar (Qt resizes a hidden
+        page only when it shows, so that range is stale and the cards would change width on arrival).
+        A tab once seen scrolling is remembered while the window is open."""
+        current = self.stack.currentIndex()
         for i in range(self.stack.count()):
             page = self.stack.widget(i)
             if not isinstance(page, QScrollArea) or page.widget() is None or page.widget().layout() is None:
                 continue
+            bar = page.verticalScrollBar()
+            if i == current and bar.maximum() > 0:
+                self._scrolling.add(i)
+            scrolls = i in self._scrolling or self.tab_height(i, self.stack.width()) > self.height()
             lay = page.widget().layout()
             m = lay.contentsMargins()
-            bar = page.verticalScrollBar()
-            scrolls = bar.maximum() > 0 or self.tab_height(i, self.stack.width()) > self.height()
             right = max(0, self.PAGE_MARGIN - bar.sizeHint().width()) if scrolls else self.PAGE_MARGIN
             if m.right() != right:
                 lay.setContentsMargins(m.left(), m.top(), right, m.bottom())
@@ -1391,12 +1398,14 @@ class SettingsDialog(_Dialog):
     def hideEvent(self, e) -> None:  # noqa: N802
         if not e.spontaneous():  # (minimized: kept for its return)
             self._held = 0
+            self._scrolling.clear()
             self._glass.forget()
         super().hideEvent(e)
 
     def _screen_changed(self) -> None:
         """Moved to another screen: the height that screen allows (a shorter one never cuts it off)."""
         self._held = min(self._held, self._limit())
+        self._scrolling.clear()  # (decided again for this screen's height)
         self._fit()
 
     def paintEvent(self, e) -> None:  # noqa: N802
