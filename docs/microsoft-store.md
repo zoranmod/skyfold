@@ -4,6 +4,12 @@ Skyfold goes into the Microsoft Store for free as an MSIX package, the same way 
 Store signs the package and updates it, so no paid code-signing certificate is needed. The GitHub
 zip, its build (.github/workflows/build.yml) and its in-app updater stay exactly as they are.
 
+The product is reserved: **Skyfold**, Store ID `9MZDRTPVZDMZ`
+(https://apps.microsoft.com/detail/9MZDRTPVZDMZ), package family `Adaptiva.Skyfold_qzgrxz4ym7ar0`.
+The manifest's identity is Partner Center's (Name `Adaptiva.Skyfold`, Publisher
+`CN=FD41CF97-E60C-4E48-B904-9A6A3FA83602`, PublisherDisplayName `Adaptiva`). The first Store version
+is 1.4.1, packed from that release's zip.
+
 What is here:
 
 - `packaging/msix/AppxManifest.xml`: the package. Full trust (`runFullTrust`), a startup task, x64,
@@ -12,6 +18,7 @@ What is here:
   `skyfold/ui/sky-tokens.json`). It writes `packaging/msix/Assets`.
 - `packaging/msix/make-msix.ps1`: makes `dist\Skyfold.msix` from `dist\Skyfold` (build.ps1's output).
 - `packaging/msix/store-listing.md`: the listing text and which screenshots to use.
+- `packaging/msix/store-pictures.py` and `store-pictures/`: the seven 1920 x 1080 Store pictures.
 - `skyfold/store.py`: how Skyfold knows it is the Store's copy, and what changes then.
 
 ## Making the package
@@ -128,9 +135,9 @@ Ways to make the extension work later, if wanted (none is done):
 
 ## Before the release that brings the Store version
 
-- [ ] The reserved name and the three identity values in `AppxManifest.xml`.
+- [x] The reserved name and the three identity values in `AppxManifest.xml`.
 - [ ] A test on the laptop (see above), including a logon.
 - [ ] README and the website: a "Microsoft Store" install option with the Store link, the Store
       version's data folder under Privacy, and the browser extension being GitHub-zip only.
-- [ ] The screenshots on 1920 x 1080 (store-listing.md).
+- [x] The screenshots on 1920 x 1080 (store-listing.md).
 - [ ] `make-msix.ps1` on the release build; the owner uploads and submits.

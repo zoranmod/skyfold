@@ -11,7 +11,7 @@ Apple's.
 
 ## Product name (reserved in Partner Center)
 
-Skyfold
+Skyfold (Store ID 9MZDRTPVZDMZ, https://apps.microsoft.com/detail/9MZDRTPVZDMZ)
 
 ## Description (max 10,000 characters)
 
@@ -89,21 +89,18 @@ photo sync, cloud drive, file sync, notes, tray, photos backup, two-way sync
 - System requirements: Windows 10 version 1809 or later, x64.
 - Age rating questionnaire: no violence, no user-generated content shared with others, no purchases.
 
-## Screenshots (PNG, desktop: at least 1366 x 768, up to 10)
+## Screenshots (PNG, 1920 x 1080, all of made-up content)
 
-Made by `SKYFOLD_SHOT_SCALE=2 python tools_screenshots.py <folder>` (all made-up content, nothing
-of the person running it). In this order:
+In packaging/msix/store-pictures/, in this order, made by store-pictures.py from
+`SKYFOLD_SHOT_SCALE=2 SKYFOLD_SHOT_ART=<made-up paintings> python tools_screenshots.py <folder>`:
 
-1. photos-window.png: the Photos window (with `SKYFOLD_SHOT_ART` pointing at the made-up paintings
-   the website's picture used).
-2. notes-window.png: the Notes window.
-3. flyout-dark.png: the tray panel, dark.
-4. drive-folders.png: choosing Drive folders.
-5. first-run.png: the first run, choosing the photos folder.
-6. settings-general.png: Settings.
-7. delete-confirm.png: a big deletion waiting for your OK.
+1. 1-photos.png: Your photos, on your PC.
+2. 2-notes.png: Read your notes.
+3. 3-drive.png: Files, both ways.
+4. 4-panel.png: Quietly in the tray.
+5. 5-safe.png: Nothing lost by surprise.
+6. 6-first-run.png: Your folder, your layout.
+7. 7-settings.png: Your way.
 
-The tray panel, first run, Drive folders, Settings and deletion pictures are window-sized, smaller
-than 1366 x 768: place each on a 1920 x 1080 picture first (as Skyshot's
-packaging/msix/store-pictures.py does). Leave out find-my.png (it shows device names and a map
-link) and update.png (the Store version has no update window).
+Left out: find-my.png (device names and a map link) and update.png (the Store version has no
+update window).

@@ -1,9 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Skyfold's Microsoft Store package. make-msix.ps1 puts the version in ({VERSION}) and packs it
      with the PyInstaller build (dist\Skyfold: Skyfold.exe and _internal) and Assets.
-     Identity Name and Publisher, and PublisherDisplayName, must be exactly what Partner Center shows
-     for the reserved product (Product management > Product identity): see docs/microsoft-store.md.
-     Publisher is the Adaptiva account's (the same as Skyshot's); Name is set once the name is reserved.
+     Identity Name and Publisher, and PublisherDisplayName, are exactly what Partner Center shows for
+     the product "Skyfold" (Store ID 9MZDRTPVZDMZ, Product management > Product identity).
      skyfold/store.py knows the startup task's id. -->
 <Package
   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
