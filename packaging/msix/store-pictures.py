@@ -125,3 +125,16 @@ make("6-first-run.png", "Your folder, your layout",
      "One folder, by year, or by year and month.", "first-run.png")
 make("7-settings.png", "Your way",
      "Light, Dark, OLED and Stealth themes, and changes that apply at once.", "settings-general.png")
+
+
+def hero(name: str, src: str) -> None:
+    """The 16:9 Super hero art shown above the trailer: the Photos window on the backdrop, no title
+    and no logo (Partner Center: it must not include the product's title)."""
+    im = BASE.copy()
+    pic = card(Image.open(shots / src), (1500, 940))
+    im.alpha_composite(pic, ((W - pic.width) // 2, (H - pic.height) // 2))
+    im.convert("RGB").save(out / name)
+    print(name)
+
+
+hero("hero-16x9.png", "photos-window.png")

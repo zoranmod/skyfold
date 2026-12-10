@@ -104,3 +104,11 @@ In packaging/msix/store-pictures/, in this order, made by store-pictures.py from
 
 Left out: find-my.png (device names and a map link) and update.png (the Store version has no
 update window).
+
+## Trailer (Store listings > Trailers and additional assets)
+
+- Video: `site/video/skyfold-16x9.mp4` (1920 x 1080, H.264 + AAC, 48 s; made by
+  marketing/promo-video, all made-up content). Title: "Skyfold in 48 seconds".
+- Thumbnail: `store-pictures/trailer-thumbnail.png` (1920 x 1080, the video's title frame).
+- 16:9 Super hero art: `store-pictures/hero-16x9.png` (1920 x 1080, no title or logo, as Partner
+  Center asks), so the trailer plays at the top of the listing.

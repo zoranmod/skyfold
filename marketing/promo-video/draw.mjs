@@ -208,85 +208,45 @@ function spinIcon(cx, cy, size, color, angle, lw = 1.6) {
   g.restore();
 }
 
-// --- the Skyfold mark (the same geometry as the app's icon, skyfold/ui/icons.py) -------------------
-const CLOUD = [[[0.155, 0.465], 0.155], [[0.31, 0.34], 0.19], [[0.6, 0.25], 0.25], [[0.845, 0.465], 0.155]];
-function upper(c1, r1, c2, r2) {
-  const [x1, y1] = c1, [x2, y2] = c2;
-  const dx = x2 - x1, dy = y2 - y1, d = Math.hypot(dx, dy);
-  const a = (r1 * r1 - r2 * r2 + d * d) / (2 * d);
-  const h = Math.sqrt(Math.max(r1 * r1 - a * a, 0));
-  const mx = x1 + (a * dx) / d, my = y1 + (a * dy) / d;
-  const p1 = [mx + (h * dy) / d, my - (h * dx) / d], p2 = [mx - (h * dy) / d, my + (h * dx) / d];
-  return p1[1] < p2[1] ? p1 : p2;
-}
-function cloudPath(x, y, w) {
-  const cs = CLOUD.map(([[cx, cy], r]) => [[x + cx * w, y + cy * w], r * w]);
-  const f = 0.07 * w;
-  const fil = [];
-  for (let i = 0; i < cs.length - 1; i++) {
-    const [c1, r1] = cs[i], [c2, r2] = cs[i + 1];
-    const fc = upper(c1, r1 + f, c2, r2 + f);
-    const t1 = [c1[0] + ((fc[0] - c1[0]) * r1) / (r1 + f), c1[1] + ((fc[1] - c1[1]) * r1) / (r1 + f)];
-    const t2 = [c2[0] + ((fc[0] - c2[0]) * r2) / (r2 + f), c2[1] + ((fc[1] - c2[1]) * r2) / (r2 + f)];
-    fil.push([fc, t1, t2]);
-  }
-  const bottom = y + 0.62 * w;
-  const ang = (c, p) => Math.atan2(p[1] - c[1], p[0] - c[0]);
-  g.beginPath();
-  let pos = [cs[0][0][0], bottom];
-  g.moveTo(...pos);
-  cs.forEach(([c, r], i) => {
-    const end = i < fil.length ? fil[i][1] : [c[0], bottom];
-    g.arc(c[0], c[1], r, ang(c, pos), ang(c, end), false);
-    if (i < fil.length) {
-      const [fc, t1, t2] = fil[i];
-      g.arc(fc[0], fc[1], f, ang(fc, t1), ang(fc, t2), true);
-      pos = t2;
-    }
+// --- the Skyfold mark: the sync cloud of 1.4 (skyfold/ui/icons.py LOGO_PATH, sky-design logos/skyfold.svg) --
+// On a 64-unit grid: the cloud, and two arrows cut out of it in opposite directions. The gradient is
+// sky-tokens.json logo.gradients.skyfold at stops 0 / 0.55 / 1, bottom left to top right (8,56 → 56,8).
+const LOGO_CLOUD = new Path2D('M17.5 52C8.9 52 3 46.3 3 38.5C3 31.8 7.6 26.3 14 25C16 16.3 23 11 31.6 11C40.5 11 48 16.7 '
+  + '50.4 25C57.1 26.1 61.5 31.4 61.5 38.2C61.5 46.4 55.4 52 47.1 52Z');
+const LOGO_ARROWS = [new Path2D('M15 31L27 21V27H42L36 32H15Z'), new Path2D('M49 37L37 47V41H22L28 36H49Z')];
+const LOGO_STOPS = [[0, '#2f6dff'], [0.55, '#4f9bff'], [1, '#8fd0ff']];
+const LOGO_SCALE = 0.82; // the glyph fills its 64 grid more than the old outline did: the same visual size
+// The mark centred on (cx, cy) in an s-wide square. draw: 0..1 the cloud fades and settles in,
+// arrows: 0..1 the two arrows cut in, one after the other, each sliding the way it points.
+function skyMark(cx, cy, s, _color, { draw = 1, arrows = 1, glow = 0 } = {}) {
+  if (draw <= 0) return;
+  const k = s * LOGO_SCALE * lerp(0.88, 1, easeOut(clamp(draw)));
+  const n = Math.max(8, Math.ceil(k * 3));
+  const oc = document.createElement('canvas');
+  oc.width = oc.height = n;
+  const c = oc.getContext('2d');
+  c.scale(n / 64, n / 64);
+  const grad = c.createLinearGradient(8, 56, 56, 8);
+  LOGO_STOPS.forEach(([at, col]) => grad.addColorStop(at, col));
+  c.fillStyle = grad;
+  c.fill(LOGO_CLOUD);
+  c.globalCompositeOperation = 'destination-out';
+  LOGO_ARROWS.forEach((path, i) => {
+    const p = easeOut(clamp(arrows * 2 - i * 0.6));
+    if (p <= 0) return;
+    c.save();
+    c.globalAlpha = p;
+    c.translate((i === 0 ? -1 : 1) * (1 - p) * 6, 0); // the first points left, the second right
+    c.fill(path);
+    c.restore();
   });
-  g.closePath();
-}
-// The mark centred on (cx, cy), s wide. draw: 0..1 draws the outline on, arrows: 0..1 the arrows.
-function skyMark(cx, cy, s, color = C.blue, { lw = s * 0.045, aw = s * 0.03, draw = 1, arrows = 1, inset = 0.13,
-  glow = 0 } = {}) {
-  const x = cx - s / 2, y = cy - s / 2;
-  const cw = s * (1 - 2 * inset);
-  const top = (s - cw * 0.62) / 2 - s * 0.02;
   g.save();
-  g.lineCap = 'round';
-  g.lineJoin = 'round';
-  g.strokeStyle = color;
+  g.globalAlpha *= easeOut(clamp(draw));
   if (glow) {
-    g.shadowColor = rgba(C.blue, 0.8 * glow);
+    g.shadowColor = rgba(LOGO_STOPS[1][1], 0.7 * glow);
     g.shadowBlur = s * 0.25;
   }
-  g.lineWidth = lw;
-  const len = cw * 3.3;
-  if (draw < 1) g.setLineDash([len * draw, len]);
-  if (draw > 0) {
-    cloudPath(x + s * inset, y + top, cw);
-    g.stroke();
-  }
-  g.setLineDash([]);
-  if (arrows > 0) {
-    const bb = y + top + 0.03 * cw + 0.59 * cw;
-    const hi = bb - cw * 0.4, lo = bb - cw * 0.13, head = cw * 0.075;
-    g.lineWidth = aw;
-    [[cx - cw * 0.1, true], [cx + cw * 0.1, false]].forEach(([ax, down], i) => {
-      const p = easeOut(clamp(arrows * 2 - i * 0.6));
-      if (p <= 0) return;
-      const [a, b] = down ? [hi, lo] : [lo, hi];
-      const bEnd = lerp(a, b, p);
-      g.beginPath();
-      g.moveTo(ax, a);
-      g.lineTo(ax, bEnd);
-      const d = down ? head : -head;
-      g.moveTo(ax - head, bEnd - d);
-      g.lineTo(ax, bEnd);
-      g.lineTo(ax + head, bEnd - d);
-      g.stroke();
-    });
-  }
+  g.drawImage(oc, cx - k / 2, cy - k / 2, k, k);
   g.restore();
 }
 function logoTile(cx, cy, s, r = 0) {
@@ -1142,13 +1102,8 @@ function panel(t, tc, tok) {
   const pct = Math.floor((n / 1284) * 100);
   // the syncing state goes first, then the finished one comes in (never both at once)
   const busy = 1 - smooth(mark(t, tok, 0.12)), ok = smooth(mark(t, tok + 0.1, 0.2));
-  // head: the logo tile, the name, the status line, Settings
-  const lg = g.createLinearGradient(0, 14, 0, 50);
-  lg.addColorStop(0, '#1e293b');
-  lg.addColorStop(1, '#0b1220');
-  fillRR(14, 14, 36, 36, 10, lg);
-  strokeRR(14.5, 14.5, 35, 35, 9.5, 'rgba(255,255,255,0.08)');
-  logoTile(32, 32, 30, 7);
+  // head: the logo (the bare sync cloud since 1.4, no tile), the name, the status line, Settings
+  logoTile(32, 32, 34);
   text('Skyfold', 62, 30, { size: 16, weight: 600, family: DISPLAY });
   withAlpha(busy, () => {
     spinIcon(68, 42, 12, C.accent, t * 5, 2);
@@ -1654,7 +1609,7 @@ function drive(sc) {
   // the link between them, through iCloud
   const up = t > tSave && t < tOk + 0.2, down = t > tOk + 0.5 && t < tOk + 1.3;
   const cx = 470, cy = 26;
-  skyMark(cx, cy, 44, C.blue, { lw: 2.2, aw: 1.6, glow: up || down ? 1 : 0.3 });
+  skyMark(cx, cy, 44, C.blue, { glow: up || down ? 1 : 0.3 });
   const dots = (from, to, phase) => {
     for (let i = 0; i < 5; i++) {
       const q = (t * 1.2 + i / 5) % 1;
@@ -1841,7 +1796,7 @@ function safe(sc) {
   const pcIcon = (x, y) => big('monitor', x, y, C.t2, 50);
   const phoneIcon = (x, y) => big('device', x, y, C.t2, 50);
   const binIcon = (x, y) => big('trash', x, y, C.accent, 48);
-  const cloudBin = (x, y) => skyMark(x, y - 4, 64, C.accent, { lw: 2.4, aw: 1.8 });
+  const cloudBin = (x, y) => skyMark(x, y - 4, 64, C.accent);
   lane(20, 'Deleted on this PC', 'Recently Deleted in iCloud', '30 days to change your mind', 'IMG_2051.HEIC', t1,
     pcIcon, cloudBin);
   lane(146, 'Deleted on the iPhone', 'Recycle Bin on this PC', 'Restore it any time', 'Letter.docx', t2, phoneIcon, binIcon);
