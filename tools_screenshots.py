@@ -428,11 +428,12 @@ def update_window() -> None:
 
     c = use("dark")
     notes = "\n".join([
-        "## Deletions go together", "",
-        "- Photos (or Drive files) deleted one by one on the PC are sent together, 15 seconds after the last one.",
-        "- One notification for all of them, not one each."])
-    rel = Release("1.3.2", notes, "https://github.com/zoranmod/skyfold/releases/tag/v1.3.2", "", "")
-    have, dialogs.VERSION = dialogs.VERSION, "1.3.1"  # (the version before it, as a user would see it)
+        "**Skyfold 1.4.0: a new look, the Sky family's.**", "",
+        "- **A new logo and tray icon**, a blue sync cloud.",
+        "- **Glass you can see through**: the panel, the menu and the notifications.",
+        "- **A new Settings window**: changes apply at once, no Save or Cancel."])
+    rel = Release("1.4.0", notes, "https://github.com/zoranmod/skyfold/releases/tag/v1.4.0", "", "")
+    have, dialogs.VERSION = dialogs.VERSION, "1.3.2"  # (the version before it, as a user would see it)
     try:
         save(dialogs.UpdateDialog(rel, True, c), "update.png")
     finally:
