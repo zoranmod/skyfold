@@ -25,7 +25,7 @@ from .i18n import t
 
 APP_NAME = "Skyfold"
 APP_ID = "Skyfold"
-VERSION = "1.3.1"
+VERSION = "1.4.0"
 
 
 def app_dir() -> Path:

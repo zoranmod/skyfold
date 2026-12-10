@@ -2,7 +2,7 @@
 
 All notable changes to Skyfold are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.4.0] - 2026-12-10
 
 ### Changed
 - **Colours come from the Sky family's design tokens** (`skyfold/ui/sky-tokens.json`, shared with Skyleaf, Skyshot, Skyhome and DisplaySwitch). Two small visible differences come with them: the Dark theme's window is `#1e2127` (was `#1f2228`), and Stealth and OLED Stealth are easier to read: cards stand further apart from the window, text, hints and disabled text are brighter, and a warning is a warm off-white instead of the grey of a plain hint.
@@ -11,6 +11,23 @@ All notable changes to Skyfold are listed here. The format follows [Keep a Chang
 - **Settings is the Sky family's Settings**, as in Skyshot: a glass window with the tabs in a column on the left (the chosen one in the accent colour), the tab's title and a × at the top, and each tab's settings in cards of rows; a screen reader hears which tab is chosen. The window keeps one size on every tab (the tallest tab's), and the text stays where it is when you change the tab. **Changes apply at once**, confirmed by a quiet "Saved" note (not shown when notifications are off or are Windows' own, and never in place of a note that asks for something); there is no Save or Cancel any more. A number is applied once it is a whole number in range, a value set by hand in settings.json stays until its list is changed, and a folder on a drive that is not plugged in only stops a change of that folder. A change that can't be applied, or that you cancel when Skyfold asks about it (a folder that can't be used, iCloud Drive folders that stop syncing), puts the setting back as it was. *Check for updates* and the automatic check are in **About**. Esc or the × closes it.
 - **Notifications are the Sky family's small note**, as in Skyshot: one line of title and one of detail on a 52 px piece of glass in the bottom-right corner of the screen the pointer is on (where Skyshot's appears), with a check when something is done or an "i" for information, and at most one button. One at a time: a new one replaces the one showing, and one of the same kind takes its place. It stays 2.4 seconds and a little longer for a longer text (7 seconds with a button, and as long as the pointer is on it); swipe it to the right to dismiss it. The bell's list is kept on the PC (`notifications.json`), so it is still there after a restart or an update; *Clear* or signing out empties it. New photos show as two of them, small, in place of the tile. Everything still goes to the panel's bell, and Do Not Disturb, full-screen programs and the Windows-notifications setting work as before.
 - **The tray icon's status badge has a shape for each state**, so colour is not the only cue: a turning arc while syncing, two bars when paused, a ring when offline, a square for an error and a triangle when something waits for you. Its colours follow the taskbar, also in Stealth, and change with it.
+- **The tray menu's colours mean a place**: Photos, Notes and Find My keep their colours; commands such as *Sync now*, *Pause* and *Settings* are neutral (*Resume syncing* stays amber while syncing is paused).
+- **A question that deletes or signs out shows that answer as red text**, not a red button, so it never looks like the safe choice (in Stealth it looked the same as the main button).
+- **The update window shows only what is new** in the version, not the download instructions meant for the website; if an update fails, the message is in the error colour, with *Try again* and *Close*.
+- **The photo layouts have one set of names** in the first-run window and in Settings: *One folder*, *By year*, *By year and month*.
+
+### Fixed
+- **A service whose folder Skyfold refused can be turned on.** iCloud Drive, Notes and Bookmarks keep their folder row usable while they are off, so a default folder on a disk that is too small (or not plugged in) can be changed first, and the service turned on after.
+- **Settings left open never puts back an older choice.** It now applies only what you changed in it, so a photos folder chosen meanwhile in the first-run window stays chosen.
+- **A change is used even when settings.json can't be written at that moment** (an antivirus holding the file): Skyfold tries the file again, and tells you if it still can't.
+- **Signing in with another Apple ID empties the bell's list** and closes the notes on screen: they were about the other account.
+- **The download speed limit applies at once**, also during a long first download, instead of when the current pass ends.
+- **Settings' fields no longer change width when you change the tab**, also on a tab that scrolls by a few pixels or with a long Apple ID, and Settings fits a 1080p screen without scrolling.
+
+## [1.3.2] - 2026-12-06
+
+### Changed
+- **Deletions on the PC go together, with one notification.** Photos (or iCloud Drive files) deleted one by one were each sent 4–5 seconds after they were deleted, so every one came with its own notification. Changes on the PC now wait until the folder has been quiet for 15 seconds and are sent together, at the latest 2 minutes after the first of them. The setting *Send deletions on this PC right away* (Settings, Syncing) still decides whether they are sent this way or with the next check.
 
 ## [1.3.1] - 2026-12-06
 
