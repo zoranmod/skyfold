@@ -2,6 +2,11 @@
 
 All notable changes to Skyfold are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.4.1] - 2026-12-10
+
+### Added
+- **Ready for the Microsoft Store.** Skyfold can now also be installed as a Microsoft Store package (`packaging/msix`, see `docs/microsoft-store.md`). That copy is updated by the Store, so its own update check is off and *Check for updates* opens its Store page. It starts with Windows through Windows' *Startup apps* (Skyfold's switch opens that page) and then waits in the tray. Its settings, sign-in and database are in the package's own folder (`%LOCALAPPDATA%\Packages\…\LocalState`), which Windows removes with it. The Safari Bookmarks browser extension can't reach the Store copy (Windows keeps what a Store app writes to the registry to that app), so the extension needs the version from GitHub. The version from GitHub works exactly as before.
+
 ## [1.4.0] - 2026-12-10
 
 ### Changed
