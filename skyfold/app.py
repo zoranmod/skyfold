@@ -13,7 +13,7 @@ from PySide6.QtGui import QCursor, QDesktopServices
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication, QMessageBox, QSystemTrayIcon
 
-from . import auth
+from . import auth, store
 from .config import (APP_ID, APP_NAME, VERSION, LOG_FILE, Settings, migrate_private_files, set_start_with_windows,
                      starts_with_windows)
 from .i18n import t
@@ -391,13 +391,14 @@ class Controller(QObject):
 
         # New versions: asked a minute after start, then once a day (Settings can turn it off). Only
         # the installed app asks by itself (not when run from source, e.g. by the tests). The timers
-        # belong to the panel: they end with it.
+        # belong to the panel: they end with it. The Microsoft Store's copy never asks: the Store
+        # updates it.
         self._release = None
         self._last_msg: str | None = None  # what the last tray message was about (its click opens that)
         self.update_clock = QTimer(f)
         self.update_clock.setInterval(24 * 3600 * 1000)
         self.update_clock.timeout.connect(lambda: self.check_updates(False))
-        if getattr(sys, "frozen", False) and "--selftest" not in sys.argv:
+        if getattr(sys, "frozen", False) and "--selftest" not in sys.argv and not store.packaged():
             QTimer.singleShot(60_000, f, lambda: self.check_updates(False))
             self.update_clock.start()
 
@@ -599,7 +600,12 @@ class Controller(QObject):
 
     # updates ------------------------------------------------------------------
     def check_updates(self, manual: bool = False) -> None:
-        """Ask GitHub for the latest release (only "Skyfold/<version>" is sent). manual: the user asked."""
+        """Ask GitHub for the latest release (only "Skyfold/<version>" is sent). manual: the user asked.
+        The Microsoft Store's copy is updated by the Store: its page there opens instead."""
+        if store.packaged():
+            if manual:
+                store.open_link(store.store_page())
+            return
         if not manual and not self.settings.check_updates:
             return
         from . import updater
@@ -1184,6 +1190,11 @@ class Controller(QObject):
         only; also before signing in, so the extension can say what is missing)."""
         if not getattr(sys, "frozen", False):
             return
+        if store.packaged():
+            # What a packaged program writes under HKCU only it sees, never the browsers: the
+            # registration would only be clutter in the package's private copy of the registry.
+            log.info("Browser extension link: not available in the Microsoft Store version")
+            return
         from . import native_host
 
         try:
@@ -1343,5 +1354,6 @@ def main() -> int:
             conn.readyRead.connect(on_message)
 
     server.newConnection.connect(on_conn)
-    ctl.start(show="--tray" not in sys.argv)
+    # (started with Windows: --tray from the Run entry, or the Store package's startup task)
+    ctl.start(show="--tray" not in sys.argv and not store.started_at_logon())
     return app.exec()

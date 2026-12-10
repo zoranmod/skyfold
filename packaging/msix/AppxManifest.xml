@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Skyfold's Microsoft Store package. make-msix.ps1 puts the version in ({VERSION}) and packs it
+     with the PyInstaller build (dist\Skyfold: Skyfold.exe and _internal) and Assets.
+     Identity Name and Publisher, and PublisherDisplayName, must be exactly what Partner Center shows
+     for the reserved product (Product management > Product identity): see docs/microsoft-store.md.
+     Publisher is the Adaptiva account's (the same as Skyshot's); Name is set once the name is reserved.
+     skyfold/store.py knows the startup task's id. -->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap desktop rescap">
+
+  <Identity
+    Name="Adaptiva.Skyfold"
+    Publisher="CN=FD41CF97-E60C-4E48-B904-9A6A3FA83602"
+    Version="{VERSION}"
+    ProcessorArchitecture="x64" />
+
+  <Properties>
+    <DisplayName>Skyfold</DisplayName>
+    <PublisherDisplayName>Adaptiva</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="en-us" />
+  </Resources>
+
+  <Applications>
+    <Application Id="Skyfold" Executable="Skyfold.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements
+        DisplayName="Skyfold"
+        Description="Photos, files and notes kept in folders on your PC"
+        BackgroundColor="transparent"
+        Square150x150Logo="Assets\Square150x150Logo.png"
+        Square44x44Logo="Assets\Square44x44Logo.png">
+        <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" />
+      </uap:VisualElements>
+      <Extensions>
+        <!-- Starting with Windows: on once Skyfold has been opened; the user turns it off and on in
+             Settings > Apps > Startup (Skyfold's switch opens that page). Windows starts it without
+             arguments, so Skyfold asks how it was started (store.started_at_logon) and stays in the tray. -->
+        <desktop:Extension Category="windows.startupTask" Executable="Skyfold.exe" EntryPoint="Windows.FullTrustApplication">
+          <desktop:StartupTask TaskId="SkyfoldStartup" Enabled="true" DisplayName="Skyfold" />
+        </desktop:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>

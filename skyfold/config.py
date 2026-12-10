@@ -3,6 +3,11 @@
 Settings live in a `data` folder next to the app (or in %LOCALAPPDATA%\\Skyfold\\data when the app
 folder can't be written, e.g. under Program Files). The Apple session, sync database and log always
 live in %LOCALAPPDATA%\\Skyfold, so they never leave this PC.
+
+The Microsoft Store's copy (skyfold/store.py) keeps all of them in its package's own folder,
+%LOCALAPPDATA%\\Packages\\<family name>\\LocalState: its install folder is read-only, and the new
+files it wrote to %LOCALAPPDATA%\\Skyfold would be redirected by Windows to a hidden copy anyway,
+mixed with the files a GitHub copy left there.
 """
 
 from __future__ import annotations
@@ -15,6 +20,7 @@ import sys
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
+from . import store
 from .i18n import t
 
 APP_NAME = "Skyfold"
@@ -56,7 +62,13 @@ APP_IN_CLOUD = cloud_service(APP_DIR)
 # (Choosing the place from what the program's path looks like broke after a reboot: when Skyfold
 # started before iCloud Drive, its path didn't look like a cloud folder, so it looked for its
 # session somewhere else and appeared signed out with an empty database.)
-PRIVATE_DIR = Path(os.environ.get("LOCALAPPDATA") or (Path.home() / "AppData" / "Local")) / APP_ID
+def _private_dir() -> Path:
+    local = Path(os.environ.get("LOCALAPPDATA") or (Path.home() / "AppData" / "Local"))
+    family = store.family_name()
+    return local / "Packages" / family / "LocalState" if family else local / APP_ID
+
+
+PRIVATE_DIR = _private_dir()
 SESSION_DIR = PRIVATE_DIR / "session"
 STATE_DB = PRIVATE_DIR / "state.sqlite3"
 LOG_FILE = PRIVATE_DIR / "skyfold.log"
@@ -64,6 +76,8 @@ LOG_FILE = PRIVATE_DIR / "skyfold.log"
 
 def _data_dir() -> Path:
     """Settings next to the app (portable), unless that folder can't be written (Program Files…)."""
+    if store.packaged():  # (a package's install folder is read-only: not even tried)
+        return PRIVATE_DIR / "data"
     here = APP_DIR / "data"
     # pytest and its child interpreters must not probe or read a developer's portable data.
     test_data = os.environ.get("_SKYFOLD_TEST_DATA_DIR")
@@ -482,7 +496,10 @@ def starts_with_windows(setting: bool) -> bool:
     """Whether Windows really starts this copy of Skyfold. Skyfold never rewrites the entry by itself
     (a program that keeps re-adding itself to Run looks like malware to antivirus programs), so an
     entry that points at an older copy or was removed shows as off, and switching it on in Settings
-    writes it again. Outside the packaged app only the setting counts."""
+    writes it again. Outside the packaged app only the setting counts. The Store's copy starts through
+    its package's startup task, which only the user turns on and off (Settings > Apps > Startup)."""
+    if store.packaged():
+        return store.startup_task_on()
     if sys.platform != "win32" or not getattr(sys, "frozen", False):
         return setting
     current, wanted = _start_entry()
@@ -491,7 +508,11 @@ def starts_with_windows(setting: bool) -> bool:
 
 def set_start_with_windows(enabled: bool) -> None:
     """Toggle the per-user autostart entry (HKCU Run). Only on Windows, only when frozen, and only
-    when the user changes it in Settings: never on its own at start."""
+    when the user changes it in Settings: never on its own at start. The Store's copy can't switch its
+    startup task by itself (Windows leaves that to the user): Windows' Startup page opens instead."""
+    if store.packaged():
+        store.open_link(store.STARTUP_SETTINGS)
+        return
     if sys.platform != "win32":
         return
     import winreg

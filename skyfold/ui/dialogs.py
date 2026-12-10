@@ -40,7 +40,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import auth
+from .. import auth, store
 from ..config import APP_IN_CLOUD, APP_NAME, FOLDER_STRUCTURES, PRIVATE_DIR, VERSION, Settings, check_photos_dir, default_photos_dir, \
     starts_with_windows
 from ..i18n import t
@@ -1665,8 +1665,9 @@ class SettingsDialog(_Dialog):
 
         win = self._group(lay, t("Windows"))
         self.autostart = self._switch(starts_with_windows(self.s.start_with_windows))
-        self._setting(win, "power", t("Start with Windows"), t("Skyfold waits quietly in the system tray."),
-                      self.autostart)
+        self._setting(win, "power", t("Start with Windows"),
+                      t("Turned on and off in Windows' Startup apps.") if store.packaged()
+                      else t("Skyfold waits quietly in the system tray."), self.autostart)
         self.notif = Combo()
         self.notif.addItem(t("Skyfold's own"), "skyfold")
         self.notif.addItem(t("Windows' own"), "windows")
@@ -1970,7 +1971,12 @@ class SettingsDialog(_Dialog):
         row.addWidget(check, 0, Qt.AlignVCenter)
         lay.addWidget(head)
         self.updates = self._switch(self.s.check_updates)
-        self._setting(about, "download", t("Check for new versions of Skyfold"), None, self.updates)
+        if store.packaged():  # (the Store keeps its copy up to date: nothing to switch; the button opens it)
+            self.updates.setParent(self)
+            self.updates.hide()
+            self._setting(about, "download", t("Updates"), t("The Microsoft Store keeps Skyfold up to date."))
+        else:
+            self._setting(about, "download", t("Check for new versions of Skyfold"), None, self.updates)
 
         where = self._group(lay, t("Where your data is"))
         from .. import config
