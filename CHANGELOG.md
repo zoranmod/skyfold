@@ -12,6 +12,11 @@ All notable changes to Skyfold are listed here. The format follows [Keep a Chang
 - **Notifications are the Sky family's small note**, as in Skyshot: one line of title and one of detail on a 52 px piece of glass in the bottom-right corner of the screen the pointer is on (where Skyshot's appears), with a check when something is done or an "i" for information, and at most one button. One at a time: a new one replaces the one showing, and one of the same kind takes its place. It stays 2.4 seconds and a little longer for a longer text (7 seconds with a button, and as long as the pointer is on it); swipe it to the right to dismiss it. The bell's list is kept on the PC (`notifications.json`), so it is still there after a restart or an update; *Clear* or signing out empties it. New photos show as two of them, small, in place of the tile. Everything still goes to the panel's bell, and Do Not Disturb, full-screen programs and the Windows-notifications setting work as before.
 - **The tray icon's status badge has a shape for each state**, so colour is not the only cue: a turning arc while syncing, two bars when paused, a ring when offline, a square for an error and a triangle when something waits for you. Its colours follow the taskbar, also in Stealth, and change with it.
 
+## [1.3.2] - 2026-12-06
+
+### Changed
+- **Deletions on the PC go together, with one notification.** Photos (or iCloud Drive files) deleted one by one were each sent 4–5 seconds after they were deleted, so every one came with its own notification. Changes on the PC now wait until the folder has been quiet for 15 seconds and are sent together, at the latest 2 minutes after the first of them. The setting *Send deletions on this PC right away* (Settings, Syncing) still decides whether they are sent this way or with the next check.
+
 ## [1.3.1] - 2026-12-06
 
 ### Fixed

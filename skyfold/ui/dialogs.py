@@ -1656,7 +1656,7 @@ class SettingsDialog(_Dialog):
                       self.threshold)
         self.instant = self._switch(self.s.instant_local_deletes)
         self._setting(sync, "trash", t("Send PC deletions right away"),
-                      t("Otherwise with the next check."), self.instant)
+                      t("Sent together after 15 quiet seconds, else with the next check."), self.instant)
         self.upbuf = Combo()
         self.upbuf.addItem(t("Automatic"), 0)
         self.upbuf.addItem(t("Fixed 8 MB"), 8)

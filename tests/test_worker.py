@@ -175,9 +175,13 @@ def test_worker_offline_then_recovers(qt, monkeypatch):
     assert pump(lambda: states and states[-1][0] == "idle"), states
 
 
-def test_pc_delete_goes_to_icloud_without_pressing_sync(qt):
+def test_pc_delete_goes_to_icloud_without_pressing_sync(qt, monkeypatch):
     """Regression: the folder is created by the first sync (first run), so the folder watcher
-    must start afterwards; deleting a file then reaches iCloud on its own within seconds."""
+    must start afterwards; deleting a file then reaches iCloud on its own once the folder is quiet
+    (15 s in the app; 1 s here)."""
+    from skyfold import worker as worker_mod
+
+    monkeypatch.setattr(worker_mod, "QUIET_SECONDS", 1)
     app, w, th, d, remote, root, states, pend, notes = qt
     assert not root.exists()
     th.start()
