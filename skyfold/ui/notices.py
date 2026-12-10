@@ -308,6 +308,7 @@ class NoticesPage(QWidget):
         root.addLayout(head)
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
+        self.scroll.setFocusPolicy(Qt.NoFocus)  # (no empty Tab stop)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.scroll.setFrameShape(QFrame.NoFrame)
         self.scroll.setStyleSheet("QScrollBar:vertical { width: 6px; margin: 0; }")  # slim, as the panel's list

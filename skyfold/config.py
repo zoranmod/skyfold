@@ -364,9 +364,9 @@ def check_photos_dir(path: str) -> tuple[str | None, str | None]:
     return None, None
 
 FOLDER_STRUCTURES = {
-    "flat": "All in one folder",  # English keys; translated with t() where shown
-    "year": "Year",
-    "year_month": "Year / Month",
+    "flat": "One folder",  # English keys; translated with t() where shown (the same words as first run)
+    "year": "By year",
+    "year_month": "By year and month",
 }
 
 

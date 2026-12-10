@@ -231,7 +231,10 @@ def _latest_from_api(get) -> Release | None:
 
 def whats_new(notes: str) -> str:
     """The release notes without their download instructions (the app does that part itself)."""
-    return re.sub(r"(?ms)^#{2,4}[ \t]*Download[^\n]*\n.*?(?=^---|^#{1,4}[ \t]|\Z)", "", notes or "").strip()
+    text = re.sub(r"(?ms)^#{2,4}[ \t]*Download[^\n]*\n.*?(?=^---|^#{1,4}[ \t]|\Z)", "", notes or "")
+    # (the paragraphs for someone downloading by hand: an update in the app needs none of them)
+    text = re.sub(r"(?m)^(Download `|To check the download|Windows Defender may flag)[^\n]*(\n[^\n]+)*\n?", "", text)
+    return re.sub(r"\n{3,}", "\n\n", text).strip()
 
 
 def can_install(app_dir: Path = APP_DIR) -> bool:

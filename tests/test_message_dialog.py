@@ -86,8 +86,8 @@ def test_the_delete_question_is_the_glass_message_with_a_red_delete_and_cancel_f
         assert "Recycle Bin" in box.text.text() and "30 days" in box.text.text()
         delete, cancel = box.button("delete"), box.button("cancel")
         assert delete.text() == "Delete" and cancel.text() == "Cancel"
-        red = theme.accent_fill(theme.LIGHT["stop"], 0.80)
-        assert red in delete.styleSheet() and theme.LIGHT["stop_text"] in delete.styleSheet()
+        assert theme.LIGHT["err_text"] in delete.styleSheet()  # red text, never a red fill (DESIGN §3)
+        assert theme.accent_fill(theme.LIGHT["stop"], 0.80) not in delete.styleSheet()
         assert cancel.isDefault() and not delete.isDefault()
         assert box.focusWidget() is cancel
         assert delete.x() > cancel.x()  # the answers on the right, in the footer band
@@ -242,9 +242,9 @@ def test_every_kind_draws_its_tile_in_every_theme(app, mode):
         try:
             image = box.tile.pixmap().toImage()
             assert image.pixelColor(image.width() // 2, image.height() // 6).alpha() > 0  # the tinted tile
-            assert c["stop_text"] in box.button("go").styleSheet()
+            assert c["err_text"] in box.button("go").styleSheet()
             box.apply_palette(theme.DARK)  # the theme changed while it was open
-            assert theme.DARK["stop_text"] in box.button("go").styleSheet()
+            assert theme.DARK["err_text"] in box.button("go").styleSheet()
         finally:
             box.deleteLater()
 

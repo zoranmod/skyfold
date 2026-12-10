@@ -602,16 +602,14 @@ class MessageDialog(_Dialog):
         # under a title the text is the quiet part; alone it is the message itself
         quiet = self.heading is not None or self.detail is not None
         self.text.setStyleSheet(f"QLabel {{ font-size: 10.5pt; color: {c['muted'] if quiet else c['text']}; }}")
-        a, e, h = (0.80, 0.85, 0.92) if self.glass else (1.0, 1.0, 1.0)  # (see-through over the glass, as Primary)
+        # The destructive answer (Delete, Sign out) is the normal button with red text and a red layer
+        # under the pointer (DESIGN §3), never a red fill: in Stealth the fill was the primary's colour.
         for key, b in self._buttons.items():
             if self._styles[key] != "danger":
                 continue
             b.setStyleSheet(
-                f"QPushButton {{ color: {c['stop_text']}; background: {accent_fill(c['stop'], a)};"
-                f" {accent_edges(c['stop'], e)} font-weight: 600; }}"
-                f"QPushButton:hover {{ background: {accent_fill(c['stop_hover'], h)}; {accent_edges(c['stop_hover'], h)} }}"
-                f"QPushButton:pressed {{ background: {c['stop_pressed']}; border-color: {c['stop_pressed']}; }}"
-                f"QPushButton:focus {{ border: 2px solid {c['text']}; }}")
+                f"QPushButton {{ color: {c['err_text']}; }}"
+                f"QPushButton:hover {{ background: {c['err_bg']}; border-color: {c['err_border']}; }}")
 
     def _base_sheet(self) -> str:
         """The app's style sheet when the app has none yet (a message at start-up)."""
@@ -884,6 +882,7 @@ class LoginDialog(_Dialog):
         # the fields scroll when the screen is small; the buttons always stay visible
         self._scroll = QScrollArea()
         self._scroll.setWidgetResizable(True)
+        self._scroll.setFocusPolicy(Qt.NoFocus)  # (no empty Tab stop)
         self._scroll.setFrameShape(QFrame.NoFrame)
         self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self._login_body = QWidget()
@@ -1023,6 +1022,7 @@ class LoginDialog(_Dialog):
             if step.needs_code:
                 self._bring_forward()  # Apple has just sent the code: this window must be in sight
                 self.code_info.setText(step.notice)
+                self.hero.set_text(t("Enter the code"), t("Apple sent a 6-digit code to your devices."), 2)
                 # only the code page is left in the stack
                 self._page1 = self.pages.widget(0)
                 self.pages.removeWidget(self._page1)
@@ -1165,7 +1165,7 @@ class SettingsDialog(_Dialog):
         self.reset_drive = False
         self._loading = False  # (controls being set from the settings: not a change of the user's)
         self._held = 0  # the tallest the window has been since it opened: it never shrinks while open
-        self._scrolling: set[int] = set()  # tabs seen scrolling while the window is open
+        self.before = self.s.copy()  # the settings before the last change applied here
         from .glass import Glass, supported
 
         self.glass = self.glass and supported()
@@ -1258,6 +1258,7 @@ class SettingsDialog(_Dialog):
         self._tab_changed(self.nav.current)
 
     def _tab_changed(self, index: int) -> None:
+        self._steady_columns()  # (before the tab shows: its cards are their width from the first frame)
         self.stack.setCurrentIndex(index)
         self.tab_title.setText(self.nav.tabs[index][0] if self.nav.tabs else "")
         self._fit(animate=self.isVisible())
@@ -1267,8 +1268,8 @@ class SettingsDialog(_Dialog):
         page = self.stack.widget(self.stack.currentIndex() if index is None else index)
         body = page.widget() if isinstance(page, QScrollArea) else page
         # (wrapped lines: the height for the page's real width, less a scroll bar that may show)
-        if width is None:  # (the page's width without a scroll bar: the cards are that wide on every tab)
-            width = self.stack.width() if self.isVisible() else self.width() - self.nav.width()
+        if width is None:  # (the body's fixed width: the page less the scroll bar's room, on every tab)
+            width = self._body_width()
         if body is None:
             need = self.HEADER
         elif body.layout() is not None and body.layout().hasHeightForWidth():
@@ -1340,7 +1341,7 @@ class SettingsDialog(_Dialog):
             return
         lay = page.widget().layout()
         if lay is not None and lay.hasHeightForWidth():
-            target = self.window_height(self.stack.width())
+            target = self.window_height()
             if abs(target - self.height()) > 1:
                 self._set_height(target)
                 QTimer.singleShot(0, self, self._unscroll)  # (once the page is laid out at the new height)
@@ -1355,24 +1356,31 @@ class SettingsDialog(_Dialog):
             self._set_height(min(self._limit(), self.height() + extra))
         self._steady_columns()
 
+    def _gutter(self) -> int:
+        """The scroll bar's room, kept free on every tab whether it scrolls or not."""
+        page = self.stack.widget(0)
+        return page.verticalScrollBar().sizeHint().width() if isinstance(page, QScrollArea) else 0
+
+    def _body_width(self) -> int:
+        page = self.stack.width() if self.isVisible() else self.width() - self.nav.width()
+        return max(1, page - self._gutter())
+
     def _steady_columns(self) -> None:
-        """The cards one width on every tab, already when a tab arrives: a tab that scrolls (a short
-        screen) gives the scroll bar its room from its right margin. The tab on screen is known by its
-        scroll bar; a hidden tab by its measured height, never by its scroll bar (Qt resizes a hidden
-        page only when it shows, so that range is stale and the cards would change width on arrival).
-        A tab once seen scrolling is remembered while the window is open."""
-        current = self.stack.currentIndex()
+        """The cards one width on every tab, always, whatever scrolls: each tab's body is the page's width
+        less the scroll bar's room (that room is part of its right margin when nothing scrolls), so a
+        scroll bar coming or going never moves a card or a control. (Deciding it from whether a tab
+        scrolls was wrong for a moment on a tab that scrolled by a few pixels, and on arrival.)"""
+        width, gutter = self._body_width(), self._gutter()
         for i in range(self.stack.count()):
             page = self.stack.widget(i)
             if not isinstance(page, QScrollArea) or page.widget() is None or page.widget().layout() is None:
                 continue
-            bar = page.verticalScrollBar()
-            if i == current and bar.maximum() > 0:
-                self._scrolling.add(i)
-            scrolls = i in self._scrolling or self.tab_height(i, self.stack.width()) > self.height()
-            lay = page.widget().layout()
+            body = page.widget()
+            if body.maximumWidth() != width:
+                body.setMaximumWidth(width)
+            lay = body.layout()
             m = lay.contentsMargins()
-            right = max(0, self.PAGE_MARGIN - bar.sizeHint().width()) if scrolls else self.PAGE_MARGIN
+            right = max(0, self.PAGE_MARGIN - gutter)
             if m.right() != right:
                 lay.setContentsMargins(m.left(), m.top(), right, m.bottom())
 
@@ -1393,25 +1401,28 @@ class SettingsDialog(_Dialog):
 
             round_corners(self)
         else:
+            from .flyout import round_corners
+
+            round_corners(self)  # (Windows 11: rounded, with its edge and shadow, also without glass)
             self._match_frame()
 
     def hideEvent(self, e) -> None:  # noqa: N802
         if not e.spontaneous():  # (minimized: kept for its return)
             self._held = 0
-            self._scrolling.clear()
             self._glass.forget()
         super().hideEvent(e)
 
     def _screen_changed(self) -> None:
         """Moved to another screen: the height that screen allows (a shorter one never cuts it off)."""
         self._held = min(self._held, self._limit())
-        self._scrolling.clear()  # (decided again for this screen's height)
         self._fit()
 
     def paintEvent(self, e) -> None:  # noqa: N802
         p = QPainter(self)
         if not (self.glass and self._glass.paint(p, self, self.c)):
             p.fillRect(self.rect(), QColor(self.c["bg"]))
+            p.setPen(QColor(self.c["border"]))  # (a frameless window's edge where Windows draws none)
+            p.drawRect(self.rect().adjusted(0, 0, -1, -1))
 
     def changeEvent(self, e) -> None:  # noqa: N802
         QDialog.changeEvent(self, e)
@@ -1686,7 +1697,11 @@ class SettingsDialog(_Dialog):
         out.setObjectName("Danger")
         out.setEnabled(bool(self.s.apple_id))
         out.clicked.connect(self._sign_out)
-        row = self._setting(acc, "cloud", self.s.apple_id or t("Not signed in"),
+        from .settings_parts import ElidedLabel
+
+        who = ElidedLabel(self.s.apple_id or t("Not signed in"))  # (a long Apple ID never widens the tab)
+        who.setObjectName("RowLabel")
+        row = self._setting(acc, "cloud", who,
                             t("Forgets this PC's sign-in to iCloud. Your files stay where they are."), out)
         from .. import avatar
         from .settings_parts import Avatar
@@ -1729,11 +1744,11 @@ class SettingsDialog(_Dialog):
 
         dele = self._group(lay, t("Deleting"))
         self.del_pc = self._switch(self.s.delete_cloud_to_pc)
-        self._setting(dele, "trash", t("Deleted on the phone → delete on this PC too"),
+        self._setting(dele, "trash", t("Deleted in iCloud → delete on this PC too"),
                       t("The file goes to the Recycle Bin, where it can be restored."), self.del_pc)
         self.del_cloud = self._switch(self.s.delete_pc_to_cloud)
         self._setting(dele, "trash", t("Deleted on this PC → delete in iCloud too"),
-                      t("The photo goes to 'Recently Deleted' on the phone and can be restored for 30 days."),
+                      t("The photo goes to 'Recently Deleted' in iCloud Photos and can be restored for 30 days."),
                       self.del_cloud)
         self._link_card(dele, "download", t("Bring back photos I deleted only on this PC"),
                         t("Downloads again the photos deleted on this PC while deleting in iCloud was off."),
@@ -1746,13 +1761,13 @@ class SettingsDialog(_Dialog):
             lay, "folder", t("iCloud Drive"),
             t("Keeps a folder on this PC and your iCloud Drive the same, in both directions."), self.s.drive_enabled)
 
+        # (the folder and which folders stay usable while Drive is off: a default folder that is refused
+        # when turning Drive on - too small, unplugged, overlapping - is changed first, then Drive turned on)
         self.drive_cards: list[QWidget] = []
         fold = self._group(lay, t("Drive folder"))
-        self.drive_cards.append(fold.parentWidget())
         self.drive_dir = self._folder_card(fold, self.s.drive_dir, t("Choose a folder for iCloud Drive"))
 
         which = self._group(lay, t("Folders"))
-        self.drive_cards.append(which.parentWidget())
         self.folders_text = _label("", "SetTitle", True)
         choose = QPushButton(t("Choose folders…"))
         choose.setCursor(Qt.PointingHandCursor)
@@ -1796,9 +1811,7 @@ class SettingsDialog(_Dialog):
                           t("Each note is an HTML file with its pictures and attachments, in the same folders as in Notes."),
                           t("Notes deleted on your devices are moved to the Recycle Bin here."),
                           t("Locked notes can't be read; they are only listed.")))
-        lay.addStretch(1)
-        self.notes_on.toggled.connect(self.notes_card.setEnabled)
-        self.notes_card.setEnabled(self.notes_on.isChecked())
+        lay.addStretch(1)  # (the folder stays usable while Notes is off: chosen first, then Notes turned on)
 
     def _build_bookmarks(self) -> None:
         lay = self._page(t("Bookmarks"), "bookmark")
@@ -1820,9 +1833,7 @@ class SettingsDialog(_Dialog):
         info = self._group(lay, t("Good to know"))
         self._info(info, (t("One-way: bookmarks you add in your browser don't go to Safari."),
                           t("Deleted bookmarks, tab groups and the Reading List are left out.")))
-        lay.addStretch(1)
-        self.bookmarks_on.toggled.connect(self.bookmarks_card.setEnabled)
-        self.bookmarks_card.setEnabled(self.bookmarks_on.isChecked())
+        lay.addStretch(1)  # (the folder stays usable while Bookmarks is off)
 
     def drive_estimate(self) -> int | None:
         """Apple's "Docs" storage category: iCloud Drive plus app documents (a slight overestimate)."""
@@ -2083,7 +2094,7 @@ class SettingsDialog(_Dialog):
         """Validate a folder change. Returns None to abort, True if it changed, False if not.
         A folder that did not change is not checked again: a drive unplugged for now never blocks
         another setting (the sync itself waits for the drive)."""
-        if Path(new_dir) == Path(old_dir):
+        if Path(new_dir.strip()) == Path((old_dir or "").strip()):
             return False
         error, warning = check_photos_dir(new_dir)
         if error:
@@ -2162,6 +2173,7 @@ class SettingsDialog(_Dialog):
         """Apply what the controls say now. A change that was refused or cancelled (a folder that can't
         be used, a question answered with Cancel) puts the controls back as they were."""
         self._soon.stop()
+        self.before = self.s.copy()  # (the app applies only what this change made different)
         if self._try_apply():
             self._remember_shown()
             self.changed.emit()
@@ -2211,8 +2223,6 @@ class SettingsDialog(_Dialog):
             self._loading = False
         self._remember_shown()
         self._drive_enabled_changed(self.drive_on.isChecked())
-        self.notes_card.setEnabled(self.notes_on.isChecked())
-        self.bookmarks_card.setEnabled(self.bookmarks_on.isChecked())
 
     def _try_apply(self) -> bool:
         self.drive_trash = []  # (worked out again from the choice saved now; an earlier attempt's is void)
@@ -3121,6 +3131,7 @@ class FolderSetupDialog(_Dialog):
         # the steps scroll when the screen is small; the buttons always stay visible
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
+        scroll.setFocusPolicy(Qt.NoFocus)  # (no empty Tab stop)
         scroll.setFrameShape(QFrame.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.steps = QStackedWidget()
@@ -3297,7 +3308,7 @@ class FolderSetupDialog(_Dialog):
 
     def _browse(self) -> None:
         start = self.path.text() if Path(self.path.text()).exists() else str(Path.home() / "Pictures")
-        d = QFileDialog.getExistingDirectory(self, t("Choose a folder for the gallery"), start)
+        d = QFileDialog.getExistingDirectory(self, t("Choose a folder for photos"), start)
         if d:
             self.path.setText(str(Path(d)))
 
@@ -3611,8 +3622,7 @@ class UpdateDialog(_Dialog):
             if self._cancel:
                 return
             log.warning("Update failed: %s", msg)
-            self.status.setText(t("The update couldn't be done: {error}", error=msg))
-            self.go.setEnabled(True)
+            self._failed(t("The update couldn't be done: {error}", error=msg))
 
         from .. import provenance
 
@@ -3622,7 +3632,16 @@ class UpdateDialog(_Dialog):
 
     def install_failed(self, msg: str) -> None:
         """The new version couldn't be handed over: the window can try again."""
+        self._failed(msg)
+
+    def _failed(self, msg: str) -> None:
+        """A failure in the error colour (not a quiet hint), and the buttons say what they do now."""
         self.status.setText(msg)
+        self.status.setObjectName("ErrorText")
+        self.status.style().unpolish(self.status)
+        self.status.style().polish(self.status)
+        self.go.setText(t("Try again"))
+        self.later.setText(t("Close"))
         self.go.setEnabled(True)
 
     def _moved(self, done: int, total: int) -> None:

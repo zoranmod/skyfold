@@ -334,6 +334,8 @@ class SettingsTabs(QWidget):
         i = self._at(e.position())
         if i >= 0 and e.button() == Qt.LeftButton:
             self.set_current(i)
+        else:
+            e.ignore()  # (the logo and "Skyfold / Settings" move the window, as the rest of its top does)
 
     def keyPressEvent(self, e) -> None:  # noqa: N802
         self._keyboard = True

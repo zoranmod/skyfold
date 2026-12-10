@@ -885,6 +885,12 @@ class Controller(QObject):
                 _close_stale_settings(self)  # it shows the other account's settings
             if self.settings.apple_id and apple_id.lower() != self.settings.apple_id.lower():
                 Controller._drop_bookmarks_copy(self)  # the other account's bookmarks: never this one's
+                notices = getattr(self, "notices", None)
+                if notices is not None:
+                    notices.clear()  # the bell's list was about the other account
+                toasts = getattr(self, "toasts", None)
+                if toasts is not None:
+                    toasts.close_all()
                 turned_off = [t("Photos")] + [name for on, name in ((self.settings.drive_enabled, t("iCloud Drive")),
                                                                     (self.settings.notes_enabled, t("Notes"))) if on]
                 self.settings.drive_enabled = False
@@ -943,7 +949,20 @@ class Controller(QObject):
                 # Another Apple ID signed in (or out) while this window was open: what it shows belongs
                 # to the other account - its folders, its choices. Nothing of it is applied.
                 return
-            new = dlg.result_settings()
+            after, before = dlg.result_settings(), getattr(dlg, "before", None)
+            if before is None:
+                new = after
+            else:
+                # Only what this change made different, onto the settings as they are now: something
+                # changed elsewhere while the window was open (the first-run folder window, a confirmed
+                # folder) is never written back with the window's older copy.
+                import copy as _copy
+                import dataclasses
+
+                new = self.settings.copy()
+                for f in dataclasses.fields(after):
+                    if getattr(after, f.name) != getattr(before, f.name):
+                        setattr(new, f.name, _copy.deepcopy(getattr(after, f.name)))
             new.apple_id = self.settings.apple_id  # who is signed in is decided by signing in, never here
             if new.start_with_windows != starts_with_windows(self.settings.start_with_windows):
                 try:
@@ -960,8 +979,17 @@ class Controller(QObject):
             theme_changed = new.theme != self.settings.theme
             tray_changed = new.tray_icon != self.settings.tray_icon
             self.settings = new
-            self.settings.save()
+            try:
+                self.settings.save()
+            except OSError as exc:  # (an antivirus or indexer holding settings.json for a moment)
+                log.warning("Settings could not be saved: %s", exc)
+                QTimer.singleShot(1500, self._save_settings_again)
             self.req.applySettings.emit(self.settings.copy(), dlg.reset_state, dlg.reset_drive)
+            # The download limit at once, also during a long pass (the worker applies the rest after it):
+            # a plain number the transfers read, as worker.cancel() is called from here too.
+            from .engine import THROTTLE
+
+            THROTTLE.rate = max(0, int(self.settings.speed_limit_mb or 0)) * 1_000_000
             self._browser_link()
             if dlg.drive_trash:
                 self.req.trashDrivePaths.emit(list(dlg.drive_trash))
@@ -979,6 +1007,16 @@ class Controller(QObject):
         dlg.signOut.connect(self.sign_out)
         dlg.restoreExcluded.connect(lambda: self.req.restoreExcluded.emit())
         self._show_dialog("settings", dlg)
+
+    def _save_settings_again(self) -> None:
+        """settings.json could not be written a moment ago: once more, and the user is told if it still fails
+        (the change is in use now, but would be gone at the next start)."""
+        try:
+            self.settings.save()
+        except OSError as exc:
+            log.error("Settings could not be saved: %s", exc)
+            warn(None, APP_NAME, t("Your settings could not be saved: {error}\n\nThey are in use now, but "
+                                   "Skyfold will start with the old ones next time.", error=exc))
 
     def _on_account_changed(self, apple_id: str) -> None:
         """Another Apple ID (or none): its notes are never left on screen. The same Apple ID signing in

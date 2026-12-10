@@ -2,7 +2,7 @@
 
 * ``ToastCard`` - one note: 52 px of the family's glass, radius 14, a tile with a check or an "i" (or two
   of the new photos), a title, one line of detail and at most one button. It draws itself, shadow and all.
-* ``Toasts`` - one note at a time, bottom centre of the screen the pointer is on, 26 px above the taskbar;
+* ``Toasts`` - one note at a time, bottom right of the screen the pointer is on, above the taskbar;
   it fades in (140 ms), stays 2.4 s + 35 ms a character (7 s with a button; while the pointer is on it),
   fades out (240 ms); swiped to the right it goes. Quiet while Windows says so (Do Not Disturb / Focus,
   a full-screen game, video or presentation).
@@ -346,7 +346,8 @@ class ToastCard(QWidget):
         if self.glass:
             from .glass import kind_of
 
-            img = self._glass.image(QRect(self.mapToGlobal(r.topLeft().toPoint()), r.size().toSize()), kind_of(c))
+            rest = self.note_rect()  # (swiped past the screen's edge it would have none: the glass where it rests)
+            img = self._glass.image(QRect(self.mapToGlobal(rest.topLeft().toPoint()), rest.size().toSize()), kind_of(c))
         p.save()
         p.setClipPath(card)
         if img is not None:
@@ -628,8 +629,8 @@ class Toasts:
 
         if palette is not None:
             self.c = palette
-        if any(n.actions for n in self.visible()):
-            return None  # (a note that asks for something, "Sign in" say, is never replaced by this)
+        if any(n.actions or n.tone in ("warn", "err") for n in self.visible()):
+            return None  # (a note that asks for something, or a warning, is never replaced by this)
         note = self.show(t("Saved"), "", icon="cloud")
         if note is not None:
             note.timeout = _NOTE["saved_ms"]
