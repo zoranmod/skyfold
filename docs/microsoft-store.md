@@ -8,7 +8,7 @@ The product is reserved: **Skyfold**, Store ID `9MZDRTPVZDMZ`
 (https://apps.microsoft.com/detail/9MZDRTPVZDMZ), package family `Adaptiva.Skyfold_qzgrxz4ym7ar0`.
 The manifest's identity is Partner Center's (Name `Adaptiva.Skyfold`, Publisher
 `CN=FD41CF97-E60C-4E48-B904-9A6A3FA83602`, PublisherDisplayName `Adaptiva`). The first Store version
-is 1.4.1, packed from that release's zip.
+is 1.4.1, packed from that release's zip. It passed certification and went live on 11 Dec 2026.
 
 What is here:
 
@@ -137,7 +137,7 @@ Ways to make the extension work later, if wanted (none is done):
 
 - [x] The reserved name and the three identity values in `AppxManifest.xml`.
 - [ ] A test on the laptop (see above), including a logon.
-- [ ] README and the website: a "Microsoft Store" install option with the Store link, the Store
+- [x] README and the website: a "Microsoft Store" install option with the Store link, the Store
       version's data folder under Privacy, and the browser extension being GitHub-zip only.
 - [x] The screenshots on 1920 x 1080 (store-listing.md).
-- [ ] `make-msix.ps1` on the release build; the owner uploads and submits.
+- [x] `make-msix.ps1` on the release build; the owner uploads and submits.
