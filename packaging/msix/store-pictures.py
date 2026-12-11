@@ -1,6 +1,6 @@
 """Makes the Microsoft Store pictures (1920 x 1080) from tools_screenshots.py's pictures, all of made-up content.
 
-    SKYFOLD_SHOT_SCALE=2 SKYFOLD_SHOT_ART=<folder of made-up IMG_*.png> python tools_screenshots.py <shots>
+    SKYFOLD_SHOT_SCALE=2 python tools_screenshots.py <shots>
     python packaging/msix/store-pictures.py <shots> <out folder>
 
 Colours from skyfold/ui/sky-tokens.json (the Dark theme), the logo from site/assets, the text in the

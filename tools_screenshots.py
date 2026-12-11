@@ -3,7 +3,9 @@
     python tools_screenshots.py [out_dir]     (default: docs/screenshots)
 
 No sign-in, no network, nothing of the person running it: every name, path and number is invented.
+The photos are made-up paintings: tools_shot_art paints them, or SKYFOLD_SHOT_ART names a folder of IMG_*.png.
 """
+import functools
 import os
 import sys
 from datetime import datetime, timedelta, timezone
@@ -48,6 +50,22 @@ OUT = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().paren
 # screen, where Settings opens without scrolling.
 dialogs._fit_screen = lambda w, h: (w, h)
 OUT.mkdir(parents=True, exist_ok=True)
+
+
+@functools.cache
+def shot_art() -> Path:
+    """The folder of made-up photos: SKYFOLD_SHOT_ART, or tools_shot_art's 48 paintings, painted once."""
+    if os.environ.get("SKYFOLD_SHOT_ART"):
+        return Path(os.environ["SKYFOLD_SHOT_ART"])
+    import tempfile
+
+    from tools_shot_art import paint
+
+    art = Path(tempfile.mkdtemp(prefix="skyfold-art-"))
+    paint(art)
+    return art
+
+
 NOW = datetime.now(timezone.utc)
 GB = 1000 ** 3
 GIB = 1024 ** 3  # iCloud storage is counted in these (a "200 GB" plan is 200 GiB)
@@ -274,7 +292,7 @@ def delete_confirm() -> None:
     from PySide6.QtGui import QColor, QImage
 
     root = Path(tempfile.mkdtemp(prefix="skyfold-shot-"))
-    art = sorted(Path(os.environ.get("SKYFOLD_SHOT_ART", str(root / "none"))).glob("IMG_*.png"))
+    art = sorted(shot_art().glob("IMG_*.png"))
     for i, n in enumerate(names):
         (root / n).parent.mkdir(parents=True, exist_ok=True)
         if art:
@@ -380,8 +398,8 @@ def notes_window(mode: str, name: str) -> None:
 
 
 def photos_window(mode: str, name: str) -> None:
-    """The Photos window over made-up paintings (SKYFOLD_SHOT_ART: a folder of IMG_*.png), or soft
-    generated colour fields when there are none."""
+    """The Photos window over made-up paintings (shot_art), or soft colour fields if its folder has
+    no IMG_*.png."""
     import shutil
     import tempfile
     import time
@@ -394,8 +412,7 @@ def photos_window(mode: str, name: str) -> None:
     c = use(mode)
     tmp = Path(tempfile.mkdtemp(prefix="skyfold-shot-"))
     root = tmp / "Photos"
-    art = Path(os.environ.get("SKYFOLD_SHOT_ART", str(tmp / "none")))
-    pics = sorted(art.glob("IMG_*.png"))[:48]
+    pics = sorted(shot_art().glob("IMG_*.png"))[:48]
     st = State(tmp / "photos.db")
     t0 = datetime(2026, 11, 28, 12, tzinfo=timezone.utc)
     for i in range(48):

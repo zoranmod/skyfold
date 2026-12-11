@@ -92,7 +92,7 @@ photo sync, cloud drive, file sync, notes, tray, photos backup, two-way sync
 ## Screenshots (PNG, 1920 x 1080, all of made-up content)
 
 In packaging/msix/store-pictures/, in this order, made by store-pictures.py from
-`SKYFOLD_SHOT_SCALE=2 SKYFOLD_SHOT_ART=<made-up paintings> python tools_screenshots.py <folder>`:
+`SKYFOLD_SHOT_SCALE=2 python tools_screenshots.py <folder>`:
 
 1. 1-photos.png: Your photos, on your PC.
 2. 2-notes.png: Read your notes.
