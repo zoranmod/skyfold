@@ -97,7 +97,7 @@ Apple's app works for many people. Skyfold is for when it doesn't suit you:
 | New photos from the PC | Optional: photos and videos you add to the folder go to iCloud Photos | Yes |
 | Apple Notes | Read and searched in Skyfold, and saved as web pages | Not available |
 | Safari bookmarks | One-way export file for Firefox / Chrome / Edge | Two-way, through Apple's browser extension |
-| Install | Portable zip, no installer, no Microsoft Store | Microsoft Store app |
+| Install | Microsoft Store app, or a portable zip with no installer | Microsoft Store app |
 | Source | Open source (GPLv3) | Closed source |
 
 Apple's app does things Skyfold doesn't: passwords/keychain, two-way bookmark sync, mail/contacts/calendar, and online-only files. If you need those, keep using it.
