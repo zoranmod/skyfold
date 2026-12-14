@@ -43,7 +43,7 @@ from PySide6.QtWidgets import (
 from .. import auth, store
 from ..config import APP_IN_CLOUD, APP_NAME, FOLDER_STRUCTURES, PRIVATE_DIR, VERSION, Settings, check_photos_dir, default_photos_dir, \
     starts_with_windows
-from ..i18n import t
+from ..i18n import LANGUAGES, t
 from ..safelog import brief, describe
 from .icons import app_icon, draw_logo, glyph
 from .panel_parts import SoftCard
@@ -1690,6 +1690,12 @@ class SettingsDialog(_Dialog):
         self.theme.setCurrentIndex(list(THEMES).index(self.s.theme) if self.s.theme in THEMES else 0)
         self._setting(win, "palette", t("Theme"), t("Follows Windows, or one look always."),
                       self._wide(self.theme))
+        self.lang = Combo()
+        self.lang.addItem(t("Same as Windows"), "system")
+        for code, name in LANGUAGES.items():
+            self.lang.addItem(name, code)  # each language in its own words
+        self.lang.setCurrentIndex(max(0, self.lang.findData(self.s.language)))
+        self._setting(win, "globe", t("Language"), t("Shows the next time Skyfold starts."), self._wide(self.lang))
 
         acc = self._group(lay, t("Account"))
         out = QPushButton(t("Sign out"))
@@ -2302,6 +2308,7 @@ class SettingsDialog(_Dialog):
         s.tray_icon = self.tray_style.currentData()
         s.check_updates = self.updates.isChecked()
         s.theme = self.theme.currentData()
+        s.language = self.lang.currentData()
         s.drive_enabled = self.drive_on.isChecked()
         s.drive_dir = drive_dir
         s.drive_delete_cloud_to_pc = self.drive_del_pc.isChecked()

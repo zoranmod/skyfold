@@ -187,13 +187,18 @@ def _short_time(ts: str) -> str:
     secs = (now - dt).total_seconds()
     if secs < 60:
         return t("now")
-    loc = QLocale(QLocale.English, QLocale.UnitedKingdom)  # the app's own English: "Sat", "18 Nov", 24 h
+    from ..i18n import language
+
+    german = language() == "de"
+    # the app's own language: "Sat", "18 Nov" / "Sa.", "18. Nov.", 24 h
+    loc = QLocale(QLocale.German, QLocale.Germany) if german else QLocale(QLocale.English, QLocale.UnitedKingdom)
     if dt.date() == now.date():
         return loc.toString(QTime(dt.hour, dt.minute), "HH:mm")
     day = QDate(dt.year, dt.month, dt.day)
     if (now.date() - dt.date()).days < 7:
         return loc.toString(day, "ddd")
-    return loc.toString(day, "d MMM" if dt.year == now.year else "d MMM yyyy")
+    short = "d. MMM" if german else "d MMM"
+    return loc.toString(day, short if dt.year == now.year else short + " yyyy")
 
 
 def _status_dot(color: str, dpr: float) -> QPixmap:

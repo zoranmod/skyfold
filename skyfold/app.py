@@ -984,6 +984,7 @@ class Controller(QObject):
             new.photos_dir_confirmed = self.settings.photos_dir_confirmed
             theme_changed = new.theme != self.settings.theme
             tray_changed = new.tray_icon != self.settings.tray_icon
+            language_changed = new.language != self.settings.language
             self.settings = new
             try:
                 self.settings.save()
@@ -1008,6 +1009,9 @@ class Controller(QObject):
                 self._on_state(self.state, self.flyout.state_text)
             if self.settings.notifications and self.settings.notification_style != "windows":
                 self.toasts.saved(self.c)  # a quiet "Saved" (D18): Settings applies every change at once
+            if language_changed:
+                # labels are built once at start-up, so another language shows after a fresh start
+                inform(None, APP_NAME, t("The new language shows the next time Skyfold starts."))
 
         dlg.changed.connect(saved)
         dlg.signOut.connect(self.sign_out)

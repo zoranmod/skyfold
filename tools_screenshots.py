@@ -20,6 +20,9 @@ from PySide6.QtGui import QFontDatabase  # noqa: E402
 from PySide6.QtWidgets import QApplication, QTreeWidgetItem  # noqa: E402
 
 app = QApplication([])
+from skyfold import config as _config, i18n  # noqa: E402,F401  (config picks a language when loaded: first)
+
+i18n.set_language(os.environ.get("SKYFOLD_SHOT_LANG", "en"))  # before any texts are made; de: the German layout
 # (SegoeIcons / segmdl2: Windows' icon fonts, for the caption buttons of Photos and Notes)
 for f in ("SegUIVar.ttf", "segoeui.ttf", "segoeuib.ttf", "seguisb.ttf", "seguisym.ttf", "seguiemj.ttf",
           "SegoeIcons.ttf", "segmdl2.ttf"):
@@ -88,7 +91,7 @@ def settings() -> Settings:
 
 
 def use(mode: str) -> dict:
-    i18n.set_language("en")
+    i18n.set_language(os.environ.get("SKYFOLD_SHOT_LANG", "en"))  # e.g. de: check the German layout
     c = theme.palette(mode)
     app.setPalette(theme.qpalette(c))
     app.setStyleSheet(theme.stylesheet(c))

@@ -54,12 +54,17 @@ def _month(m: int) -> str:
 
 
 def _day(d: datetime) -> str:
-    return f"{d.day} {_month(d.month)} {d.year}"
+    from ..i18n import language
+
+    dot = "." if language() == "de" else ""  # "18. November 2026"
+    return f"{d.day}{dot} {_month(d.month)} {d.year}"
 
 
 def _num(n: int) -> str:
-    """1,284."""
-    return f"{n:,}"
+    """1,284 (1.284 in German)."""
+    from ..ui_text import count_text
+
+    return count_text(n)
 
 
 def _duration(sec: float | None) -> str:
@@ -2268,7 +2273,10 @@ class PhotosWindow(LibraryDialog):
             if d1.date() == d2.date():
                 return _day(d1)
             if (d1.year, d1.month) == (d2.year, d2.month):
-                return f"{d1.day}–{d2.day} {_month(d1.month)} {d1.year}"
+                from ..i18n import language
+
+                dot = "." if language() == "de" else ""  # "5.–9. März 2024"
+                return f"{d1.day}{dot}–{d2.day}{dot} {_month(d1.month)} {d1.year}"
             return f"{_day(d1)} – {_day(d2)}"
         if (d1.year, d1.month) == (d2.year, d2.month):
             return f"{_month(d1.month)} {d1.year}"

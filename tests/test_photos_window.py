@@ -817,16 +817,22 @@ def test_the_viewer_keeps_its_photos_when_the_library_is_read_again(qapp, made_u
         w.close()
 
 
-def test_numbers_and_dates_are_english_whatever_language_is_asked_for(qapp):
+def test_numbers_and_dates_follow_the_language(qapp):
     from datetime import datetime
 
     from skyfold import i18n
     from skyfold.ui import photos_window as pw
 
-    for lang in ("en", "bs"):  # ("bs": what an older settings file may still ask for)
-        i18n.set_language(lang)
-        assert pw._num(12345) == "12,345" and pw._day(datetime(2024, 3, 5)) == "5 March 2024"
-        assert pw.PhotosWindow._range(datetime(2024, 3, 5), datetime(2024, 3, 9), True) == "5–9 March 2024"
+    try:
+        for lang in ("en", "bs"):  # ("bs": what an older settings file may still ask for: English)
+            i18n.set_language(lang)
+            assert pw._num(12345) == "12,345" and pw._day(datetime(2024, 3, 5)) == "5 March 2024"
+            assert pw.PhotosWindow._range(datetime(2024, 3, 5), datetime(2024, 3, 9), True) == "5–9 March 2024"
+        i18n.set_language("de")
+        assert pw._num(12345) == "12.345" and pw._day(datetime(2024, 3, 5)) == "5. März 2024"
+        assert pw.PhotosWindow._range(datetime(2024, 3, 5), datetime(2024, 3, 9), True) == "5.–9. März 2024"
+    finally:
+        i18n.set_language("en")
 
 
 def test_a_narrow_window_puts_the_sidebar_aside_and_shortens_the_bar(qapp, made_up):

@@ -1,32 +1,78 @@
-"""The app's wording. Skyfold is English only; every text still goes through t(), which fills
-in the values and picks the singular where a count is 1.
+"""The app's wording. The texts in the code are English; German maps English -> German
+(i18n_de.py). t() looks a text up, fills in the values and picks the singular where a count is 1.
 
-Usage: t("Downloading {i} of {n}", i=3, n=10).
+Usage: t("Downloading {i} of {n}", i=3, n=10). The language is chosen once at start-up (config reads
+it from settings.json before any module builds its labels), so changing it needs a restart.
 """
 
 from __future__ import annotations
 
-LANGUAGES = {"en": "English"}
+LANGUAGES = {"en": "English", "de": "Deutsch"}  # what Settings offers, besides "Same as Windows"
+_lang = "en"
+_catalog: dict[str, str] = {}
 
 
 from .safelog import Text  # noqa: E402
 
 
+def windows_languages() -> list[str]:
+    """Windows' display languages in the user's order of preference, as tags such as "de-DE"
+    (empty where Windows can't say, e.g. in tests on another system)."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        get = ctypes.windll.kernel32.GetUserPreferredUILanguages
+        count, size = wintypes.ULONG(0), wintypes.ULONG(0)
+        if not get(0x8, ctypes.byref(count), None, ctypes.byref(size)):  # MUI_LANGUAGE_NAME
+            return []
+        buf = ctypes.create_unicode_buffer(size.value)
+        if not get(0x8, ctypes.byref(count), buf, ctypes.byref(size)):
+            return []
+        return [tag for tag in buf[:size.value].split("\0") if tag]
+    except (AttributeError, OSError, ValueError):
+        return []
+
+
+def pick_language(tags: list[str]) -> str:
+    """The app's language for "Same as Windows": a code from LANGUAGES, given Windows' display
+    languages in order of preference (e.g. ["de-AT", "en-US"]). Only the first counts: someone whose
+    Windows is English sees English even with German further down the list."""
+    first = tags[0].split("-")[0].lower() if tags else ""
+    return first if first in LANGUAGES else "en"
+
+
 def set_language(code: str) -> None:
-    """Kept for old settings files and callers: whatever is asked for ("bs" from the time the
-    app also spoke Bosnian), the app stays English."""
+    """"system" follows Windows; anything unknown (such as "bs" from the time the app also spoke
+    Bosnian) is English."""
+    global _lang, _catalog
+    if code == "system":
+        code = pick_language(windows_languages())
+    _lang = code if code in LANGUAGES else "en"
+    if _lang == "de":
+        from .i18n_de import DE
+
+        _catalog = DE
+    else:
+        _catalog = {}
 
 
 def language() -> str:
-    return "en"
+    return _lang
 
 
 def t(text: str, **kw) -> str:
-    s = text
-    forms = _FORMS_EN.get(text)
+    s = _catalog.get(text, text)
+    forms = (_forms_de() if _lang == "de" else _FORMS_EN).get(text)
     if forms and kw:
         s = forms(kw, s) if callable(forms) else _form(kw.get(forms[0]), forms[1], forms[2], s)
     return Text(s.format(**kw) if kw else s)  # marked as Skyfold's own wording (see safelog)
+
+
+def _forms_de() -> dict:
+    from .i18n_de import FORMS_DE
+
+    return FORMS_DE
 
 
 def _count(value) -> int | None:

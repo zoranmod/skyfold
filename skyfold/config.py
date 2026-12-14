@@ -21,7 +21,7 @@ from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
 from . import store
-from .i18n import t
+from .i18n import set_language, t
 
 APP_NAME = "Skyfold"
 APP_ID = "Skyfold"
@@ -97,6 +97,20 @@ def _data_dir() -> Path:
 
 DATA_DIR = _data_dir()
 SETTINGS_FILE = DATA_DIR / "settings.json"
+
+
+def _load_language() -> None:
+    """Pick the UI language before any module builds its labels: the setting, or Windows' language
+    for a new copy. (pytest runs in English whatever Windows speaks.)"""
+    default = "en" if os.environ.get("_SKYFOLD_TEST_DATA_DIR") else "system"
+    try:
+        code = json.loads(SETTINGS_FILE.read_text(encoding="utf-8")).get("language", default)
+    except (OSError, ValueError, AttributeError, TypeError):
+        code = default
+    set_language(code if isinstance(code, str) else default)
+
+
+_load_language()
 
 
 DATABASE = "state.sqlite3"
@@ -398,6 +412,7 @@ class Settings:
     upload_buffer_mb: int = 0  # send buffer per upload connection in MB; 0 = Windows decides (automatic)
     full_check_hours: int = 24  # safety-net full read; everyday syncs only read changes
     folder_structure: str = "flat"
+    language: str = "system"  # system (= Windows' language) | en | de; read at start-up, see _load_language
     theme: str = "system"  # system | light | dark | oled
     drive_enabled: bool = False
     drive_dir: str = field(default_factory=lambda: str(Path.home() / "iCloud Drive"))

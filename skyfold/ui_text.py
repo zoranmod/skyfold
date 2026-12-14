@@ -3,6 +3,17 @@
 from __future__ import annotations
 
 
+def _german() -> bool:
+    """German writes 1.234,5; English 1,234.5."""
+    from .i18n import language
+
+    return language() == "de"
+
+
+def _decimal(text: str) -> str:
+    return text.replace(".", ",") if _german() else text
+
+
 def size_text(n: int, base: int = 1000) -> str:
     """Human size like Windows/Apple storage pages: 1 GB = 1000^3 by default."""
     size = float(n)
@@ -10,7 +21,7 @@ def size_text(n: int, base: int = 1000) -> str:
         if size < base or unit == "TB":
             if unit in ("B", "KB"):
                 return f"{size:.0f} {unit}"
-            return f"{size:.1f} {unit}"
+            return _decimal(f"{size:.1f} {unit}")
         size /= base
     return f"{n} B"
 
@@ -27,14 +38,14 @@ def disk_text(n: int) -> str:
                 return f"{int(size)} bytes"
             decimals = 0 if size >= 100 else 1 if size >= 10 else 2
             cut = math.floor(size * 10 ** decimals) / 10 ** decimals
-            return f"{cut:.{decimals}f} {unit}"
+            return _decimal(f"{cut:.{decimals}f} {unit}")
         size /= 1024
     return f"{n} bytes"
 
 
 def count_text(n: int) -> str:
-    """1234567 -> '1,234,567'."""
-    return f"{n:,}"
+    """1234567 -> '1,234,567' in English, '1.234.567' in German."""
+    return f"{n:,}".replace(",", ".") if _german() else f"{n:,}"
 
 
 class Rate:

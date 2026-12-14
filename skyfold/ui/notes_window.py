@@ -166,6 +166,10 @@ def _long_when(iso: str) -> str:
     stamp = QDateTime.fromString(iso, Qt.ISODate)
     if not stamp.isValid():
         return local_datetime(iso)
+    from ..i18n import language
+
+    if language() == "de":
+        return QLocale(QLocale.German, QLocale.Germany).toString(stamp.toLocalTime(), "d. MMMM yyyy, HH:mm")
     loc = QLocale(QLocale.English, QLocale.UnitedKingdom)
     return loc.toString(stamp.toLocalTime(), "d MMMM yyyy, HH:mm")
 
@@ -277,14 +281,17 @@ def _list_date(value: str, now: datetime | None = None) -> str:
     today = (now or datetime.now()).date()
     stamp = QDateTime(when)
     system = QLocale.system()
-    names = QLocale(QLocale.English, QLocale.UnitedStates)  # "Sep", not "Sept"
+    from ..i18n import language
+
+    german = language() == "de"
+    names = QLocale(QLocale.German, QLocale.Germany) if german else QLocale(QLocale.English, QLocale.UnitedStates)  # "Sep", not "Sept"
     days = (today - when.date()).days
     if days == 0:
         return system.toString(stamp.time(), QLocale.ShortFormat)
     if 0 < days < 6:  # (the design: "Sat" two days ago, "18 Nov" six days ago)
         return names.toString(stamp.date(), "ddd")
     if when.year == today.year:
-        return names.toString(stamp.date(), "d MMM")
+        return names.toString(stamp.date(), "d. MMM" if german else "d MMM")
     return system.toString(stamp.date(), QLocale.ShortFormat)
 
 

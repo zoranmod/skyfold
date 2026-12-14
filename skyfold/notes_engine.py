@@ -29,7 +29,7 @@ from typing import Any, Protocol
 
 from .config import place_new
 from .engine import Callbacks, Cancelled, SyncError, _is_link, create_marker, known_missing, inside_root, marker_present, now_iso
-from .i18n import t
+from .i18n import language, t
 from .oled import OLED
 from .safelog import brief, value
 from .remote import AuthRequired, RemoteUnavailable, _translate
@@ -2305,7 +2305,7 @@ def render_index(data: list, updated: str, theme: str = "system") -> str:
         # every "<" escaped: a note title like "<!--<script>" can't start a comment or a tag in the page
         return json.dumps(v, ensure_ascii=False).replace("<", "\\u003c")
 
-    page = INDEX_TEMPLATE.replace("@@theme_script@@", THEME_SCRIPT).replace("@@lang@@", "en")
+    page = INDEX_TEMPLATE.replace("@@theme_script@@", THEME_SCRIPT).replace("@@lang@@", language())
     page = page.replace("@@default_theme@@", _export_theme(theme))
     for k, v in words.items():
         page = page.replace(f"@@{k}@@", html.escape(v, quote=True))

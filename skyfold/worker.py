@@ -29,6 +29,7 @@ from .notes_engine import ICloudNotes, NotesState, NotesSyncer
 from . import extras
 from .engine import MARKER, TMP_PREFIX, Callbacks, Cancelled, Pending, SyncError, Syncer, now_iso
 from .i18n import t
+from .ui_text import count_text
 from .safelog import brief, describe
 from .remote import AuthRequired, ICloudRemote, RemoteUnavailable
 from .state import State
@@ -859,7 +860,7 @@ class SyncWorker(QObject):
         elif getattr(self, "_photos_failed", 0):
             n = self._photos_failed
             self._set_state("idle", (t("1 photo couldn't be downloaded") if n == 1
-                                     else t("{n} photos couldn't be downloaded", n=f"{n:,}"))
+                                     else t("{n} photos couldn't be downloaded", n=count_text(n)))
                             + ". " + t("Retried daily, or now with Full library check."))
         elif getattr(self, "_photos_uploads_waiting", False):
             self._set_state("idle", t("Downloads are up to date. Uploads to iCloud Photos are waiting."))
