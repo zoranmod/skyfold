@@ -76,8 +76,8 @@ HOME = r"C:\Users\you"
 EMAIL = "someone@example.com"
 
 STATS = {"photos": 1284, "videos": 36, "bytes": int(9.6 * GB), "last_sync": NOW.isoformat(),
-         "drive_enabled": True, "drive_files": 4210, "drive_bytes": 31 * GB, "drive_last_sync": NOW.isoformat(),
-         "notes_enabled": True, "notes_count": 86, "notes_last_sync": NOW.isoformat(),
+         "drive_enabled": True, "drive_files": 4210, "drive_bytes": 31 * GB, "drive_last_sync": (NOW - timedelta(minutes=4)).isoformat(),
+         "notes_enabled": True, "notes_count": 86, "notes_last_sync": (NOW - timedelta(minutes=41)).isoformat(),
          "storage": {"used": 74 * GIB, "total": 200 * GIB,
                      "parts": [("Photos", 38 * GIB, "photos"), ("Docs", 29 * GIB, "docs"), ("Backups", 7 * GIB, "backup")]}}
 
@@ -244,12 +244,15 @@ def flyout(mode: str) -> None:
     f = Flyout(c)
     f.set_stats(STATS)
     f.set_account(EMAIL)
-    for kind, msg, mins in reversed([("download", "Drive: downloaded: Projects/Budget 2026.xlsx", 0),
-                                     ("upload", "Drive: uploaded: Documents/Letter.docx", 4),
-                                     ("download", "Drive: downloaded: Recipes/Pancakes.pdf", 18),
-                                     ("trash", "Deleted on this PC (Recycle Bin): 2026/11/IMG_2048.HEIC", 52),
-                                     ("download", "Drive: downloaded: Garden/Spring planting.docx", 75)]):
-        f.add_activity((NOW - timedelta(minutes=mins)).isoformat(), kind, msg, "C:/x")
+    # (one sync pass after another: the list shows each pass together, a thin line between them)
+    for kind, msg, mins, area, pass_id in reversed([
+            ("download", i18n.t("Drive: downloaded: {name}", name="Projects/Budget 2026.xlsx"), 0, "drive", "4"),
+            ("download", i18n.t("Drive: downloaded: {name}", name="Projects/Timeline.xlsx"), 0, "drive", "4"),
+            ("upload", i18n.t("Drive: uploaded: {name}", name="Documents/Letter.docx"), 4, "drive", "3"),
+            ("trash", i18n.t("Deleted on this PC (Recycle Bin): {name}", name="2026/11/IMG_2048.HEIC"), 52, "photos", "2"),
+            ("trash", i18n.t("Deleted on this PC (Recycle Bin): {name}", name="2026/11/IMG_2051.HEIC"), 52, "photos", "2"),
+            ("download", i18n.t("Drive: downloaded: {name}", name="Garden/Spring planting.docx"), 75, "drive", "1")]):
+        f.add_activity((NOW - timedelta(minutes=mins)).isoformat(), kind, msg, "C:/x", area, pass_id)
     f.set_state("idle", "")
     f._anchor = None
     f.show()
@@ -484,6 +487,37 @@ def tray_menu(mode: str) -> None:
 
 
 # SKYFOLD_SHOT_ONLY=tray-menu,flyout renders only the pictures whose name starts with one of these
+def activity_window() -> None:
+    """The Activity window over a made-up history: a few sync passes today and on earlier days."""
+    import tempfile
+
+    from skyfold.state import State
+    from skyfold.ui.activity_window import ActivityDialog
+
+    c = use("dark")
+    db = Path(tempfile.mkdtemp(prefix="skyfold-shot-")) / "state.sqlite3"
+    st = State(db)
+    T = i18n.t
+    passes = [  # (minutes ago, area, [(kind, text, count)])
+        (2, "drive", [("download", T("Drive: downloaded: {name}", name="Projects/Budget 2026.xlsx"), 1),
+                      ("download", T("Drive: downloaded: {name}", name="Projects/Timeline.xlsx"), 1)]),
+        (19, "photos", [("download", T("Downloaded {n} new files", n=12), 12)]),
+        (64, "drive", [("upload", T("Drive: uploaded: {name}", name="Documents/Letter.docx"), 1)]),
+        (180, "notes", [("download", T("Notes: downloaded {n}", n=3), 3)]),
+        (26 * 60, "photos", [("trash", T("Deleted on this PC (Recycle Bin): {name}", name="2026/11/IMG_2048.HEIC"), 1),
+                             ("trash", T("Deleted on this PC (Recycle Bin): {name}", name="2026/11/IMG_2051.HEIC"), 1)]),
+        (27 * 60, "drive", [("cloud", T("Drive: deleted in iCloud: {name}", name="Recipes/Old list.txt"), 1)]),
+        (50 * 60, "photos", [("download", T("Downloaded {n} new files", n=48), 48)]),
+    ]
+    for i, (mins, area, items) in enumerate(reversed(passes)):
+        when = (NOW - timedelta(minutes=mins)).astimezone(timezone.utc).isoformat(timespec="seconds")
+        for kind, text, n in items:
+            st.log_activity(when, kind, text, "", area, str(i + 1), n)
+    d = ActivityDialog(c, db)
+    d.resize(680, 600)
+    save(d, "activity.png")
+
+
 SHOTS = [("flyout-light", lambda: flyout("light")), ("flyout-dark", lambda: flyout("dark")),
          ("tray-menu-light", lambda: tray_menu("light")), ("tray-menu-dark", lambda: tray_menu("dark")),
          ("photos-window", lambda: photos_window("dark", "photos-window.png")),
@@ -493,7 +527,7 @@ SHOTS = [("flyout-light", lambda: flyout("light")), ("flyout-dark", lambda: flyo
          ("settings-drive", lambda: settings_page(2, "settings-drive.png")),
          ("settings-bookmarks", lambda: settings_page(4, "settings-bookmarks.png")),
          ("drive-folders", drive_folders), ("delete-confirm", delete_confirm), ("find-my", find_my),
-         ("update", update_window)]
+         ("update", update_window), ("activity", activity_window)]
 ONLY = [x.strip() for x in os.environ.get("SKYFOLD_SHOT_ONLY", "").split(",") if x.strip()]
 for shot, render in SHOTS:
     if not ONLY or any(shot.startswith(x) for x in ONLY):

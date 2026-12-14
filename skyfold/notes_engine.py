@@ -28,7 +28,8 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Protocol
 
 from .config import place_new
-from .engine import Callbacks, Cancelled, SyncError, _is_link, create_marker, known_missing, inside_root, marker_present, now_iso
+from .engine import (Callbacks, Cancelled, SyncError, _is_link, create_marker, known_missing, inside_root, marker_present,
+                     now_iso, report_many)
 from .i18n import language, t
 from .oled import OLED
 from .safelog import brief, value
@@ -1851,7 +1852,7 @@ class NotesSyncer:
                 kind, text = "move", t("Notes: moved {n} notes to other folders", n=len(events))
             else:
                 kind, text = "download", t("Notes: downloaded {n}", n=len(events))
-            self.cb.activity(kind, text, str(self.root / INDEX))
+            report_many(self.cb, kind, text, str(self.root / INDEX), len(events))
         return res
 
     ACTIVITY_EACH = 8  # up to this many exported notes get an entry each in the panel

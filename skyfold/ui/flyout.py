@@ -474,8 +474,11 @@ class ServiceRow(QFrame):
         self.dot.setFixedSize(8, 8)
         self.chevron = QLabel()
         self.chevron.setFixedSize(14, 14)
+        self.when = QLabel()  # when the service was last checked, short ("23:17"), as the activity's times
+        self.when.setObjectName("ActWhen")
         lay.addWidget(self.icon, 0, Qt.AlignVCenter)
         lay.addLayout(col, 1)
+        lay.addWidget(self.when, 0, Qt.AlignVCenter)
         lay.addWidget(self.dot, 0, Qt.AlignVCenter)
         lay.addWidget(self.chevron, 0, Qt.AlignVCenter)
         self.apply_palette(palette)
@@ -485,9 +488,12 @@ class ServiceRow(QFrame):
         self.icon.set_palette(palette, service_color(palette, self.glyph_name) or palette["muted"])
         self.chevron.setPixmap(glyph("chevron", palette.get("muted2", palette["muted"]), 14).pixmap(QSize(14, 14)))
 
-    def set(self, detail: str, state: str | None, checked: str = "") -> None:
-        """detail: the one quiet line; checked: when it was last checked (tooltip and screen readers)."""
+    def set(self, detail: str, state: str | None, checked: str = "", when: str = "") -> None:
+        """detail: the one quiet line; checked: when it was last checked (tooltip and screen readers);
+        when: the same, short, shown at the right."""
         self._checked = checked
+        self.when.setText(when)
+        self.when.setVisible(bool(when))
         self.detail.setText(detail)
         self._tip()
         self.setAccessibleName(f"{self.name.text()}: {detail}" + (f", {checked}" if checked else ""))
@@ -609,10 +615,14 @@ class ActivityRow(QFrame):
 
     errorClicked = Signal(object)
 
-    def __init__(self, ts: str, kind: str, text: str, palette: dict[str, str], target: str = "") -> None:
+    def __init__(self, ts: str, kind: str, text: str, palette: dict[str, str], target: str = "",
+                 area: str = "", pass_id: str = "") -> None:
         super().__init__()
         self.setObjectName("ActRow")
         self.ts, self.kind, self.target, self.message, self.count = ts, kind, target, text, 1
+        self.area, self.pass_id = area, pass_id  # which part of iCloud, and the sync pass (the list's groups)
+        self.group_start = True  # the newest entry of its sync pass: shows the time; a line above it
+        self.divider = False  # a line above this row: another sync pass starts here (set by the panel)
         if target or kind == "error":
             self.setProperty("link", True)
             self.setCursor(Qt.PointingHandCursor)
@@ -697,13 +707,15 @@ class ActivityRow(QFrame):
             if self._service_key() == "note" and self.kind not in ("trash", "error"):
                 name = "note"  # a note changed: the note glyph, not an arrow (told by the service, not its
                 # colour: in Stealth every service has the same grey)
-        alpha = 34 if QColor(palette["bg"]).lightness() > 128 else 44
-        self.tile.set_fill(tint(color, alpha))
-        self.icon.setPixmap(glyph(name, color, 17).pixmap(QSize(17, 17)))
+        self.tile.set_fill(None)  # the bare glyph in the service's colour, no tile behind it (D24)
+        self.icon.setPixmap(glyph(name, color, 18).pixmap(QSize(18, 18)))
 
     def _service_key(self) -> str | None:
         """The service this entry is about: folder (Drive), note, bookmark, photo, or None."""
-        where = f"{self.detail_text} {self.target}".lower()
+        known = {"drive": "folder", "notes": "note", "bookmarks": "bookmark", "photos": "photo"}.get(self.area)
+        if known:
+            return known
+        where = f"{self.detail_text} {self.target}".lower()  # (entries from before 1.5 have no area)
         if "icloud drive" in where or self.message.lower().startswith("drive:"):
             return "folder"
         if "note" in where or "bilje" in where:
@@ -736,8 +748,27 @@ class ActivityRow(QFrame):
             img = img.convertToFormat(QImage.Format_Grayscale8)
         self.icon.setPixmap(rounded(img, 32, 8, max(1.0, self.devicePixelRatioF())))
 
+    def set_group(self, start: bool, divider: bool) -> None:
+        """Entries of one sync pass go together: the time on its newest entry only, and a thin line
+        between one pass and the next."""
+        if (start, divider) != (self.group_start, self.divider):
+            self.group_start, self.divider = start, divider
+            self.refresh()
+            self.update()
+
+    def paintEvent(self, e) -> None:  # noqa: N802
+        super().paintEvent(e)
+        if not self.divider:
+            return
+        line = QColor(self.c.get("text", "#888888"))
+        line.setAlpha(36)
+        p = QPainter(self)
+        p.setPen(QPen(line, 1))
+        p.drawLine(4, 0, self.width() - 4, 0)
+        p.end()
+
     def refresh(self) -> None:
-        self.when.setText(_short_time(self.ts))
+        self.when.setText(_short_time(self.ts) if self.group_start else "")
         self.when.setAccessibleDescription(fmt_time(self.ts))
         self.when.setToolTip("" if self.toolTip() else fmt_time(self.ts))
         self.setAccessibleName(", ".join(x for x in (self.title_text, self.detail_text, self.when.text()) if x))
@@ -799,6 +830,7 @@ class Flyout(QWidget):
     reviewPending = Signal()
     setup = Signal()
     findMy = Signal()
+    allActivity = Signal()  # the Activity window: the whole history with its numbers
     serviceClicked = Signal(str)  # "photos" | "drive" | "notes"
     folderClicked = Signal(str)  # the folder of "photos" | "drive" | "notes"
     openUpdate = Signal()
@@ -1032,8 +1064,15 @@ class Flyout(QWidget):
         keep.setRetainSizeWhenHidden(True)  # its line is as tall without it: an empty list, the same panel
         self.clear_btn.setSizePolicy(keep)
         self.clear_btn.hide()
+        self.all_btn = QPushButton(t("All activity"))
+        self.all_btn.setObjectName("ListLink")
+        self.all_btn.setCursor(Qt.PointingHandCursor)
+        self.all_btn.setToolTip(t("Everything of the last 90 days, with the numbers"))
+        self.all_btn.clicked.connect(self.allActivity)
         sec.addWidget(lbl)
         sec.addStretch(1)
+        sec.addWidget(self.all_btn)
+        sec.addSpacing(10)
         sec.addWidget(self.clear_btn)
         self.last_sync.hide()  # each service row now shows its own "checked …" time
         root.addLayout(sec)
@@ -1444,12 +1483,15 @@ class Flyout(QWidget):
         def checked(ts) -> str:
             return t("checked {when}", when=fmt_time(ts)) if ts else ""
 
+        def short(ts) -> str:
+            return _short_time(ts) if ts else ""
+
         if not when:
             detail += " · " + t("first sync in progress")
         waiting = {"auth": t("Waiting for sign-in"), "setup": t("Not set up yet")}.get(self.state)
         if waiting and not when:
             detail = waiting
-        self.row_photos.set(detail, "idle" if self.state == "idle" else self.state, checked(when))
+        self.row_photos.set(detail, "idle" if self.state == "idle" else self.state, checked(when), short(when))
         self.folder_btn.setEnabled(self.state not in ("auth", "setup"))
         self.pause_btn.setEnabled(self.state not in ("auth", "setup"))
         if s.get("drive_enabled"):
@@ -1459,7 +1501,7 @@ class Flyout(QWidget):
                 detail += " · " + t("first sync in progress")
             if waiting and not when:
                 detail = waiting
-            self.row_drive.set(detail, "idle" if self.state == "idle" else self.state, checked(when))
+            self.row_drive.set(detail, "idle" if self.state == "idle" else self.state, checked(when), short(when))
         else:
             self.row_drive.set(t("Off · click to turn on"), None)
         if s.get("notes_enabled"):
@@ -1469,7 +1511,7 @@ class Flyout(QWidget):
                 detail += " · " + t("first read pending")
             if waiting and not when:
                 detail = waiting
-            self.row_notes.set(detail, "idle" if self.state == "idle" else self.state, checked(when))
+            self.row_notes.set(detail, "idle" if self.state == "idle" else self.state, checked(when), short(when))
         else:
             self.row_notes.set(t("Off · click to turn on"), None)
 
@@ -1532,13 +1574,14 @@ class Flyout(QWidget):
     def _activity_rows(self) -> list["ActivityRow"]:
         return [self._rows.itemAt(i).widget() for i in range(self._rows.count() - 1)]
 
-    def add_activity(self, ts: str, kind: str, text: str, target: str = "") -> None:
+    def add_activity(self, ts: str, kind: str, text: str, target: str = "", area: str = "",
+                     pass_id: str = "") -> None:
         rows = self._activity_rows()
-        if rows and rows[0].same_as(kind, text, target):
+        if rows and rows[0].same_as(kind, text, target) and rows[0].pass_id == pass_id:
             rows[0].bump(ts, target)
             QTimer.singleShot(0, self, self._size_list)
             return
-        row = ActivityRow(ts, kind, text, self.c, target)
+        row = ActivityRow(ts, kind, text, self.c, target, area, pass_id)
         row.errorClicked.connect(self._error_details)
         self._rows.insertWidget(0, row)
         if Thumbs.wanted(target):
@@ -1546,6 +1589,7 @@ class Flyout(QWidget):
         while self._rows.count() - 1 > 60:  # keep the newest 60 (the last item is the stretch)
             old = self._rows.takeAt(self._rows.count() - 2).widget()
             old.deleteLater()
+        self._regroup()
         self.list.show()
         self.empty.hide()
         self.clear_btn.show()
@@ -1553,6 +1597,14 @@ class Flyout(QWidget):
         # context: one still waiting when the panel was destroyed is dropped instead of raising
         # "Internal C++ object (Flyout) already deleted" in whatever runs the event loop next.)
         QTimer.singleShot(0, self, self._size_list)
+
+    def _regroup(self) -> None:
+        """Mark where each sync pass starts (newest first). An entry from outside a pass stands alone."""
+        prev = None
+        for i, row in enumerate(self._activity_rows()):
+            start = prev is None or not row.pass_id or row.pass_id != prev.pass_id
+            row.set_group(start, start and i > 0)
+            prev = row
 
     def _thumb_ready(self, target: str, img) -> None:
         for row in self._activity_rows():

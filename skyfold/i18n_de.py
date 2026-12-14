@@ -719,6 +719,23 @@ DE: dict[str, str] = {
     '{time} left': 'noch {time}',
     '{used} of {total}': '{used} von {total}',
     '… and {n} more': '… und {n} weitere',
+    'Activity': 'Aktivität',
+    'Activity – {app}': 'Aktivität – {app}',
+    'All activity': 'Alle Aktivitäten',
+    'All changes': 'Alle Änderungen',
+    'Deleted': 'Gelöscht',
+    'Downloaded': 'Heruntergeladen',
+    'Everything of the last 90 days, with the numbers': 'Alles aus den letzten 90 Tagen, mit Zahlen',
+    'Kind of change': 'Art der Änderung',
+    'Last 7 days': 'Letzte 7 Tage',
+    'Last 90 days': 'Letzte 90 Tage',
+    'Nothing here for this period.': 'In diesem Zeitraum gibt es nichts.',
+    'Period': 'Zeitraum',
+    'Problems': 'Probleme',
+    'Service': 'Dienst',
+    'Uploaded': 'Hochgeladen',
+    'What Skyfold did in the last 90 days.': 'Was Skyfold in den letzten 90 Tagen getan hat.',
+    'Yesterday': 'Gestern',
 }
 
 

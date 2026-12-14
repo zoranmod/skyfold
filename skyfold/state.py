@@ -6,11 +6,15 @@ import sqlite3
 import threading
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from .remote import AssetInfo
+
+ACTIVITY_DAYS = 90  # how long the activity history is kept (the Activity window's statistics)
+ACTIVITY_ROWS = 50_000  # ...and at most this many entries
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS files (
@@ -95,6 +99,13 @@ class State:
         cols = {r[1] for r in self._db.execute("PRAGMA table_info(activity)")}
         if "target" not in cols:  # what clicking the entry opens (a file or folder); added in 1.1
             self._db.execute("ALTER TABLE activity ADD COLUMN target TEXT NOT NULL DEFAULT ''")
+        if "area" not in cols:  # photos / drive / notes / bookmarks ('' = the app); added in 1.5
+            self._db.execute("ALTER TABLE activity ADD COLUMN area TEXT NOT NULL DEFAULT ''")
+        if "pass" not in cols:  # the sync pass it happened in ('' = outside one); added in 1.5
+            self._db.execute("ALTER TABLE activity ADD COLUMN pass TEXT NOT NULL DEFAULT ''")
+        if "n" not in cols:  # how many files the entry stands for ("Downloaded 12 new files"); added in 1.5
+            self._db.execute("ALTER TABLE activity ADD COLUMN n INTEGER NOT NULL DEFAULT 1")
+        self._db.execute("CREATE INDEX IF NOT EXISTS activity_ts ON activity(ts)")
 
     # meta -----------------------------------------------------------------
     def get(self, key: str, default: str | None = None) -> str | None:
@@ -187,23 +198,35 @@ class State:
             self._db.execute("DELETE FROM excluded")
 
     # activity -------------------------------------------------------------
-    def log_activity(self, ts: str, kind: str, text: str, target: str = "") -> None:
+    def log_activity(self, ts: str, kind: str, text: str, target: str = "", area: str = "",
+                     pass_id: str = "", count: int = 1) -> None:
+        """One entry of the history: kept ACTIVITY_DAYS days, at most ACTIVITY_ROWS entries."""
         with self._lock:
-            self._db.execute("INSERT INTO activity(ts, kind, text, target) VALUES(?,?,?,?)",
-                             (ts, kind, text, target))
-            self._db.execute(
-                "DELETE FROM activity WHERE id NOT IN (SELECT id FROM activity ORDER BY id DESC LIMIT 300)"
-            )
+            self._db.execute("INSERT INTO activity(ts, kind, text, target, area, pass, n) VALUES(?,?,?,?,?,?,?)",
+                             (ts, kind, text, target, area, pass_id, max(1, int(count or 1))))
+            self._logged = getattr(self, "_logged", 0) + 1
+            if self._logged % 50 == 1:  # (trimmed now and then, not on every entry)
+                cutoff = (datetime.now(timezone.utc) - timedelta(days=ACTIVITY_DAYS)).isoformat(timespec="seconds")
+                self._db.execute("DELETE FROM activity WHERE ts < ?", (cutoff,))
+                self._db.execute("DELETE FROM activity WHERE id <= (SELECT id FROM activity ORDER BY id DESC "
+                                 "LIMIT 1 OFFSET ?)", (ACTIVITY_ROWS,))
 
     def clear_activity(self) -> None:
         with self._lock:
             self._db.execute("DELETE FROM activity")
 
-    def recent_activity(self, limit: int = 100) -> list[tuple[str, str, str, str]]:
+    def recent_activity(self, limit: int = 100) -> list[tuple[str, str, str, str, str, str]]:
+        """The newest entries first: (ts, kind, text, target, area, pass)."""
         with self._lock:
-            return list(
-                self._db.execute("SELECT ts, kind, text, target FROM activity ORDER BY id DESC LIMIT ?", (limit,))
-            )
+            return list(self._db.execute(
+                "SELECT ts, kind, text, target, area, pass FROM activity ORDER BY id DESC LIMIT ?", (limit,)))
+
+    def activity_since(self, since_iso: str = "") -> list[tuple[str, str, str, str, str, str]]:
+        """The whole kept history (or from a moment on), newest first, for the Activity window."""
+        with self._lock:
+            return list(self._db.execute(
+                "SELECT ts, kind, text, target, area, pass FROM activity WHERE ts >= ? ORDER BY id DESC",
+                (since_iso,)))
 
     # what the Photos window shows ------------------------------------------
     def set_infos(self, infos: dict[str, "AssetInfo"]) -> None:

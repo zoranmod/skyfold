@@ -34,7 +34,7 @@ from pathlib import Path, PurePosixPath
 
 from .config import save_text
 from .drive_remote import UPLOAD_WORKERS, WORKERS, DriveItem, DriveRemote, MacPackage, is_transient
-from .engine import (Callbacks, Cancelled, SyncError, THROTTLE, check_free_space, create_marker, known_missing, inside_root,
+from .engine import (Callbacks, Cancelled, SyncError, THROTTLE, check_free_space, create_marker, known_missing, inside_root, report_many,
                      marker_present, now_iso, transfer_text)
 from .i18n import t
 from .safelog import brief
@@ -1138,12 +1138,12 @@ class DriveSyncer:
                         else t("Drive: downloaded: {name}", name=p))
                 self.cb.activity("download", text, str(self._abs(p)))
         elif res.downloaded:
-            self.cb.activity("download", t("Drive: downloaded {n} files", n=res.downloaded), str(self.root))
+            report_many(self.cb, "download", t("Drive: downloaded {n} files", n=res.downloaded), str(self.root), res.downloaded)
         if res.uploaded and few:
             for p in res.up_files:
                 self.cb.activity("upload", t("Drive: uploaded: {name}", name=p), str(self._abs(p)))
         elif res.uploaded:
-            self.cb.activity("upload", t("Drive: uploaded {n} files", n=res.uploaded), str(self.root))
+            report_many(self.cb, "upload", t("Drive: uploaded {n} files", n=res.uploaded), str(self.root), res.uploaded)
         self.state_set_last_sync()
         return res
 

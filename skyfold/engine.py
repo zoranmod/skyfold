@@ -453,7 +453,23 @@ class Callbacks:
 
     def status(self, text: str) -> None: ...
     def progress(self, done: int, total: int, text: str) -> None: ...
-    def activity(self, kind: str, text: str, target: str = "") -> None: ...
+    def activity(self, kind: str, text: str, target: str = "", count: int = 1) -> None: ...  # count: files it stands for
+
+
+def report_many(cb, kind: str, text: str, target: str, count: int) -> None:
+    """An activity entry that stands for `count` files ("Downloaded 12 new files"): the count goes to a
+    callback that takes it (the worker's, for the Activity window's numbers), the entry to any other."""
+    import inspect
+
+    try:
+        params = inspect.signature(cb.activity).parameters.values()
+        takes = any(p.kind is p.VAR_POSITIONAL for p in params) or len(params) >= 4
+    except (TypeError, ValueError):
+        takes = False
+    if takes:
+        cb.activity(kind, text, target, count)
+    else:
+        cb.activity(kind, text, target)
 
 
 def now_iso() -> str:
@@ -1817,7 +1833,7 @@ class Syncer:
             if result.downloaded:
                 text = (t("Downloaded 1 new file") if result.downloaded == 1
                         else t("Downloaded {n} new files", n=result.downloaded))
-                self.cb.activity("download", text, str(last_file))  # click: show it in Explorer
+                report_many(self.cb, "download", text, str(last_file), result.downloaded)  # click: show it in Explorer
 
         if result.errors == parked and not pending:  # failed downloads are parked, not a reason to read again
             self.state.set("cursor", cursor)

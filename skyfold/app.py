@@ -387,6 +387,7 @@ class Controller(QObject):
         f.serviceClicked.connect(self._on_service)
         f.folderClicked.connect(self.open_folder)
         f.findMy.connect(self.open_find_my)
+        f.allActivity.connect(self.open_activity)
         f.openUpdate.connect(self.open_update)
 
         # New versions: asked a minute after start, then once a day (Settings can turn it off). Only
@@ -1089,6 +1090,22 @@ class Controller(QObject):
             subprocess.Popen([os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "explorer.exe"), "/select,", str(LOG_FILE)])
         else:
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(LOG_FILE.parent)))
+
+    def open_activity(self) -> None:
+        from .config import STATE_DB
+        from .ui.activity_window import ActivityDialog
+
+        from shiboken6 import isValid
+
+        old = self._dialogs.get("activity")
+        if old is not None and isValid(old) and old.isVisible():
+            old.reload()  # (what happened since it was opened)
+            self._show_dialog("activity", old)
+            return
+        dlg = ActivityDialog(self.c, STATE_DB)
+        dlg.finished.connect(lambda *_a: self._dialogs.pop("activity", None) if self._dialogs.get("activity") is dlg
+                             else None)
+        self._show_dialog("activity", dlg)
 
     def open_find_my(self) -> None:
         from shiboken6 import isValid
