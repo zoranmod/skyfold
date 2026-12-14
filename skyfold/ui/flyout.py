@@ -460,7 +460,7 @@ class ServiceRow(QFrame):
         lay.setContentsMargins(12, 9, 12, 9)
         lay.setSpacing(12)
         self.icon = GlowTile(glyph_name, palette, service_color(palette, glyph_name) or palette["muted"],
-                             size=32, icon=17, radius=9)
+                             size=32, icon=20, radius=9)
         col = QVBoxLayout()
         col.setSpacing(2)
         self.name = QLabel(name)

@@ -375,14 +375,7 @@ class ToastCard(QWidget):
             return
         colour = _tile_colour(self.c, self.icon, self.tone)
         tile = QRectF(r.left() + LEFT, top, TILE, TILE)
-        fill = QColor(colour)
-        fill.setAlpha(46)
-        edge = QColor(colour)
-        edge.setAlpha(60)
-        p.setPen(QPen(edge, 1))
-        p.setBrush(fill)
-        p.drawRoundedRect(tile.adjusted(0.5, 0.5, -0.5, -0.5), TILE_RADIUS, TILE_RADIUS)
-        p.setBrush(Qt.NoBrush)
+        p.setBrush(Qt.NoBrush)  # the mark stands bare in its colour, without a tile (D24)
         p.setPen(QPen(colour, 1.8, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
         cx, cy = tile.center().x(), tile.center().y()
         if _mark(self.icon, self.tone) == "check":

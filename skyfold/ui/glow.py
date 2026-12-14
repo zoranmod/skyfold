@@ -29,8 +29,8 @@ def animations_on() -> bool:
 
 
 class GlowTile(QWidget):
-    """A rounded tile tinted with the service colour, its glyph in that colour, and a glow that fades in
-    while hot (pointer over the row, or keyboard focus)."""
+    """A glyph in the service colour, standing bare (Sky design D24); a rounded tile in a tint of that
+    colour fades in only while it is lit (pointer over the row, or keyboard focus)."""
 
     def __init__(self, glyph_name: str, palette: dict[str, str], color: str, size: int = 26,
                  icon: int = 16, radius: float = 9, hover_self: bool = False) -> None:
@@ -92,11 +92,12 @@ class GlowTile(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        fill = QColor(self.color)  # a flat tint of the service colour, no outline (1.1 design)
-        fill.setAlphaF((0.13 if self._light else 0.17) + 0.07 * self._level)
-        p.setBrush(fill)
-        p.setPen(Qt.NoPen)
-        p.drawRoundedRect(r, self.radius, self.radius)
+        if self._level > 0:  # the tile only while lit: at rest the glyph stands bare (D24)
+            fill = QColor(self.color)
+            fill.setAlphaF(((0.13 if self._light else 0.17) + 0.07) * self._level)
+            p.setBrush(fill)
+            p.setPen(Qt.NoPen)
+            p.drawRoundedRect(r, self.radius, self.radius)
         x = (self.width() - self.icon_size) // 2
         y = (self.height() - self.icon_size) // 2
         self._icon.paint(p, QRect(x, y, self.icon_size, self.icon_size))

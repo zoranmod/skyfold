@@ -30,7 +30,7 @@ TONE = "skyfold_tone"  # "danger" for an item that ends something (Quit)
 
 PAD = 5  # around the rows, inside the menu's edge
 ROW, ROW_COMPACT = 34, 28  # a row's height; compact where the whole menu would not fit the screen
-TILE, ICON = 24, 14  # the tinted tile and the line icon in it
+TILE, ICON = 24, 16  # the tile (only on the item under the pointer, D24) and the line icon
 TILE_X = 11  # the tile from the row's left edge: centred under the header's 30 px app tile
 TEXT_X = 49  # labels, and the header's two lines
 LOGO = 30
@@ -321,9 +321,10 @@ class Menu(QMenu):
             p.setBrush(look["under"] or col["hover"])
             p.drawRoundedRect(QRectF(r), 6, 6)
         tile = QRectF(r.left() + TILE_X, r.top() + (r.height() - TILE) / 2, TILE, TILE)
-        p.setPen(Qt.NoPen)
-        p.setBrush(look["tile"] or col["tile"])
-        p.drawRoundedRect(tile, 7, 7)
+        if current and look["tile"] is not None:  # at rest the glyph stands bare (D24)
+            p.setPen(Qt.NoPen)
+            p.setBrush(look["tile"])
+            p.drawRoundedRect(tile, 7, 7)
         name = action.property(GLYPH) or ""
         if name:
             at = QRect(int(tile.left() + (TILE - ICON) / 2), int(tile.top() + (TILE - ICON) / 2), ICON, ICON)

@@ -3441,9 +3441,7 @@ class DeviceRow(SoftCard):
 
     def apply_palette(self, palette: dict[str, str]) -> None:
         self.c = palette
-        tint = QColor(palette["accent_fg"])
-        tint.setAlphaF(0.14 if QColor(palette["bg"]).lightness() > 128 else 0.20)
-        self._tile.set_fill(tint)
+        self._tile.set_fill(None)  # the glyph stands bare (D24)
         self._icon.setPixmap(glyph("device", palette["accent_fg"], 20).pixmap(QSize(20, 20)))
         self.map_btn.setIcon(glyph("pin", palette["text"], 14))
         self.sound_btn.setIcon(glyph("bell", palette["text"], 14))
