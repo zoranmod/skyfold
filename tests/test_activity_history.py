@@ -28,6 +28,7 @@ def test_an_entry_keeps_its_area_pass_and_count(tmp_path):
         (_iso(0), "error", "Download failed (x)", "", "", ""),
         (_iso(1), "download", "Downloaded 12 new files", "C:/a.jpg", "photos", "17")]
     assert [e.count for e in aw.load(tmp_path / "state.sqlite3")] == [1, 12]
+    assert [e.text for e in aw.load(tmp_path / "state.sqlite3", area="photos")] == ["Downloaded 12 new files"]
 
 
 def test_a_database_from_before_gets_the_new_columns(tmp_path):
@@ -72,17 +73,40 @@ def test_a_count_reaches_only_a_callback_that_takes_it():
     assert seen == [("download", "Downloaded 3", "C:/x"), ("download", "Downloaded 3", "C:/x", 3)]
 
 
-def test_numbers_count_files_by_period():
+def test_numbers_count_files_by_period(tmp_path):
+    st = State(tmp_path / "state.sqlite3")
+    for ts, kind, area, n in ((_iso(5), "download", "photos", 12), (_iso(6), "upload", "drive", 1),
+                              (_iso(3 * 24 * 60), "trash", "photos", 2), (_iso(3 * 24 * 60), "cloud", "drive", 1),
+                              (_iso(20 * 24 * 60), "error", "", 1), (_iso(1), "local", "photos", 1),
+                              (_iso(2), "move", "drive", 1)):
+        st.log_activity(ts, kind, "x", "", area, "p", n)
+    db = tmp_path / "state.sqlite3"
     now = datetime.now().astimezone()
-    entries = [aw.Entry(_iso(5), "download", "Downloaded 12 new files", "", "photos", "3", 12),
-               aw.Entry(_iso(6), "upload", "Drive: uploaded: a.txt", "", "drive", "2", 1),
-               aw.Entry(_iso(3 * 24 * 60), "trash", "x", "", "photos", "1", 2),
-               aw.Entry(_iso(3 * 24 * 60), "cloud", "y", "", "drive", "1", 1),
-               aw.Entry(_iso(20 * 24 * 60), "error", "z", "", "", "", 1),
-               aw.Entry(_iso(1), "local", "kept", "", "photos", "3", 1)]
-    week = aw.totals(entries, aw.period_start("week", now))
-    assert week == {"down": 12, "up": 1, "deleted": 3, "problems": 0}
-    assert aw.totals(entries, aw.period_start("all", now))["problems"] == 1
+    assert aw.totals(db, aw.period_start("week", now)) == {"down": 12, "up": 1, "deleted": 3, "problems": 0}
+    assert aw.totals(db, aw.period_start("all", now))["problems"] == 1
+    assert aw.totals(db, aw.period_start("all", now), "drive") == {"down": 0, "up": 1, "deleted": 1, "problems": 0}
+
+
+def test_the_week_starts_at_a_local_midnight():
+    now = datetime(2026, 3, 30, 15, 0).astimezone()
+    start = aw.period_start("week", now)
+    assert (start.year, start.month, start.day, start.hour, start.minute) == (2026, 3, 24, 0, 0)
+
+
+def test_a_day_holds_its_passes_together():
+    base = datetime.now(timezone.utc).replace(microsecond=0)
+    if base.astimezone().hour == 0:
+        base += timedelta(hours=1)
+    ts = lambda m: (base - timedelta(minutes=m)).isoformat(timespec="seconds")  # noqa: E731
+    entries = [aw.Entry(5, ts(1), "download", "a", "", "drive", "D", 1),
+               aw.Entry(4, ts(2), "download", "b", "", "photos", "P", 1),
+               aw.Entry(3, ts(3), "download", "c", "", "drive", "D", 1),
+               aw.Entry(2, ts(4), "error", "d", "", "", "", 1)]
+    lines = aw.arrange(entries)
+    assert lines[0][0] == "day"
+    shown = [(e.text, starts, first) for kind, (e, starts, first) in
+             ((k, d) for k, d in lines if k == "entry")]
+    assert shown == [("a", True, True), ("c", False, True), ("b", True, False), ("d", True, False)]
 
 
 def test_the_panel_shows_one_sync_pass_together(qapp):  # noqa: F811
@@ -135,25 +159,44 @@ def history(tmp_path):
     return tmp_path / "state.sqlite3"
 
 
+def _settle(qapp, d, seconds: float = 3.0) -> None:  # noqa: F811
+    import time
+
+    gen = d._gen
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        qapp.processEvents()
+        if d.numbers["down"].value.text() != "–" and d._gen == gen:
+            break
+    qapp.processEvents()
+
+
+def _shown(d) -> list[str]:
+    out = []
+    for i in range(d.list.count()):
+        kind, data = d.list.item(i).data(aw.ROLE)
+        if kind == "entry":
+            out.append(data[0].text)
+    return out
+
+
 def test_the_activity_window_filters_and_counts(qapp, history):  # noqa: F811
     d = aw.ActivityDialog(theme.palette("dark"), history)
     try:
         d.period.setCurrentIndex(d.period.findData("all"))
+        _settle(qapp, d)
         assert d.numbers["down"].value.text() == "10" and d.numbers["problems"].value.text() == "1"
-
-        def shown() -> list[str]:
-            return [d.tree.topLevelItem(i).child(j).text(1) for i in range(d.tree.topLevelItemCount())
-                    for j in range(d.tree.topLevelItem(i).childCount())]
-
-        assert len(shown()) == 3
+        assert len(_shown(d)) == 3 and d.title_bar is not None
         d.area.setCurrentIndex(d.area.findData("drive"))
-        assert shown() == ["a.xlsx"]
+        _settle(qapp, d)
+        assert _shown(d) == ["Drive: downloaded: Projects/a.xlsx"] and d.numbers["problems"].value.text() == "0"
         d.area.setCurrentIndex(0)
         d.kind.setCurrentIndex(d.kind.findData("problems"))
-        assert len(shown()) == 1
-        d.period.setCurrentIndex(d.period.findData("today"))
-        d.kind.setCurrentIndex(d.kind.findData("down"))
-        assert shown() == ["a.xlsx"]  # (yesterday's photos are not today's)
+        _settle(qapp, d)
+        assert len(_shown(d)) == 1
+        d.kind.setCurrentIndex(d.kind.findData("other"))
+        _settle(qapp, d)
+        assert _shown(d) == [] and d.stack.currentIndex() == 1
     finally:
         d.close()
 
@@ -161,6 +204,90 @@ def test_the_activity_window_filters_and_counts(qapp, history):  # noqa: F811
 def test_the_activity_window_without_a_database(qapp, tmp_path):  # noqa: F811
     d = aw.ActivityDialog(theme.palette("dark"), tmp_path / "missing.sqlite3")
     try:
-        assert d.tree.isHidden() and not d.empty.isHidden()
+        _settle(qapp, d)
+        assert d.stack.currentIndex() == 1 and not d.retry.isVisible()
     finally:
         d.close()
+
+
+def test_an_unreadable_history_says_so(qapp, tmp_path):  # noqa: F811
+    bad = tmp_path / "state.sqlite3"
+    bad.write_bytes(b"not a database at all" * 100)
+    d = aw.ActivityDialog(theme.palette("dark"), bad)
+    try:
+        _settle(qapp, d)
+        assert d.stack.currentIndex() == 1 and not d.retry.isHidden()
+    finally:
+        d.close()
+
+
+def test_a_path_with_a_hash_or_percent_is_read(tmp_path):
+    folder = tmp_path / "a#b %20c"
+    folder.mkdir()
+    State(folder / "state.sqlite3").log_activity(_iso(1), "download", "x")
+    assert [e.text for e in aw.load(folder / "state.sqlite3")] == ["x"]
+
+
+def test_clear_only_hides_the_panel_and_clear_history_keeps_newer(tmp_path):
+    s = State(tmp_path / "state.sqlite3")
+    s.log_activity(_iso(3), "download", "old")
+    s.hide_activity_until_now()
+    s.log_activity(_iso(2), "download", "new")
+    assert [r[2] for r in s.recent_activity()] == ["new"]  # (the panel)
+    assert [e.text for e in aw.load(tmp_path / "state.sqlite3")] == ["new", "old"]  # (the history)
+    top = aw.load(tmp_path / "state.sqlite3")[0].id
+    s.log_activity(_iso(1), "download", "newest")
+    s.clear_activity(top)
+    assert [e.text for e in aw.load(tmp_path / "state.sqlite3")] == ["newest"]
+
+
+def test_a_pass_stays_together_when_another_wrote_in_between(qapp):  # noqa: F811
+    f = flyout.Flyout(theme.palette("dark"))
+    try:
+        f.add_activity(_iso(3), "download", "Drive: downloaded: a.txt", "", "drive", "D")
+        f.add_activity(_iso(2), "download", "Downloaded 2 new files", "", "photos", "P")
+        f.add_activity(_iso(1), "download", "Drive: downloaded: b.txt", "", "drive", "D")
+        rows = f._activity_rows()
+        assert [r.pass_id for r in rows] == ["P", "D", "D"]
+        assert [r.divider for r in rows] == [False, True, False]
+    finally:
+        f.deleteLater()
+
+
+def test_the_same_text_from_another_area_is_its_own_row(qapp):  # noqa: F811
+    f = flyout.Flyout(theme.palette("dark"))
+    try:
+        f.add_activity(_iso(2), "error", "Couldn't reach iCloud", "", "photos", "1")
+        f.add_activity(_iso(1), "error", "Couldn't reach iCloud", "", "notes", "1")
+        assert len(f._activity_rows()) == 2
+    finally:
+        f.deleteLater()
+
+
+def _worker_with(tmp_path, apple_id: str):
+    from skyfold import worker as worker_mod
+    from skyfold.config import Settings
+
+    wk = worker_mod.SyncWorker(Settings(apple_id=apple_id))
+    wk.state = State(tmp_path / "state.sqlite3")
+    wk.notes_state = None
+    return wk
+
+
+def test_another_apple_id_never_sees_the_history(qapp, tmp_path):  # noqa: F811
+    a = _worker_with(tmp_path, "garden@example.test")
+    a._check_account()
+    a.state.log_activity(_iso(1), "download", "Drive: downloaded: old.xlsx", "C:/demo/old.xlsx", "drive", "1")
+    assert a._history_is_this_accounts()
+    b = _worker_with(tmp_path, "lake@example.test")
+    assert not b._history_is_this_accounts()  # (start-up: nothing replayed before the check)
+    forgotten = []
+    b.activityForgotten.connect(lambda: forgotten.append(True))
+    b._check_account()
+    assert b.state.recent_activity() == [] and aw.load(tmp_path / "state.sqlite3") == [] and forgotten
+
+
+def test_signed_out_nothing_is_replayed(qapp, tmp_path):  # noqa: F811
+    wk = _worker_with(tmp_path, "")
+    wk.state.log_activity(_iso(1), "download", "x")
+    assert not wk._history_is_this_accounts()

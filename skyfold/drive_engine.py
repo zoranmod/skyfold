@@ -1728,7 +1728,7 @@ class DriveSyncer:
         self._forget_cached(old)
         res.moved += 1
         res.followup = True  # the next pass learns the new iCloud versions
-        self.cb.activity("upload", t("Drive: renamed/moved in iCloud: {old} → {new}", old=old, new=new),
+        self.cb.activity("move", t("Drive: renamed/moved in iCloud: {old} → {new}", old=old, new=new),
                          str(self._abs(new)))
         return True
 
@@ -1958,7 +1958,7 @@ class DriveSyncer:
             log.warning("Rename on this PC failed (%s -> %s): %s", old, new, exc)
             return False
         res.moved += 1
-        self.cb.activity("download", t("Drive: renamed/moved on this PC: {old} → {new}", old=old, new=new), str(dst))
+        self.cb.activity("move", t("Drive: renamed/moved on this PC: {old} → {new}", old=old, new=new), str(dst))
         return True
 
     def _records_below(self, folder: str) -> dict[str, str]:

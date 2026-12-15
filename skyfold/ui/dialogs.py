@@ -776,9 +776,25 @@ class Combo(QComboBox):
         make_popup_round(self.view().window())
 
     def showPopup(self) -> None:  # noqa: N802
+        """Just under the field; above it when there is no room below (a field near the bottom of a
+        short screen); always inside the field's monitor."""
+        from PySide6.QtWidgets import QApplication
+
         super().showPopup()
         pop = self.view().window()
-        pop.move(self.mapToGlobal(self.rect().bottomLeft()) + QPoint(0, 4))
+        screen = self.screen() or QApplication.primaryScreen()
+        room = screen.availableGeometry()
+        below = self.mapToGlobal(self.rect().bottomLeft()) + QPoint(0, 4)
+        h = min(pop.height(), room.height())
+        if below.y() + h <= room.bottom() + 1:
+            y = below.y()
+        else:
+            above = self.mapToGlobal(self.rect().topLeft()).y() - 4 - h
+            y = above if above >= room.top() else max(room.top(), room.bottom() + 1 - h)
+        if h < pop.height():
+            pop.resize(pop.width(), h)  # (a list taller than the screen scrolls inside)
+        x = min(max(below.x(), room.left()), room.right() + 1 - pop.width())
+        pop.move(x, y)
 
     def wheelEvent(self, e) -> None:  # noqa: N802
         """The wheel scrolls the page under the pointer; it never changes a choice the pointer merely

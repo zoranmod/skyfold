@@ -739,6 +739,15 @@ DE: dict[str, str] = {
     'Restart now': 'Jetzt neu starten',
     'Skyfold restarts to show it.': 'Skyfold startet dafür neu.',
     "Skyfold couldn't restart by itself: {error}. Quit it and start it again.": 'Skyfold konnte nicht selbst neu starten: {error}. Beende Skyfold und starte es erneut.',
+    'All services': 'Alle Dienste',
+    'Clear history': 'Verlauf löschen',
+    'Clear history…': 'Verlauf löschen …',
+    "Couldn't read the activity: {error}": 'Die Aktivität konnte nicht gelesen werden: {error}',
+    'Delete the whole activity history on this PC, with its totals? Your files are not touched.': 'Den gesamten Aktivitätsverlauf auf diesem PC samt Zahlen löschen? Deine Dateien bleiben unberührt.',
+    'Loading activity…': 'Aktivität wird geladen …',
+    'No changes match these filters.': 'Keine Änderungen passen zu diesen Filtern.',
+    'Other changes': 'Andere Änderungen',
+    'Unknown date': 'Unbekanntes Datum',
 }
 
 

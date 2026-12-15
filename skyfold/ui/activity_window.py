@@ -1,8 +1,9 @@
-"""The Activity window: everything Skyfold did in the last 90 days, by day, with a filter and the
-numbers for a period (downloaded, uploaded, deleted, problems).
+"""The Activity window: what Skyfold did in the last 90 days, by day, with the totals for a period.
 
-It reads the activity history from the state database on its own read-only connection (the worker
-keeps writing to it), so opening it never waits for a sync."""
+A library window like Photos and Notes (its own title row on the window's material, one content
+pane). The history is read from the state database on a read-only connection in the background:
+the totals are counted by the database, and the list comes in pages, so opening it or changing a
+filter never holds up the tray, however long the history is."""
 
 from __future__ import annotations
 
@@ -11,21 +12,27 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt
-from PySide6.QtWidgets import (QComboBox, QFrame, QHBoxLayout, QLabel, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
-                               QWidget)
+from PySide6.QtCore import QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter
+from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMessageBox,
+                               QPushButton, QStackedWidget, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget)
 
 from ..i18n import t
 from ..ui_text import count_text
-from .dialogs import _Dialog, _footer_band, _label, _quiet_button
+from .dialogs import Combo, ask, run_async
+from .library_frame import LibraryDialog, count_font
+from .panel_parts import SoftCard
 
-# What each kind of entry counts as in the numbers ("local": kept or changed on this PC only).
-CATEGORY = {"download": "down", "upload": "up", "trash": "deleted", "cloud": "deleted", "error": "problems"}
 AREAS = ("photos", "drive", "notes", "bookmarks")
+PAGE = 500  # entries read at a time; older ones follow when the list is scrolled near its end
+# what each kind of entry counts as ("local": kept or changed on this PC only; "move": renamed/moved)
+CATEGORY = {"download": "down", "upload": "up", "trash": "deleted", "cloud": "deleted", "error": "problems"}
+_KINDS_OF = {cat: tuple(k for k, c in CATEGORY.items() if c == cat) for cat in set(CATEGORY.values())}
 
 
 @dataclass(slots=True)
 class Entry:
+    id: int
     ts: str
     kind: str
     text: str
@@ -38,217 +45,474 @@ class Entry:
     def category(self) -> str:
         return CATEGORY.get(self.kind, "other")
 
-    def local_time(self) -> datetime:
+    def local_time(self) -> datetime | None:
         try:
             return datetime.fromisoformat(self.ts).astimezone()
         except ValueError:
-            return datetime.now().astimezone()
+            return None  # (a damaged time is shown without one, never as "today")
 
 
-def load(db: Path, since: datetime | None = None) -> list[Entry]:
-    """The history, newest first (since a moment, or all that is kept). Nothing if there is none yet."""
+def _connect(db: Path) -> sqlite3.Connection:
+    """A read-only connection (the worker keeps writing on its own)."""
+    return sqlite3.connect(Path(db).resolve().as_uri() + "?mode=ro", uri=True, timeout=2)
+
+
+def _utc(when: datetime) -> str:
+    return when.astimezone(timezone.utc).isoformat(timespec="seconds")
+
+
+def _where(since: datetime, area: str = "", category: str = "") -> tuple[str, list]:
+    sql, args = "ts >= ?", [_utc(since)]
+    if area:
+        sql += " AND area = ?"
+        args.append(area)
+    if category in _KINDS_OF:
+        sql += f" AND kind IN ({','.join('?' * len(_KINDS_OF[category]))})"
+        args += list(_KINDS_OF[category])
+    elif category == "other":
+        sql += f" AND kind NOT IN ({','.join('?' * len(CATEGORY))})"
+        args += list(CATEGORY)
+    return sql, args
+
+
+def _columns(con: sqlite3.Connection) -> dict[str, str]:
+    cols = {r[1] for r in con.execute("PRAGMA table_info(activity)")}
+    if "ts" not in cols:
+        raise sqlite3.OperationalError("no activity table")
+    return {name: (name if name in cols else default)
+            for name, default in (("target", "''"), ("area", "''"), ("pass", "''"), ("n", "1"))}
+
+
+def load(db: Path, since: datetime | None = None, area: str = "", category: str = "",
+         before_id: int | None = None, limit: int = PAGE) -> list[Entry]:
+    """A page of the history, newest first. Raises sqlite3.Error / OSError when it can't be read."""
     if not Path(db).exists():
         return []
-    since_iso = since.astimezone(timezone.utc).isoformat(timespec="seconds") if since else ""
-    con = sqlite3.connect(f"file:{Path(db).as_posix()}?mode=ro", uri=True, timeout=2)
+    con = _connect(db)
     try:
-        cols = {r[1] for r in con.execute("PRAGMA table_info(activity)")}
-        area = "area" if "area" in cols else "''"
-        pass_ = "pass" if "pass" in cols else "''"
-        n = "n" if "n" in cols else "1"
-        rows = con.execute(f"SELECT ts, kind, text, target, {area}, {pass_}, {n} FROM activity "
-                           "WHERE ts >= ? ORDER BY id DESC", (since_iso,)).fetchall()
-    except sqlite3.Error:
-        return []
+        c = _columns(con)
+        where, args = _where(since or datetime.fromtimestamp(0, timezone.utc), area, category)
+        if before_id is not None:
+            where += " AND id < ?"
+            args.append(int(before_id))
+        rows = con.execute(f"SELECT id, ts, kind, text, {c['target']}, {c['area']}, {c['pass']}, {c['n']} "
+                           f"FROM activity WHERE {where} ORDER BY id DESC LIMIT ?", (*args, int(limit))).fetchall()
     finally:
         con.close()
-    return [Entry(*r[:6], max(1, int(r[6] or 1))) for r in rows]
+    out = []
+    for r in rows:
+        try:
+            n = max(1, int(r[7] or 1))
+        except (TypeError, ValueError):
+            n = 1
+        out.append(Entry(int(r[0]), str(r[1]), str(r[2]), str(r[3]), str(r[4] or ""), str(r[5] or ""),
+                         str(r[6] or ""), n))
+    return out
 
 
-def totals(entries: list[Entry], since: datetime) -> dict[str, int]:
-    """Files downloaded, uploaded and deleted, and problems, from a moment on."""
+def totals(db: Path, since: datetime, area: str = "") -> dict[str, int]:
+    """Files downloaded, uploaded and deleted, and problems, from a moment on (counted by the database)."""
     out = {"down": 0, "up": 0, "deleted": 0, "problems": 0}
-    for e in entries:
-        if e.category in out and e.local_time() >= since:
-            out[e.category] += e.count
+    if not Path(db).exists():
+        return out
+    con = _connect(db)
+    try:
+        c = _columns(con)
+        where, args = _where(since, area)
+        for kind, n in con.execute(f"SELECT kind, SUM({c['n']}) FROM activity WHERE {where} GROUP BY kind", args):
+            cat = CATEGORY.get(kind)
+            if cat:
+                out[cat] += int(n or 0)
+    finally:
+        con.close()
     return out
 
 
 def period_start(key: str, now: datetime | None = None) -> datetime:
+    """Today and the last 7 days start at a local midnight (each resolved on its own, so a change of
+    the clocks in between is right); the last 90 days is a rolling 90 × 24 hours."""
     now = (now or datetime.now()).astimezone()
-    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
-    return {"today": midnight, "week": midnight - timedelta(days=6)}.get(key, now - timedelta(days=90))
+    if key in ("today", "week"):
+        day = now.date() - timedelta(days=0 if key == "today" else 6)
+        return datetime(day.year, day.month, day.day).astimezone()
+    return now - timedelta(days=90)
 
 
-def _day_title(d: datetime, now: datetime) -> str:
+def service_name(area: str) -> str:
+    return {"photos": t("Photos"), "drive": t("iCloud Drive"), "notes": t("Notes"),
+            "bookmarks": t("Bookmarks")}.get(area, "")
+
+
+def day_title(d: datetime, now: datetime) -> str:
+    from PySide6.QtCore import QDate, QLocale
+
     from ..i18n import language
 
     if d.date() == now.date():
         return t("Today")
     if d.date() == (now - timedelta(days=1)).date():
         return t("Yesterday")
-    from PySide6.QtCore import QDate, QLocale
-
-    loc = QLocale(QLocale.German, QLocale.Germany) if language() == "de" else QLocale(QLocale.English,
-                                                                                    QLocale.UnitedKingdom)
-    return loc.toString(QDate(d.year, d.month, d.day), "dddd, d. MMMM" if language() == "de" else "dddd d MMMM")
-
-
-def _service_name(area: str) -> str:
-    return {"photos": t("Photos"), "drive": t("iCloud Drive"), "notes": t("Notes"),
-            "bookmarks": t("Bookmarks")}.get(area, "")
+    german = language() == "de"
+    loc = QLocale(QLocale.German, QLocale.Germany) if german else QLocale(QLocale.English, QLocale.UnitedKingdom)
+    fmt = ("dddd, d. MMMM" if german else "dddd d MMMM") + ("" if d.year == now.year else " yyyy")
+    return loc.toString(QDate(d.year, d.month, d.day), fmt)
 
 
-class _Number(QFrame):
-    """One of the numbers at the top: a big figure and what it counts."""
+def arrange(entries: list[Entry], now: datetime | None = None) -> list[tuple[str, object]]:
+    """The list's lines: ("day", title) headings, then ("entry", (entry, starts_pass, first_of_day)).
+    Each day holds its sync passes together, newest pass first, even when another pass ran in between."""
+    now = (now or datetime.now()).astimezone()
+    lines: list[tuple[str, object]] = []
+    by_day: dict = {}
+    order: list = []
+    for e in entries:
+        when = e.local_time()
+        key = when.date() if when else None
+        if key not in by_day:
+            by_day[key] = {}
+            order.append((key, when))
+        by_day[key].setdefault(e.pass_id or f"#{e.id}", []).append(e)  # (outside a pass: alone)
+    for key, when in order:
+        lines.append(("day", day_title(when, now) if when else t("Unknown date")))
+        for i, group in enumerate(by_day[key].values()):
+            for j, e in enumerate(group):
+                lines.append(("entry", (e, j == 0, i == 0)))
+    return lines
+
+
+ROLE = Qt.UserRole + 1
+
+
+class _Rows(QStyledItemDelegate):
+    """One painter for every line: a day's heading, or an entry with its bare glyph, the file name over
+    what happened, and the time at the right (on a pass's newest entry; a rule above each next pass)."""
+
+    def __init__(self, owner: "ActivityDialog") -> None:
+        super().__init__(owner)
+        self.owner = owner
+        self._glyphs: dict = {}
+
+    def glyph(self, name: str, colour: str):
+        from .icons import glyph
+
+        key = (name, colour)
+        if key not in self._glyphs:
+            self._glyphs[key] = glyph(name, colour, 20)
+        return self._glyphs[key]
+
+    def clear(self) -> None:
+        self._glyphs.clear()
+
+    def sizeHint(self, option, index) -> QSize:  # noqa: N802
+        kind, _ = index.data(ROLE) or ("entry", None)
+        return QSize(option.rect.width(), 34 if kind == "day" else 46)
+
+    def paint(self, p: QPainter, option, index) -> None:
+        from .flyout import ACTIVITY_GLYPH, file_glyph, split_activity
+        from .theme import service_color
+
+        c = self.owner.c
+        kind, data = index.data(ROLE) or ("entry", None)
+        r = option.rect
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing)
+        if kind == "day":
+            f = QFont(option.font)
+            f.setPixelSize(12)
+            f.setWeight(QFont.DemiBold)
+            p.setFont(f)
+            p.setPen(QColor(c["muted"]))
+            p.drawText(r.adjusted(16, 10, -16, 0), Qt.AlignLeft | Qt.AlignVCenter, str(data))
+            p.restore()
+            return
+        e, starts, first = data
+        selected = option.state & QStyle.State_Selected
+        hot = option.state & QStyle.State_MouseOver
+        if selected or hot:
+            fill = QColor(c["text"])
+            fill.setAlphaF(0.10 if selected else 0.05)
+            p.setPen(Qt.NoPen)
+            p.setBrush(fill)
+            p.drawRoundedRect(QRectF(r.adjusted(8, 1, -8, -1)), 6, 6)
+        if option.state & QStyle.State_HasFocus and self.owner.list.hasFocus():
+            p.setPen(QColor(c.get("accent", "#4a90ff")))
+            p.setBrush(Qt.NoBrush)
+            p.drawRoundedRect(QRectF(r.adjusted(9, 2, -9, -2)), 6, 6)
+        if starts and not first:  # the next sync pass: a short strong lead, then a quieter rule
+            line = QColor(c["text"])
+            line.setAlphaF(0.16)
+            p.fillRect(QRect(r.left() + 16, r.top(), r.width() - 32, 2), line)
+            line.setAlphaF(0.45)
+            p.fillRect(QRect(r.left() + 16, r.top(), 22, 2), line)
+        title, detail = split_activity(e.text, e.kind)
+        key = {"drive": "folder", "notes": "note", "bookmarks": "bookmark", "photos": "photo"}.get(e.area)
+        colour = c.get("err_text", c["text"]) if e.kind == "error" else (
+            (service_color(c, key) if key else None) or c["muted"])
+        name = "error" if e.kind == "error" else (ACTIVITY_GLYPH.get(e.kind) or file_glyph(title, e.kind))
+        self.glyph(name, colour).paint(p, QRect(r.left() + 20, r.top() + (r.height() - 20) // 2, 20, 20))
+        mono = count_font(option.font)
+        time_w = QFontMetrics(mono).horizontalAdvance("00:00") + 8
+        when = e.local_time()
+        if starts and when:
+            p.setFont(mono)
+            p.setPen(QColor(c["muted"]))
+            p.drawText(QRect(r.right() - 16 - time_w, r.top(), time_w, r.height()),
+                       Qt.AlignRight | Qt.AlignVCenter, when.strftime("%H:%M"))
+        left = r.left() + 52
+        width = r.right() - 16 - time_w - 12 - left
+        f = QFont(option.font)
+        f.setPixelSize(14)
+        p.setFont(f)
+        p.setPen(QColor(c["text"]))
+        p.drawText(QRect(left, r.top() + 5, width, 20), Qt.AlignLeft | Qt.AlignVCenter,
+                   QFontMetrics(f).elidedText(title.replace("\n", " "), Qt.ElideMiddle, width))
+        sub = detail or service_name(e.area)
+        if sub:
+            f.setPixelSize(12)
+            p.setFont(f)
+            p.setPen(QColor(c["muted"]))
+            p.drawText(QRect(left, r.top() + 24, width, 17), Qt.AlignLeft | Qt.AlignVCenter,
+                       QFontMetrics(f).elidedText(sub, Qt.ElideMiddle, width))
+        p.restore()
+
+
+class _Number(SoftCard):
+    """One of the totals: a figure over what it counts."""
 
     def __init__(self, label: str) -> None:
-        super().__init__()
-        self.setObjectName("Card")
+        super().__init__(8)
+        self.setObjectName("LibraryPane")
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(14, 10, 14, 10)
+        lay.setContentsMargins(12, 10, 12, 10)
         lay.setSpacing(0)
-        self.value = QLabel("0")
-        self.value.setObjectName("Title")
+        self.value = QLabel("–")
+        f = self.value.font()
+        f.setPixelSize(20)
+        f.setWeight(QFont.DemiBold)
+        self.value.setFont(f)
         self.label = QLabel(label)
         self.label.setObjectName("Muted")
         lay.addWidget(self.value)
         lay.addWidget(self.label)
 
-    def set(self, n: int) -> None:
-        self.value.setText(count_text(n))
-        self.setAccessibleName(f"{self.label.text()}: {count_text(n)}")
+    def set(self, n: int | None) -> None:
+        shown = "–" if n is None else count_text(n)
+        self.value.setText(shown)
+        self.setAccessibleName(f"{self.label.text()}: {shown}")
 
 
-class ActivityDialog(_Dialog):
-    """All activity of the last 90 days, grouped by day, the entries of one sync together."""
+class ActivityDialog(LibraryDialog):
+    """All activity of the last 90 days: the totals for a period and service, and the entries by day."""
 
-    GLASS = True
+    clearHistory = Signal(int)  # Clear history… was confirmed: everything up to this entry id
 
     def __init__(self, palette: dict[str, str], db: Path) -> None:
-        super().__init__(t("Activity – {app}", app="Skyfold"))
+        super().__init__(t("Activity") + " – Skyfold")
+        self.setWindowFlags(self.windowFlags() | Qt.WindowMaximizeButtonHint)
         self.setAttribute(Qt.WA_DeleteOnClose)
         self.c, self.db = palette, Path(db)
-        self.setMinimumSize(620, 560)
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(0, 0, 0, 0)
-        outer.setSpacing(0)
-        body = QWidget()
-        lay = QVBoxLayout(body)
-        lay.setContentsMargins(24, 22, 24, 16)
-        lay.setSpacing(10)
-        outer.addWidget(body, 1)
-        head = QHBoxLayout()
-        col = QVBoxLayout()
-        col.setSpacing(4)
-        col.addWidget(_label(t("Activity"), "Title"))
-        col.addWidget(_label(t("What Skyfold did in the last 90 days."), "Muted"))
-        head.addLayout(col, 1)
-        self.period = QComboBox()
+        self._gen = 0  # each read's number: only the newest one's answer is shown
+        self._closed = False
+        self._entries: list[Entry] = []
+        self._more = False
+        self._tasks: list = []
+        self.setMinimumSize(520, 420)
+        frame = QVBoxLayout(self)
+        frame.setContentsMargins(0, 0, 0, 0)
+        frame.setSpacing(0)
+        body = QVBoxLayout()
+        body.setContentsMargins(24, 12, 24, 20)
+        body.setSpacing(12)
+
+        scope = QHBoxLayout()
+        scope.setSpacing(8)
+        self.period = Combo()
         for key, text in (("today", t("Today")), ("week", t("Last 7 days")), ("all", t("Last 90 days"))):
             self.period.addItem(text, key)
         self.period.setCurrentIndex(1)
         self.period.setAccessibleName(t("Period"))
-        head.addWidget(self.period, 0, Qt.AlignTop)
-        lay.addLayout(head)
+        self.area = Combo()
+        self.area.addItem(t("All services"), "")
+        for key in AREAS:
+            self.area.addItem(service_name(key), key)
+        self.area.setAccessibleName(t("Service"))
+        scope.addWidget(self.period)
+        scope.addWidget(self.area)
+        scope.addStretch(1)
+        body.addLayout(scope)
+
         numbers = QHBoxLayout()
         numbers.setSpacing(8)
         self.numbers = {"down": _Number(t("Downloaded")), "up": _Number(t("Uploaded")),
                         "deleted": _Number(t("Deleted")), "problems": _Number(t("Problems"))}
         for w in self.numbers.values():
             numbers.addWidget(w, 1)
-        lay.addLayout(numbers)
-        filters = QHBoxLayout()
-        filters.setSpacing(8)
-        self.area = QComboBox()
-        self.area.addItem(t("Everything"), "")
-        for key in AREAS:
-            self.area.addItem(_service_name(key), key)
-        self.area.setAccessibleName(t("Service"))
-        self.kind = QComboBox()
+        body.addLayout(numbers)
+
+        tools = QHBoxLayout()
+        tools.setSpacing(8)
+        self.kind = Combo()
         for key, text in (("", t("All changes")), ("down", t("Downloaded")), ("up", t("Uploaded")),
-                          ("deleted", t("Deleted")), ("problems", t("Problems"))):
+                          ("deleted", t("Deleted")), ("problems", t("Problems")), ("other", t("Other changes"))):
             self.kind.addItem(text, key)
         self.kind.setAccessibleName(t("Kind of change"))
-        filters.addWidget(self.area)
-        filters.addWidget(self.kind)
-        filters.addStretch(1)
-        lay.addLayout(filters)
-        self.tree = QTreeWidget()
-        self.tree.setHeaderHidden(True)
-        self.tree.setColumnCount(3)
-        self.tree.setRootIsDecorated(False)
-        self.tree.setIconSize(QSize(18, 18))
-        self.tree.setUniformRowHeights(True)
-        self.tree.itemActivated.connect(self._open)
-        lay.addWidget(self.tree, 1)
-        self.empty = _label(t("Nothing here for this period."), "Muted")
-        self.empty.hide()
-        lay.addWidget(self.empty)
-        fl = _footer_band(outer)
-        fl.addStretch(1)
-        close = _quiet_button(t("Close"))
-        close.clicked.connect(self.close)
-        fl.addWidget(close)
+        self.clear_btn = QPushButton(t("Clear history…"))
+        self.clear_btn.setObjectName("ListLink")
+        self.clear_btn.setCursor(Qt.PointingHandCursor)
+        self.clear_btn.clicked.connect(self._ask_clear)
+        tools.addWidget(self.kind)
+        tools.addStretch(1)
+        tools.addWidget(self.clear_btn)
+        body.addLayout(tools)
+
+        self.pane = SoftCard(8)
+        self.pane.setObjectName("LibraryPane")
+        pl = QVBoxLayout(self.pane)
+        pl.setContentsMargins(1, 1, 1, 1)
+        self.stack = QStackedWidget()
+        self.list = QListWidget()
+        self.list.setAccessibleName(t("Activity"))
+        self.list.setFrameShape(QFrame.NoFrame)
+        self.list.setMouseTracking(True)
+        self.list.setVerticalScrollMode(QListWidget.ScrollPerPixel)
+        self.rows = _Rows(self)
+        self.list.setItemDelegate(self.rows)
+        self.list.itemActivated.connect(self._open)
+        self.list.verticalScrollBar().valueChanged.connect(self._near_end)
+        self.state = QLabel()
+        self.state.setAlignment(Qt.AlignCenter)
+        self.state.setObjectName("Muted")
+        self.state.setWordWrap(True)
+        self.retry = QPushButton(t("Try again"))
+        self.retry.clicked.connect(self.reload)
+        holder = QWidget()
+        hl = QVBoxLayout(holder)
+        hl.addStretch(1)
+        hl.addWidget(self.state)
+        hl.addWidget(self.retry, 0, Qt.AlignHCenter)
+        hl.addStretch(1)
+        self.stack.addWidget(self.list)
+        self.stack.addWidget(holder)
+        pl.addWidget(self.stack)
+        body.addWidget(self.pane, 1)
+        frame.addLayout(body, 1)
+        frame.insertWidget(0, self.make_title_bar(t("Activity")))  # (last: Tab reaches its buttons last)
+        self.resize(760, 640)
+        self.apply_palette(palette)
         for box in (self.period, self.area, self.kind):
             box.currentIndexChanged.connect(self.reload)
         self.reload()
 
+    # palette -------------------------------------------------------------------------------------
+    def apply_palette(self, palette: dict[str, str]) -> None:
+        self.c = palette
+        self.rows.clear()  # (glyphs in the new colours)
+        self.setStyleSheet(self.frame_style() + "QListWidget { background:transparent; outline:none; }"
+                           "QListWidget::item, QListWidget::item:selected, QListWidget::item:hover"
+                           " { background:transparent; }")
+        bar = self.title_bar
+        if bar is not None and hasattr(bar, "apply_palette"):
+            bar.apply_palette(palette)
+        self.list.viewport().update()
+
+    # reading -------------------------------------------------------------------------------------
+    def _show_state(self, text: str, retry: bool = False) -> None:
+        self.state.setText(text)
+        self.retry.setVisible(retry)
+        self.stack.setCurrentIndex(1)
+
+    def _scope(self) -> tuple:
+        return period_start(self.period.currentData()), self.area.currentData(), self.kind.currentData()
+
     def reload(self) -> None:
-        since = period_start(self.period.currentData())
-        entries = load(self.db, period_start("all"))
-        for key, n in totals(entries, since).items():
-            self.numbers[key].set(n)
-        area, kind = self.area.currentData(), self.kind.currentData()
-        shown = [e for e in entries if e.local_time() >= since and (not area or e.area == area)
-                 and (not kind or e.category == kind)]
-        self._fill(shown)
+        """Read the totals and the first page again for the chosen period, service and kind."""
+        self._gen += 1
+        gen, db = self._gen, self.db
+        since, area, kind = self._scope()
+        if not self._entries:
+            self._show_state(t("Loading activity…"))
+        for w in self.numbers.values():
+            w.set(None)
+        self._tasks = self._tasks[-4:]  # (the newest reads kept alive until they answer)
+        self._tasks.append(run_async(lambda: (totals(db, since, area), load(db, since, area, kind)),
+                                     lambda res: self._loaded(gen, res, False), lambda err: self._failed(gen, err)))
 
-    def _fill(self, entries: list[Entry]) -> None:
-        from .flyout import ACTIVITY_GLYPH, file_glyph, split_activity
-        from .icons import glyph
-        from .theme import service_color
+    def _more_page(self) -> None:
+        if not self._more or not self._entries:
+            return
+        self._more = False
+        gen, db, last = self._gen, self.db, self._entries[-1].id
+        since, area, kind = self._scope()
+        self._tasks.append(run_async(lambda: (None, load(db, since, area, kind, before_id=last)),
+                                     lambda res: self._loaded(gen, res, True), lambda err: self._failed(gen, err)))
 
-        self.tree.clear()
-        now = datetime.now().astimezone()
-        day_item: QTreeWidgetItem | None = None
-        day = None
-        prev_pass = None
-        for e in entries:
-            when = e.local_time()
-            if when.date() != day:
-                day = when.date()
-                day_item = QTreeWidgetItem([_day_title(when, now), "", ""])
-                f = day_item.font(0)
-                f.setBold(True)
-                day_item.setFont(0, f)
-                day_item.setFlags(Qt.ItemIsEnabled)
-                self.tree.addTopLevelItem(day_item)
-                day_item.setFirstColumnSpanned(True)  # (the day's name over the row: the time column stays narrow)
-                prev_pass = None
-            title, detail = split_activity(e.text, e.kind)
-            start = not e.pass_id or e.pass_id != prev_pass
-            prev_pass = e.pass_id
-            item = QTreeWidgetItem([when.strftime("%H:%M") if start else "",
-                                    title,
-                                    detail or _service_name(e.area)])
-            key = {"drive": "folder", "notes": "note", "bookmarks": "bookmark", "photos": "photo"}.get(e.area)
-            colour = (self.c.get("err_text") if e.kind == "error" else None) or (
-                service_color(self.c, key) if key else None) or self.c.get("muted", "#888888")
-            name = "error" if e.kind == "error" else (ACTIVITY_GLYPH.get(e.kind) or file_glyph(title, e.kind))
-            item.setIcon(1, glyph(name, colour, 18))
-            item.setData(0, Qt.UserRole, e.target)
-            item.setToolTip(1, e.text)
-            day_item.addChild(item)
-        self.tree.expandAll()
-        for col in (0, 1):
-            self.tree.resizeColumnToContents(col)
-        self.tree.setVisible(bool(entries))
-        self.empty.setVisible(not entries)
+    def _near_end(self, value: int) -> None:
+        if value >= self.list.verticalScrollBar().maximum() - 200:
+            self._more_page()
 
-    def _open(self, item: QTreeWidgetItem, _col: int) -> None:
-        target = item.data(0, Qt.UserRole)
-        if target:
+    def _loaded(self, gen: int, result, more: bool) -> None:
+        if gen != self._gen or self._closed:
+            return
+        counts, page = result
+        if counts is not None:
+            for key, n in counts.items():
+                self.numbers[key].set(n)
+        self._entries = (self._entries + page) if more else page
+        self._more = len(page) >= PAGE
+        self._fill(keep=more)
+
+    def _failed(self, gen: int, err: str) -> None:
+        if gen != self._gen or self._closed:
+            return
+        self._entries = []
+        self._show_state(t("Couldn't read the activity: {error}", error=err), retry=True)
+
+    def _fill(self, keep: bool = False) -> None:
+        at = self.list.verticalScrollBar().value() if keep else 0
+        self.list.clear()
+        if not self._entries:
+            filtered = self.area.currentData() or self.kind.currentData()
+            self._show_state(t("No changes match these filters.") if filtered else t("Nothing here for this period."))
+            return
+        for kind, data in arrange(self._entries):
+            item = QListWidgetItem()
+            item.setData(ROLE, (kind, data))
+            if kind == "day":
+                item.setFlags(Qt.NoItemFlags)
+                item.setData(Qt.AccessibleTextRole, str(data))
+            else:
+                e = data[0]
+                when = e.local_time()
+                item.setData(Qt.AccessibleTextRole, ", ".join(x for x in (
+                    e.text, service_name(e.area), when.strftime("%H:%M") if when else "") if x))
+                item.setToolTip(e.text + (f"\n{e.target}" if e.target else ""))
+            self.list.addItem(item)
+        self.stack.setCurrentIndex(0)
+        self.list.verticalScrollBar().setValue(at)
+
+    def done(self, r: int) -> None:
+        self._closed = True  # (a read still under way is dropped when it comes)
+        super().done(r)
+
+    # actions -------------------------------------------------------------------------------------
+    def _open(self, item: QListWidgetItem) -> None:
+        kind, data = item.data(ROLE) or ("", None)
+        if kind != "entry":
+            return
+        e = data[0]
+        if e.target:
             from .flyout import reveal
 
-            reveal(target)
+            reveal(e.target)
+
+    def _ask_clear(self) -> None:
+        if ask(self, t("Clear history"), t("Delete the whole activity history on this PC, with its totals? "
+                                            "Your files are not touched."),
+               heading=t("Clear history"), yes=t("Clear history"), no=t("Cancel"), danger=True) != QMessageBox.Yes:
+            return
+        try:
+            newest = load(self.db, None, limit=1)
+        except (sqlite3.Error, OSError):
+            return
+        if newest:
+            self.clearHistory.emit(newest[0].id)  # (entries that come after this one stay)

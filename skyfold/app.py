@@ -253,6 +253,7 @@ class Requests(QObject):
     restoreExcluded = Signal()
     fullCheck = Signal()
     clearActivity = Signal()
+    clearHistory = Signal(int)  # Activity → Clear history, through this entry id
     trashDrivePaths = Signal(list)
     setFavorites = Signal(list, bool, int)  # asset ids, favourite, account generation
 
@@ -314,6 +315,7 @@ class Controller(QObject):
         self.req.restoreExcluded.connect(self.worker.restore_excluded)
         self.req.fullCheck.connect(self.worker.full_check)
         self.req.clearActivity.connect(self.worker.clear_activity)
+        self.req.clearHistory.connect(self.worker.clear_history)
         self.req.trashDrivePaths.connect(self.worker.trash_drive_paths)
         self.req.setFavorites.connect(self.worker.set_favorites)
 
@@ -372,6 +374,7 @@ class Controller(QObject):
         w.notify.connect(self._notify, q)
         w.favoritesSet.connect(self._favorites_set, q)
         w.accountChanged.connect(f.set_account, q)
+        w.activityForgotten.connect(f.forget_activity, q)
         w.accountChanged.connect(self._forget_login_api, q)
         w.accountChanged.connect(self._on_account_changed, q)  # a method, never a lambda: see _on_account_changed
         f.syncNow.connect(lambda: self.req.syncNow.emit(True))
@@ -1038,6 +1041,7 @@ class Controller(QObject):
         if apple_id != self._notes_account:
             self._close_notes()
             self._close_photos()
+            Controller._close_activity(self)  # (works for test doubles of the controller too)
             if self._notes_account:  # another account (not the first sign-in): diagnostics stop
                 from . import netdiag
 
@@ -1052,6 +1056,8 @@ class Controller(QObject):
         _close_stale_settings(self)
         self._close_notes()
         self._close_photos()
+        Controller._close_activity(self)
+        self.flyout.forget_activity()  # (the history stays saved for this Apple ID; nobody sees it signed out)
         from . import netdiag
 
         netdiag.stop()  # connection diagnostics end with the account
@@ -1091,7 +1097,16 @@ class Controller(QObject):
         else:
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(LOG_FILE.parent)))
 
+    def _close_activity(self) -> None:
+        from shiboken6 import isValid
+
+        dlg = getattr(self, "_dialogs", {}).pop("activity", None)
+        if dlg is not None and isValid(dlg):
+            dlg.close()
+
     def open_activity(self) -> None:
+        if not getattr(getattr(self, "settings", None), "apple_id", ""):
+            return  # signed out: no history to show
         from .config import STATE_DB
         from .ui.activity_window import ActivityDialog
 
@@ -1103,6 +1118,8 @@ class Controller(QObject):
             self._show_dialog("activity", old)
             return
         dlg = ActivityDialog(self.c, STATE_DB)
+        dlg.clearHistory.connect(self.req.clearHistory)
+        self.worker.historyCleared.connect(dlg.reload, Qt.QueuedConnection)
         dlg.finished.connect(lambda *_a: self._dialogs.pop("activity", None) if self._dialogs.get("activity") is dlg
                              else None)
         self._show_dialog("activity", dlg)

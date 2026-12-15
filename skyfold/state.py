@@ -211,15 +211,28 @@ class State:
                 self._db.execute("DELETE FROM activity WHERE id <= (SELECT id FROM activity ORDER BY id DESC "
                                  "LIMIT 1 OFFSET ?)", (ACTIVITY_ROWS,))
 
-    def clear_activity(self) -> None:
+    def clear_activity(self, through_id: int | None = None) -> None:
+        """Delete the history (up to and including an entry, or all of it)."""
         with self._lock:
-            self._db.execute("DELETE FROM activity")
+            if through_id is None:
+                self._db.execute("DELETE FROM activity")
+                self._db.execute("DELETE FROM meta WHERE key = 'activity_hidden_through'")
+            else:
+                self._db.execute("DELETE FROM activity WHERE id <= ?", (int(through_id),))
+
+    def hide_activity_until_now(self) -> None:
+        """The panel's Clear: what is there now isn't shown in the panel again (nor after a restart)."""
+        with self._lock:
+            top = self._db.execute("SELECT COALESCE(MAX(id), 0) FROM activity").fetchone()[0]
+            self._db.execute("INSERT OR REPLACE INTO meta(key, value) VALUES('activity_hidden_through', ?)", (str(top),))
 
     def recent_activity(self, limit: int = 100) -> list[tuple[str, str, str, str, str, str]]:
         """The newest entries first: (ts, kind, text, target, area, pass)."""
         with self._lock:
+            hidden = self._db.execute("SELECT value FROM meta WHERE key = 'activity_hidden_through'").fetchone()
             return list(self._db.execute(
-                "SELECT ts, kind, text, target, area, pass FROM activity ORDER BY id DESC LIMIT ?", (limit,)))
+                "SELECT ts, kind, text, target, area, pass FROM activity WHERE id > ? ORDER BY id DESC LIMIT ?",
+                (int(hidden[0]) if hidden else 0, limit)))
 
     def activity_since(self, since_iso: str = "") -> list[tuple[str, str, str, str, str, str]]:
         """The whole kept history (or from a moment on), newest first, for the Activity window."""

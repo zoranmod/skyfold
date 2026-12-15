@@ -1577,13 +1577,17 @@ class Flyout(QWidget):
     def add_activity(self, ts: str, kind: str, text: str, target: str = "", area: str = "",
                      pass_id: str = "") -> None:
         rows = self._activity_rows()
-        if rows and rows[0].same_as(kind, text, target) and rows[0].pass_id == pass_id:
-            rows[0].bump(ts, target)
+        # its sync pass's newest entry so far: the new one goes on top of that pass (a pass stays together
+        # even when another one wrote in between)
+        at = next((i for i, r in enumerate(rows) if pass_id and r.pass_id == pass_id), 0)
+        if rows and at < len(rows) and rows[at].same_as(kind, text, target) and rows[at].pass_id == pass_id \
+                and rows[at].area == area and (pass_id or at == 0):
+            rows[at].bump(ts, target)
             QTimer.singleShot(0, self, self._size_list)
             return
         row = ActivityRow(ts, kind, text, self.c, target, area, pass_id)
         row.errorClicked.connect(self._error_details)
-        self._rows.insertWidget(0, row)
+        self._rows.insertWidget(at, row)
         if Thumbs.wanted(target):
             self.thumbs.request(target)
         while self._rows.count() - 1 > 60:  # keep the newest 60 (the last item is the stretch)
@@ -1634,14 +1638,19 @@ class Flyout(QWidget):
             QApplication.clipboard().setText(f"{row.message}\n{row.ts}")
 
     def _clear_activity(self) -> None:
-        """Empty the list (and its saved history); nothing else changes."""
+        """Empty the list (Clear); the saved history stays for the Activity window."""
+        self.forget_activity()
+        self.clearActivity.emit()
+
+    def forget_activity(self) -> None:
+        """Empty the list now (Clear, sign-out, another Apple ID); nothing else changes."""
+        self.thumbs.forget()  # (pictures still being read for these rows are dropped too)
         for row in self._activity_rows():
             self._rows.removeWidget(row)
             row.deleteLater()
         self.list.hide()
         self.empty.show()
         self.clear_btn.hide()
-        self.clearActivity.emit()
         self._size_list()  # the empty-list line takes the list's place, at its height
 
     def _size_list(self) -> None:

@@ -41,8 +41,10 @@ DRIVE_FULL_INTERVAL = 60 * 60  # seconds between full Drive reads (a large Drive
 
 
 def _new_pass() -> str:
-    """An id for one sync pass: the activity it causes is shown together (milliseconds, as text)."""
-    return str(time.time_ns() // 1_000_000)
+    """An id for one sync pass: the activity it causes is shown together."""
+    import uuid
+
+    return uuid.uuid4().hex
 
 
 class _Bridge(Callbacks):
@@ -160,6 +162,8 @@ class SyncWorker(QObject):
     pendingChanged = Signal(object)
     notify = Signal(str, str)
     accountChanged = Signal(str)
+    activityForgotten = Signal()  # the history was another Apple ID's: the panel drops what it shows
+    historyCleared = Signal()  # Activity → Clear history is done: the window reads again
     favoritesSet = Signal(list, bool, list, str)  # asked ids, value asked, ids that failed, why
     _localChange = Signal()
     _driveChange = Signal()
@@ -237,8 +241,9 @@ class SyncWorker(QObject):
         self._apply_timers()
         self._ensure_watchers()
         self._emit_stats()
-        for ts, kind, text, target, area, pass_id in reversed(self.state.recent_activity(40)):
-            self.activity.emit(ts, kind, text, target, area, pass_id)
+        if self._history_is_this_accounts():
+            for ts, kind, text, target, area, pass_id in reversed(self.state.recent_activity(40)):
+                self.activity.emit(ts, kind, text, target, area, pass_id)
         self.restore_session()
 
     @Slot()
@@ -428,6 +433,16 @@ class SyncWorker(QObject):
         else:
             self.sync_now(False)
 
+    def _history_is_this_accounts(self) -> bool:
+        """Whether the saved activity was written for the Apple ID in the settings (shown at start-up
+        before the session is restored, so never someone else's, nor anyone's while signed out)."""
+        import hashlib
+
+        if not self.settings.apple_id or self.state is None:
+            return False
+        fp = hashlib.sha256(self.settings.apple_id.strip().lower().encode()).hexdigest()[:16]
+        return self.state.get("account") in (None, fp)
+
     def _check_account(self) -> None:
         """The sync databases belong to one Apple ID. If they were written for another one (e.g. the
         settings were lost and someone else signed in), Photos and Notes start afresh: nothing of the
@@ -447,6 +462,8 @@ class SyncWorker(QObject):
             self.pendingChanged.emit(self._drive_pending)
             if self.notes_state is not None:
                 self.notes_state.reset()
+            self.state.clear_activity()  # the history (90 days of file names) was the other account's
+            self.activityForgotten.emit()
         self.state.set("account", fp)
 
     def _make_drive(self) -> None:
@@ -887,6 +904,13 @@ class SyncWorker(QObject):
         else:
             self._set_state("idle", t("Everything is in sync."))
 
+    @staticmethod
+    def _area_of(service: str, svc: str) -> str:
+        """The activity area of an error, from the service's (translated) name."""
+        if svc == "drive":
+            return "drive"
+        return {t("Photos"): "photos", t("Notes"): "notes", t("Safari bookmarks"): "bookmarks"}.get(service, "")
+
     def _handle(self, exc: Exception, problems: list[str], service: str, svc: str = "app",
                 api: Any = None) -> bool:
         """Shared error handling. Returns False if the whole cycle must stop. `api` is the session the
@@ -925,7 +949,7 @@ class SyncWorker(QObject):
             text = str(exc)  # Skyfold's own text (the address is never shown or logged)
         if isinstance(exc, (RemoteUnavailable, SyncError, NetworkPolicyBlocked)):
             problems.append(f"{service}: {text}")
-            self.log("error", f"{service}: {text}")
+            self.log("error", f"{service}: {text}", "", self._area_of(service, svc))
             return True
         log.error("Sync failed (%s): %s", service, describe(exc, frames=8))
         from pyicloud.exceptions import PyiCloudConnectionException
@@ -936,7 +960,7 @@ class SyncWorker(QObject):
             self._set_state("offline", t("Can't reach iCloud. Will retry shortly."), svc)
             return False
         problems.append(t("Error: {error}", error=f"{service}: {text[:200]}"))
-        self.log("error", t("Sync error: {error}", error=f"{service}: {text[:200]}"))
+        self.log("error", t("Sync error: {error}", error=f"{service}: {text[:200]}"), "", self._area_of(service, svc))
         return True
 
     def _run_photos(self, full: bool, problems: list[str]) -> bool:
@@ -1304,8 +1328,17 @@ class SyncWorker(QObject):
 
     @Slot()
     def clear_activity(self) -> None:
+        """The panel's Clear: the panel starts empty from here (also after a restart); the history
+        itself stays for the Activity window."""
         if self.state:
-            self.state.clear_activity()
+            self.state.hide_activity_until_now()
+
+    def clear_history(self, through_id: int) -> None:
+        """Activity → Clear history (confirmed): every entry up to the one the window showed last;
+        anything newer that came meanwhile stays."""
+        if self.state:
+            self.state.clear_activity(through_id)
+        self.historyCleared.emit()
 
     def restore_excluded(self) -> None:
         if self.state:

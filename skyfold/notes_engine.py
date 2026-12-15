@@ -1852,7 +1852,9 @@ class NotesSyncer:
                 kind, text = "move", t("Notes: moved {n} notes to other folders", n=len(events))
             else:
                 kind, text = "download", t("Notes: downloaded {n}", n=len(events))
-            report_many(self.cb, kind, text, str(self.root / INDEX), len(events))
+            # (a mixed batch counts the notes that were downloaded, not the ones only moved)
+            report_many(self.cb, kind, text, str(self.root / INDEX),
+                        len(events) if kind == "move" else sum(1 for e in events if e[0] != "moved") or 1)
         return res
 
     ACTIVITY_EACH = 8  # up to this many exported notes get an entry each in the panel
@@ -1865,7 +1867,7 @@ class NotesSyncer:
             where = PurePosixPath(page).parent.as_posix().replace("/", " \u203a ") or "Notes"
             return "move", t("Notes: moved {name} to {folder}", name=name, folder=where)
         if what == "renamed" and old_title:
-            return "download", t("Notes: renamed {old} to {name}", old=old_title, name=name)
+            return "download", t("Notes: renamed {old} to {name}", old=old_title, name=name)  # (new text: a new page)
         if what == "changed":
             return "download", t("Notes: updated {name}", name=name)
         return "download", t("Notes: downloaded {name}", name=name)
