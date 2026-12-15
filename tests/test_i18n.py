@@ -104,3 +104,29 @@ def test_the_settings_window_offers_the_languages(tmp_path, monkeypatch):
     finally:
         d.close()
         app.processEvents()
+
+
+def test_choosing_only_a_language_is_saved(tmp_path, monkeypatch):
+    """Codex review B2: the language combo was not wired to Settings' apply-at-once, so choosing
+    Deutsch alone changed nothing."""
+    import time
+
+    from PySide6.QtWidgets import QApplication
+
+    from skyfold.ui import dialogs, theme
+
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(config, "SETTINGS_FILE", tmp_path / "settings.json")
+    d = dialogs.SettingsDialog(config.Settings(language="en"), theme.LIGHT)
+    seen = []
+    d.changed.connect(lambda: seen.append(d.result_settings().language))
+    try:
+        d.lang.setCurrentIndex(d.lang.findData("de"))
+        end = time.monotonic() + 2
+        while not seen and time.monotonic() < end:
+            app.processEvents()
+        assert seen == ["de"]
+    finally:
+        d.close()
+        app.processEvents()

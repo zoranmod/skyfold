@@ -2129,7 +2129,8 @@ class SettingsDialog(_Dialog):
         self._soon = QTimer(self)
         self._soon.setSingleShot(True)
         self._soon.timeout.connect(self._apply)
-        for combo in (self.poll, self.limit, self.upbuf, self.notif, self.tray_style, self.theme, self.structure):
+        for combo in (self.poll, self.limit, self.upbuf, self.notif, self.tray_style, self.theme, self.lang,
+                      self.structure):
             combo.currentIndexChanged.connect(lambda *_: self._schedule())
         for switch in (self.instant, self.autostart, self.updates, self.photos_window, self.videos, self.live,
                        self.albums, self.upload, self.del_pc, self.del_cloud, self.drive_on, self.drive_del_pc,
@@ -2215,6 +2216,7 @@ class SettingsDialog(_Dialog):
             self.notif.setCurrentIndex(max(0, self.notif.findData(s.notification_style if s.notifications else "off")))
             self.tray_style.setCurrentIndex(max(0, self.tray_style.findData(s.tray_icon)))
             self.theme.setCurrentIndex(max(0, self.theme.findData(s.theme)))
+            self.lang.setCurrentIndex(max(0, self.lang.findData(s.language)))
             self.updates.setChecked(s.check_updates)
             self.dir.setText(s.photos_dir)
             self.structure.setCurrentIndex(max(0, self.structure.findData(s.folder_structure)))
