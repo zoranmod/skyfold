@@ -1242,14 +1242,14 @@ class SettingsDialog(_Dialog):
         hl.setSpacing(8)
         self.tab_title = _label("", "TabTitle")
         hl.addWidget(self.tab_title, 1, Qt.AlignVCenter)
-        self.close_button = QToolButton()
+        from .window_chrome import CaptionButton
+
+        # the window's × as Skyshot's: a quiet sign that lights up red under the pointer
+        self.close_button = CaptionButton("close", head)
         self.close_button.setObjectName("CloseX")
-        self.close_button.setIcon(glyph("close", palette["muted"], 14))
-        self.close_button.setIconSize(QSize(14, 14))
-        self.close_button.setFixedSize(28, 28)
+        self.close_button.apply_palette(palette)
+        self.close_button.setFixedSize(32, 32)
         self.close_button.setCursor(Qt.PointingHandCursor)
-        self.close_button.setToolTip(t("Close"))
-        self.close_button.setAccessibleName(t("Close"))
         self.close_button.clicked.connect(self.close)
         hl.addWidget(self.close_button, 0, Qt.AlignVCenter)
         self._head = head
@@ -1482,7 +1482,7 @@ class SettingsDialog(_Dialog):
     def apply_palette(self, palette: dict[str, str]) -> None:
         self.c = palette
         self.nav.apply_palette(palette)
-        self.close_button.setIcon(glyph("close", palette["muted"], 14))
+        self.close_button.apply_palette(palette)
         if self.glass and self.isVisible():
             self._glass_style()
         self.update()
