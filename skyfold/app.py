@@ -1011,8 +1011,8 @@ class Controller(QObject):
             if self.settings.notifications and self.settings.notification_style != "windows":
                 self.toasts.saved(self.c)  # a quiet "Saved" (D18): Settings applies every change at once
             if language_changed:
-                # labels are built once at start-up, so another language shows after a fresh start
-                inform(None, APP_NAME, t("The new language shows the next time Skyfold starts."))
+                # labels are built once at start-up, so another language needs a fresh start: offered now
+                QTimer.singleShot(0, self, self._offer_restart)
 
         dlg.changed.connect(saved)
         dlg.signOut.connect(self.sign_out)
@@ -1144,6 +1144,25 @@ class Controller(QObject):
 
         dlg.decided.connect(decided)
         self._show_dialog("pending", dlg)
+
+    def _offer_restart(self) -> None:
+        """After a language change: start again now (the default), or the next time."""
+        if ask(None, APP_NAME, t("Restart Skyfold now to show it in the new language?"),
+               heading=t("Restart to change the language"), yes=t("Restart now"), no=t("Later"),
+               icon="globe") != QMessageBox.Yes:
+            return
+        from . import restart
+
+        try:
+            restart.relaunch()
+        except OSError as exc:
+            from .safelog import brief
+
+            log.warning("Restart: couldn't start the helper: %s", exc)
+            warn(None, APP_NAME, t("Skyfold couldn't restart by itself: {error}. Quit it and start it again.",
+                                   error=brief(exc)))
+            return
+        self.quit()
 
     def quit(self) -> None:
         """Stop the worker, let what it had started come to an end, and only then leave. The wait

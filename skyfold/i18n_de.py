@@ -475,7 +475,6 @@ DE: dict[str, str] = {
     'Show the log file': 'Protokolldatei zeigen',
     'Show {n} more pages': '{n} weitere Seiten zeigen',
     'Shown as of the last refresh at {time}.': 'Stand der letzten Aktualisierung um {time}.',
-    'Shows the next time Skyfold starts.': 'Gilt ab dem nächsten Start von Skyfold.',
     'Sign in': 'Anmelden',
     'Sign in again': 'Erneut anmelden',
     'Sign in first.': 'Melde dich zuerst an.',
@@ -550,7 +549,6 @@ DE: dict[str, str] = {
     'The first sync is done: {n} files downloaded. From now on only changes are synced.': 'Die erste Synchronisierung ist fertig: {n} Dateien heruntergeladen. Ab jetzt werden nur noch Änderungen synchronisiert.',
     'The location opens in Google Maps in your browser. Lost device? Use iCloud.com for Lost Mode or erasing.': 'Der Standort öffnet sich in Google Maps im Browser. Gerät verloren? Nutze iCloud.com für den Verloren-Modus oder zum Löschen.',
     'The Microsoft Store keeps Skyfold up to date.': 'Der Microsoft Store hält Skyfold aktuell.',
-    'The new language shows the next time Skyfold starts.': 'Die neue Sprache gilt ab dem nächsten Start von Skyfold.',
     "The Notes folder already has a Notes.html that isn't from Skyfold. Choose an empty folder for Notes in Settings.": 'Der Notizen-Ordner enthält bereits eine Notes.html, die nicht von Skyfold stammt. Wähle in den Einstellungen einen leeren Ordner für Notizen.',
     "The Notes folder doesn't look like before (its sync marker is missing). Syncing has stopped so nothing gets deleted by mistake.": 'Der Notizen-Ordner sieht anders aus als zuvor (seine Sync-Markierung fehlt). Die Synchronisierung wurde gestoppt, damit nichts versehentlich gelöscht wird.',
     'The notes folder must be separate from the other folders.': 'Der Notizen-Ordner muss von den anderen Ordnern getrennt sein.',
@@ -736,6 +734,11 @@ DE: dict[str, str] = {
     'Uploaded': 'Hochgeladen',
     'What Skyfold did in the last 90 days.': 'Was Skyfold in den letzten 90 Tagen getan hat.',
     'Yesterday': 'Gestern',
+    'Restart Skyfold now to show it in the new language?': 'Skyfold jetzt neu starten, um die neue Sprache anzuzeigen?',
+    'Restart to change the language': 'Neustart für die neue Sprache',
+    'Restart now': 'Jetzt neu starten',
+    'Skyfold restarts to show it.': 'Skyfold startet dafür neu.',
+    "Skyfold couldn't restart by itself: {error}. Quit it and start it again.": 'Skyfold konnte nicht selbst neu starten: {error}. Beende Skyfold und starte es erneut.',
 }
 
 

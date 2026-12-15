@@ -1695,7 +1695,7 @@ class SettingsDialog(_Dialog):
         for code, name in LANGUAGES.items():
             self.lang.addItem(name, code)  # each language in its own words
         self.lang.setCurrentIndex(max(0, self.lang.findData(self.s.language)))
-        self._setting(win, "globe", t("Language"), t("Shows the next time Skyfold starts."), self._wide(self.lang))
+        self._setting(win, "globe", t("Language"), t("Skyfold restarts to show it."), self._wide(self.lang))
 
         acc = self._group(lay, t("Account"))
         out = QPushButton(t("Sign out"))
