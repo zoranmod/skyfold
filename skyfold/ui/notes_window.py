@@ -166,6 +166,10 @@ def _long_when(iso: str) -> str:
     stamp = QDateTime.fromString(iso, Qt.ISODate)
     if not stamp.isValid():
         return local_datetime(iso)
+    from ..i18n import language
+
+    if language() == "de":
+        return QLocale(QLocale.German, QLocale.Germany).toString(stamp.toLocalTime(), "d. MMMM yyyy, HH:mm")
     loc = QLocale(QLocale.English, QLocale.UnitedKingdom)
     return loc.toString(stamp.toLocalTime(), "d MMMM yyyy, HH:mm")
 
@@ -277,14 +281,17 @@ def _list_date(value: str, now: datetime | None = None) -> str:
     today = (now or datetime.now()).date()
     stamp = QDateTime(when)
     system = QLocale.system()
-    names = QLocale(QLocale.English, QLocale.UnitedStates)  # "Sep", not "Sept"
+    from ..i18n import language
+
+    german = language() == "de"
+    names = QLocale(QLocale.German, QLocale.Germany) if german else QLocale(QLocale.English, QLocale.UnitedStates)  # "Sep", not "Sept"
     days = (today - when.date()).days
     if days == 0:
         return system.toString(stamp.time(), QLocale.ShortFormat)
     if 0 < days < 6:  # (the design: "Sat" two days ago, "18 Nov" six days ago)
         return names.toString(stamp.date(), "ddd")
     if when.year == today.year:
-        return names.toString(stamp.date(), "d MMM")
+        return names.toString(stamp.date(), "d. MMM" if german else "d MMM")
     return system.toString(stamp.date(), QLocale.ShortFormat)
 
 
@@ -1050,8 +1057,8 @@ class NotesWindow(LibraryDialog):
     # kept while Skyfold runs (for every Notes window)
     zoom = 1.0  # text size of the note
     sort = "new"  # new | old | title
-    own_theme: str | None = None  # None: as Skyfold; or light | dark | oled for this window only
-    THEMES = (None, "light", "dark", "oled")
+    own_theme: str | None = None  # None: as Skyfold; or one of the app's themes, for this window only
+    THEMES = (None, "light", "dark", "oled", "stealth", "oled_stealth")
     resume: dict | None = None  # folder, note and scroll position when the window was last closed
     ZOOMS = (0.7, 0.8, 0.9, 1.0, 1.1, 1.25, 1.4, 1.6, 1.8, 2.0, 2.4)
 
@@ -1175,13 +1182,17 @@ class NotesWindow(LibraryDialog):
         self.more.setToolTip(t("More"))
         self.more.setAccessibleName(t("More"))
         self.more.setPopupMode(QToolButton.InstantPopup)
-        menu = QMenu(self.more)
-        self.act_browser = menu.addAction(t("Open in browser"), self._open_in_browser)
+        from .menus import Menu
+
+        menu = Menu(self.c, self.more)  # (the app's own menu, as from the tray)
+        self.act_browser = menu.add("globe", t("Open in browser"), self._open_in_browser)
         menu.addSeparator()
-        self.act_full = menu.addAction(t("Full screen"), self.toggle_full_screen)
+        self.act_full = menu.add("window", t("Full screen"), self.toggle_full_screen)
         self.act_full.setShortcut(QKeySequence("F11"))
         self.act_full.setShortcutContext(Qt.WidgetShortcut)  # F11 itself is handled below (once)
-        themes = menu.addMenu(t("Theme of this window"))
+        themes = Menu(self.c, menu)
+        themes.setTitle(t("Theme of this window"))
+        menu.set_glyph(menu.addMenu(themes), "palette")
         group = QActionGroup(self)
         self.theme_actions: dict = {}
         for key in NotesWindow.THEMES:
@@ -1875,7 +1886,8 @@ class NotesWindow(LibraryDialog):
     # --- look ---------------------------------------------------------------------------------
     @staticmethod
     def _theme_name(key) -> str:
-        return {None: t("As Skyfold"), "light": t("Light"), "dark": t("Dark"), "oled": "OLED"}[key]
+        return {None: t("As Skyfold"), "light": t("Light"), "dark": t("Dark"), "oled": "OLED",
+                "stealth": t("Stealth"), "oled_stealth": t("OLED Stealth")}[key]
 
     def set_theme(self, key) -> None:
         NotesWindow.own_theme = key

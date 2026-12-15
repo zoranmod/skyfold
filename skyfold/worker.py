@@ -29,6 +29,7 @@ from .notes_engine import ICloudNotes, NotesState, NotesSyncer
 from . import extras
 from .engine import MARKER, TMP_PREFIX, Callbacks, Cancelled, Pending, SyncError, Syncer, now_iso
 from .i18n import t
+from .ui_text import count_text
 from .safelog import brief, describe
 from .remote import AuthRequired, ICloudRemote, RemoteUnavailable
 from .state import State
@@ -39,10 +40,18 @@ log = logging.getLogger(__name__)
 DRIVE_FULL_INTERVAL = 60 * 60  # seconds between full Drive reads (a large Drive takes ~10 min to read)
 
 
+def _new_pass() -> str:
+    """An id for one sync pass: the activity it causes is shown together."""
+    import uuid
+
+    return uuid.uuid4().hex
+
+
 class _Bridge(Callbacks):
-    def __init__(self, worker: "SyncWorker", service: str = "app") -> None:
+    def __init__(self, worker: "SyncWorker", service: str = "app", area: str = "") -> None:
         self.w = worker
         self.service = service
+        self.area = area or ("drive" if service == "drive" else "")  # which part of iCloud (the activity's label)
         self._last_progress = 0.0
         self._last_status = 0.0
 
@@ -59,8 +68,8 @@ class _Bridge(Callbacks):
             self._last_progress = now
             self.w.progress.emit(done, total, text)
 
-    def activity(self, kind: str, text: str, target: str = "") -> None:
-        self.w.log(kind, text, target)
+    def activity(self, kind: str, text: str, target: str = "", count: int = 1) -> None:
+        self.w.log(kind, text, target, self.area, count)
 
 
 class _Watcher:
@@ -146,11 +155,15 @@ def _apply_upload_buffer(settings) -> None:
 class SyncWorker(QObject):
     stateChanged = Signal(str, str)  # state, text  (idle|syncing|paused|error|auth|offline|setup)
     progress = Signal(object, object, str)  # done, total (may exceed 2^31), text
-    activity = Signal(str, str, str, str)  # iso time, kind, text, file/folder it is about ("" = none)
+    # iso time, kind, text, file/folder it is about ("" = none), area (photos/drive/notes/bookmarks, "" = app),
+    # the sync pass it happened in ("" = outside one)
+    activity = Signal(str, str, str, str, str, str)
     statsChanged = Signal(dict)
     pendingChanged = Signal(object)
     notify = Signal(str, str)
     accountChanged = Signal(str)
+    activityForgotten = Signal()  # the history was another Apple ID's: the panel drops what it shows
+    historyCleared = Signal()  # Activity → Clear history is done: the window reads again
     favoritesSet = Signal(list, bool, list, str)  # asked ids, value asked, ids that failed, why
     _localChange = Signal()
     _driveChange = Signal()
@@ -193,6 +206,8 @@ class SyncWorker(QObject):
         self._drive_want_full = False
         self._drive_exiting = False  # the Drive thread has decided to end: a new request starts another
         self._stops = 0  # raised by every Stop (any thread)
+        self._cycle_pass = ""  # the running Photos/Notes/bookmarks round's pass id (see log)
+        self._drive_pass = ""  # the running Drive pass's id (on the Drive thread)
         self._round = 0  # the value of _stops when the running round began: a change means it was stopped
         self._again_at = 0  # the value of _stops when a follow-up round was asked for
         self._notes_more = False  # Notes stopped at its per-pass limit this round: more follow
@@ -226,8 +241,9 @@ class SyncWorker(QObject):
         self._apply_timers()
         self._ensure_watchers()
         self._emit_stats()
-        for ts, kind, text, target in reversed(self.state.recent_activity(40)):
-            self.activity.emit(ts, kind, text, target)
+        if self._history_is_this_accounts():
+            for ts, kind, text, target, area, pass_id in reversed(self.state.recent_activity(40)):
+                self.activity.emit(ts, kind, text, target, area, pass_id)
         self.restore_session()
 
     @Slot()
@@ -317,11 +333,15 @@ class SyncWorker(QObject):
             # stayed at "Checking for changes…" after everything had finished).
             self.stateChanged.emit(*shown)
 
-    def log(self, kind: str, text: str, target: str = "") -> None:
+    def log(self, kind: str, text: str, target: str = "", area: str = "", count: int = 1) -> None:
         ts = now_iso()
+        on_drive = self._drive_thread is not None and threading.current_thread() is self._drive_thread
+        pass_id = self._drive_pass if on_drive else self._cycle_pass  # ('' outside a pass: shown on its own)
+        if on_drive and not area:
+            area = "drive"
         if self.state:
-            self.state.log_activity(ts, kind, text, target)
-        self.activity.emit(ts, kind, text, target)
+            self.state.log_activity(ts, kind, text, target, area, pass_id, count)
+        self.activity.emit(ts, kind, text, target, area, pass_id)
         log.info("[%s] %s", kind, text)
 
     def _emit_stats(self) -> None:
@@ -404,7 +424,7 @@ class SyncWorker(QObject):
         self.drive = None
         self.notes = None
         self._set_state("idle", "")
-        self.syncer = Syncer(self.state, ICloudRemote(api), self.settings, _Bridge(self))
+        self.syncer = Syncer(self.state, ICloudRemote(api), self.settings, _Bridge(self, area="photos"))
         self._make_drive()
         self._make_notes()
         self.accountChanged.emit(self.settings.apple_id)
@@ -412,6 +432,16 @@ class SyncWorker(QObject):
             self._set_state("paused", t("Syncing is paused."))
         else:
             self.sync_now(False)
+
+    def _history_is_this_accounts(self) -> bool:
+        """Whether the saved activity was written for the Apple ID in the settings (shown at start-up
+        before the session is restored, so never someone else's, nor anyone's while signed out)."""
+        import hashlib
+
+        if not self.settings.apple_id or self.state is None:
+            return False
+        fp = hashlib.sha256(self.settings.apple_id.strip().lower().encode()).hexdigest()[:16]
+        return self.state.get("account") in (None, fp)
 
     def _check_account(self) -> None:
         """The sync databases belong to one Apple ID. If they were written for another one (e.g. the
@@ -432,6 +462,8 @@ class SyncWorker(QObject):
             self.pendingChanged.emit(self._drive_pending)
             if self.notes_state is not None:
                 self.notes_state.reset()
+            self.state.clear_activity()  # the history (90 days of file names) was the other account's
+            self.activityForgotten.emit()
         self.state.set("account", fp)
 
     def _make_drive(self) -> None:
@@ -475,7 +507,7 @@ class SyncWorker(QObject):
             self.notes_state.reset()  # another notes folder (even one set while Notes was off): export all there
         self.notes_state.set("root", str(s.notes_dir))
         if self.notes is None or self.notes.root != Path(s.notes_dir):
-            self.notes = NotesSyncer(self.notes_state, ICloudNotes(self.api), Path(s.notes_dir), _Bridge(self))
+            self.notes = NotesSyncer(self.notes_state, ICloudNotes(self.api), Path(s.notes_dir), _Bridge(self, area="notes"))
         self.notes.theme = s.theme
 
     @Slot()
@@ -810,14 +842,17 @@ class SyncWorker(QObject):
         # (only Sync now itself; a full check asked for by answering a Photos question stays Photos only)
         self._sync_now_while_paused = everything and self._paused()
         try:
+            self._cycle_pass = _new_pass()
             self._cycle(full, force_drive)
             while self._again is not None:
                 (again_full, again_drive), self._again = self._again, None
                 if getattr(self, "_again_at", 0) != getattr(self, "_stops", 0):
                     continue  # asked for before Stop was pressed: that Stop ended it as well
                 self._start_round()
+                self._cycle_pass = _new_pass()
                 self._cycle(again_full, again_drive)
         finally:
+            self._cycle_pass = ""
             self.busy = False
             self._sync_now_while_paused = False
 
@@ -859,7 +894,7 @@ class SyncWorker(QObject):
         elif getattr(self, "_photos_failed", 0):
             n = self._photos_failed
             self._set_state("idle", (t("1 photo couldn't be downloaded") if n == 1
-                                     else t("{n} photos couldn't be downloaded", n=f"{n:,}"))
+                                     else t("{n} photos couldn't be downloaded", n=count_text(n)))
                             + ". " + t("Retried daily, or now with Full library check."))
         elif getattr(self, "_photos_uploads_waiting", False):
             self._set_state("idle", t("Downloads are up to date. Uploads to iCloud Photos are waiting."))
@@ -868,6 +903,13 @@ class SyncWorker(QObject):
             self._set_state("idle", t("Some notes are still to come. They follow with the next sync."))
         else:
             self._set_state("idle", t("Everything is in sync."))
+
+    @staticmethod
+    def _area_of(service: str, svc: str) -> str:
+        """The activity area of an error, from the service's (translated) name."""
+        if svc == "drive":
+            return "drive"
+        return {t("Photos"): "photos", t("Notes"): "notes", t("Safari bookmarks"): "bookmarks"}.get(service, "")
 
     def _handle(self, exc: Exception, problems: list[str], service: str, svc: str = "app",
                 api: Any = None) -> bool:
@@ -907,7 +949,7 @@ class SyncWorker(QObject):
             text = str(exc)  # Skyfold's own text (the address is never shown or logged)
         if isinstance(exc, (RemoteUnavailable, SyncError, NetworkPolicyBlocked)):
             problems.append(f"{service}: {text}")
-            self.log("error", f"{service}: {text}")
+            self.log("error", f"{service}: {text}", "", self._area_of(service, svc))
             return True
         log.error("Sync failed (%s): %s", service, describe(exc, frames=8))
         from pyicloud.exceptions import PyiCloudConnectionException
@@ -918,7 +960,7 @@ class SyncWorker(QObject):
             self._set_state("offline", t("Can't reach iCloud. Will retry shortly."), svc)
             return False
         problems.append(t("Error: {error}", error=f"{service}: {text[:200]}"))
-        self.log("error", t("Sync error: {error}", error=f"{service}: {text[:200]}"))
+        self.log("error", t("Sync error: {error}", error=f"{service}: {text[:200]}"), "", self._area_of(service, svc))
         return True
 
     def _run_photos(self, full: bool, problems: list[str]) -> bool:
@@ -1026,7 +1068,7 @@ class SyncWorker(QObject):
             return self._handle(exc, problems, t("Safari bookmarks"))
         self._bookmarks_last = time.monotonic()
         if changed:
-            self.log("info", t("Safari bookmarks: {n} saved for Firefox and Chrome", n=n), str(path))
+            self.log("info", t("Safari bookmarks: {n} saved for Firefox and Chrome", n=n), str(path), "bookmarks")
         return True
 
     def _run_notes(self, full: bool, problems: list[str]) -> bool:
@@ -1052,6 +1094,7 @@ class SyncWorker(QObject):
         if changed is None:  # a full pass covers what is waiting now; changes made while it runs still count
             with self._drive_lock:
                 covered, self._drive_changes = self._drive_changes, set()
+        self._drive_pass = _new_pass()
         try:
             res = self.drive.run(changed=changed)
         except Exception as exc:  # noqa: BLE001
@@ -1273,7 +1316,7 @@ class SyncWorker(QObject):
                         (confirmed if same else kept).append(p)
                 if not kept:
                     self.drive._trash_local(target)
-                    self.log("trash", t("Drive: moved to the Recycle Bin (no longer synced): {name}", name=rel))
+                    self.log("trash", t("Drive: moved to the Recycle Bin (no longer synced): {name}", name=rel), area="drive")
                     continue
                 for p in confirmed:
                     self.drive._trash_local(p)
@@ -1285,8 +1328,17 @@ class SyncWorker(QObject):
 
     @Slot()
     def clear_activity(self) -> None:
+        """The panel's Clear: the panel starts empty from here (also after a restart); the history
+        itself stays for the Activity window."""
         if self.state:
-            self.state.clear_activity()
+            self.state.hide_activity_until_now()
+
+    def clear_history(self, through_id: int) -> None:
+        """Activity → Clear history (confirmed): every entry up to the one the window showed last;
+        anything newer that came meanwhile stays."""
+        if self.state:
+            self.state.clear_activity(through_id)
+        self.historyCleared.emit()
 
     def restore_excluded(self) -> None:
         if self.state:

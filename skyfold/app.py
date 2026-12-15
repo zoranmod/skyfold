@@ -253,6 +253,7 @@ class Requests(QObject):
     restoreExcluded = Signal()
     fullCheck = Signal()
     clearActivity = Signal()
+    clearHistory = Signal(int)  # Activity → Clear history, through this entry id
     trashDrivePaths = Signal(list)
     setFavorites = Signal(list, bool, int)  # asset ids, favourite, account generation
 
@@ -281,6 +282,21 @@ def _load_icloud_library() -> None:
         log.info("iCloud library not loaded ahead: %s", type(exc).__name__)
 
 
+def _fit_to_screen(win) -> None:
+    """A window opened for the first time is never larger than the screen it opens on (a 1366 × 720
+    screen at 125 % has 1093 × 576 to give; Photos asks for 1280 × 820)."""
+    if getattr(win, "_fitted", False) or win.isVisible():
+        return
+    win._fitted = True
+    screen = win.screen() or QApplication.primaryScreen()
+    if screen is None:
+        return
+    room = screen.availableGeometry()
+    w, h = min(win.width(), room.width() - 24), min(win.height(), room.height() - 24)
+    if (w, h) != (win.width(), win.height()):
+        win.resize(max(w, win.minimumWidth()), max(h, win.minimumHeight()))
+
+
 class Controller(QObject):
     """Lives on the UI thread. Being a QObject matters: worker signals connected to its
     methods are queued onto the UI thread instead of running inside the worker thread."""
@@ -290,7 +306,7 @@ class Controller(QObject):
         self.app = app
         self.settings = Settings.load()
         self.c = theme.palette(self.settings.theme)
-        app.setStyleSheet(theme.stylesheet(self.c))
+        app.setStyleSheet(theme.use_app_theme(self.c))
         app.setPalette(theme.qpalette(self.c))
         app.setWindowIcon(app_icon())
         self.state = "idle"
@@ -314,6 +330,7 @@ class Controller(QObject):
         self.req.restoreExcluded.connect(self.worker.restore_excluded)
         self.req.fullCheck.connect(self.worker.full_check)
         self.req.clearActivity.connect(self.worker.clear_activity)
+        self.req.clearHistory.connect(self.worker.clear_history)
         self.req.trashDrivePaths.connect(self.worker.trash_drive_paths)
         self.req.setFavorites.connect(self.worker.set_favorites)
 
@@ -372,6 +389,7 @@ class Controller(QObject):
         w.notify.connect(self._notify, q)
         w.favoritesSet.connect(self._favorites_set, q)
         w.accountChanged.connect(f.set_account, q)
+        w.activityForgotten.connect(f.forget_activity, q)
         w.accountChanged.connect(self._forget_login_api, q)
         w.accountChanged.connect(self._on_account_changed, q)  # a method, never a lambda: see _on_account_changed
         f.syncNow.connect(lambda: self.req.syncNow.emit(True))
@@ -387,6 +405,7 @@ class Controller(QObject):
         f.serviceClicked.connect(self._on_service)
         f.folderClicked.connect(self.open_folder)
         f.findMy.connect(self.open_find_my)
+        f.allActivity.connect(self.open_activity)
         f.openUpdate.connect(self.open_update)
 
         # New versions: asked a minute after start, then once a day (Settings can turn it off). Only
@@ -495,7 +514,7 @@ class Controller(QObject):
 
     def _on_theme_changed(self, *_args) -> None:
         self.c = theme.palette(self.settings.theme)
-        self.app.setStyleSheet(theme.stylesheet(self.c))
+        self.app.setStyleSheet(theme.use_app_theme(self.c))
         self.app.setPalette(theme.qpalette(self.c))
         self.flyout.apply_palette(self.c)
         self.toasts.apply_palette(self.c)
@@ -847,6 +866,7 @@ class Controller(QObject):
 
         def show() -> None:
             if isValid(dlg) and self._dialogs.get(key) is dlg:
+                _fit_to_screen(dlg)
                 dlg.show()
                 dlg.raise_()
                 dlg.activateWindow()
@@ -984,6 +1004,7 @@ class Controller(QObject):
             new.photos_dir_confirmed = self.settings.photos_dir_confirmed
             theme_changed = new.theme != self.settings.theme
             tray_changed = new.tray_icon != self.settings.tray_icon
+            language_changed = new.language != self.settings.language
             self.settings = new
             try:
                 self.settings.save()
@@ -1008,6 +1029,9 @@ class Controller(QObject):
                 self._on_state(self.state, self.flyout.state_text)
             if self.settings.notifications and self.settings.notification_style != "windows":
                 self.toasts.saved(self.c)  # a quiet "Saved" (D18): Settings applies every change at once
+            if language_changed:
+                # labels are built once at start-up, so another language needs a fresh start: offered now
+                QTimer.singleShot(0, self, self._offer_restart)
 
         dlg.changed.connect(saved)
         dlg.signOut.connect(self.sign_out)
@@ -1033,6 +1057,7 @@ class Controller(QObject):
         if apple_id != self._notes_account:
             self._close_notes()
             self._close_photos()
+            Controller._close_activity(self)  # (works for test doubles of the controller too)
             if self._notes_account:  # another account (not the first sign-in): diagnostics stop
                 from . import netdiag
 
@@ -1047,6 +1072,8 @@ class Controller(QObject):
         _close_stale_settings(self)
         self._close_notes()
         self._close_photos()
+        Controller._close_activity(self)
+        self.flyout.forget_activity()  # (the history stays saved for this Apple ID; nobody sees it signed out)
         from . import netdiag
 
         netdiag.stop()  # connection diagnostics end with the account
@@ -1086,6 +1113,33 @@ class Controller(QObject):
         else:
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(LOG_FILE.parent)))
 
+    def _close_activity(self) -> None:
+        from shiboken6 import isValid
+
+        dlg = getattr(self, "_dialogs", {}).pop("activity", None)
+        if dlg is not None and isValid(dlg):
+            dlg.close()
+
+    def open_activity(self) -> None:
+        if not getattr(getattr(self, "settings", None), "apple_id", ""):
+            return  # signed out: no history to show
+        from .config import STATE_DB
+        from .ui.activity_window import ActivityDialog
+
+        from shiboken6 import isValid
+
+        old = self._dialogs.get("activity")
+        if old is not None and isValid(old) and old.isVisible():
+            old.reload()  # (what happened since it was opened)
+            self._show_dialog("activity", old)
+            return
+        dlg = ActivityDialog(self.c, STATE_DB)
+        dlg.clearHistory.connect(self.req.clearHistory)
+        self.worker.historyCleared.connect(dlg.reload, Qt.QueuedConnection)
+        dlg.finished.connect(lambda *_a: self._dialogs.pop("activity", None) if self._dialogs.get("activity") is dlg
+                             else None)
+        self._show_dialog("activity", dlg)
+
     def open_find_my(self) -> None:
         from shiboken6 import isValid
 
@@ -1123,6 +1177,25 @@ class Controller(QObject):
 
         dlg.decided.connect(decided)
         self._show_dialog("pending", dlg)
+
+    def _offer_restart(self) -> None:
+        """After a language change: start again now (the default), or the next time."""
+        if ask(None, APP_NAME, t("Restart Skyfold now to show it in the new language?"),
+               heading=t("Restart to change the language"), yes=t("Restart now"), no=t("Later"),
+               icon="globe") != QMessageBox.Yes:
+            return
+        from . import restart
+
+        try:
+            restart.relaunch()
+        except OSError as exc:
+            from .safelog import brief
+
+            log.warning("Restart: couldn't start the helper: %s", exc)
+            warn(None, APP_NAME, t("Skyfold couldn't restart by itself: {error}. Quit it and start it again.",
+                                   error=brief(exc)))
+            return
+        self.quit()
 
     def quit(self) -> None:
         """Stop the worker, let what it had started come to an end, and only then leave. The wait

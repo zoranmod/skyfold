@@ -21,14 +21,17 @@ from __future__ import annotations
 import ctypes
 
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QFont, QFontDatabase, QFontMetricsF, QPainter, QPen
+from PySide6.QtGui import QColor, QFont, QFontDatabase, QFontMetricsF, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QAbstractButton, QHBoxLayout, QSizePolicy, QWidget
 
 from ..i18n import t
 from .backdrop import native_window
 
 TITLE_HEIGHT = 32  # Windows 11's title bar and caption buttons (46 x 32 at 100 %)
-BUTTON_WIDTH = 46
+BUTTON_WIDTH = 46  # (the hit area, as Windows' own: Snap Layouts appear over the maximize button)
+TILE = 26  # the lit tile drawn in it under the pointer (Skyshot's glowing tile)
+LIT_BLUE = "#4a90ff"  # Skyshot's lit colour
+LIT_RED = "#ff453a"  # and its red, for close
 CLOSE_RED = "#C42B1C"  # Windows 11's close button under the pointer
 ICON_LEFT, TEXT_LEFT = 19, 46  # in line with the sidebar's icons and names
 
@@ -101,7 +104,8 @@ def _icon_font() -> QFont | None:
 
 
 class CaptionButton(QAbstractButton):
-    """Minimize, maximize / restore or close, in Windows 11's size and signs."""
+    """Minimize, maximize / restore or close: a quiet sign that lights up on Skyshot's glowing tile
+    (blue, red for close) under the pointer, in a hit area of Windows 11's size."""
 
     def __init__(self, kind: str, parent: QWidget) -> None:
         super().__init__(parent)
@@ -155,54 +159,64 @@ class CaptionButton(QAbstractButton):
         self.update()
         super().leaveEvent(e)
 
+    def _lit(self) -> tuple[QColor, QColor, QColor, float]:
+        """Skyshot's lit tile for this button: (colour, edge, sign on it, fill strength). Blue for
+        minimize and maximize, red for close (what ends); a light theme takes less of the colour and
+        draws the sign deep blue / deep red, the dark ones white (Sky design: one glowing tile)."""
+        danger = self.kind == "close"
+        colour = QColor(LIT_RED if danger else LIT_BLUE)
+        if not self._dark():
+            return colour, QColor(colour), QColor("#b3261e" if danger else "#0d5be0"), 0.7
+        return colour, QColor("#ff8a80" if danger else "#97c0ff"), QColor("#ffffff"), 1.0
+
+    def _dark(self) -> bool:
+        return QColor(self.c.get("bg", "#202020")).lightness() < 128
+
     def colours(self) -> tuple[QColor | None, QColor]:
-        """(the layer under the sign, the sign's colour) as the button is now."""
+        """(the lit tile's colour or None at rest, the sign's colour) as the button is now."""
         c = self.c
-        dark = QColor(c.get("bg", "#202020")).lightness() < 128
-        text = QColor(c.get("text", "#ffffff" if dark else "#1a1c21"))
-        hot, down = self.hot(), self.pressed()
-        if self.kind == "close" and (hot or down):
-            layer = QColor(CLOSE_RED)
-            sign = QColor("#ffffff")
-            if down:
-                layer.setAlphaF(0.9)
-                sign.setAlphaF(0.7)
-            return layer, sign
-        if hot or down:
-            layer = QColor(255, 255, 255) if dark else QColor(0, 0, 0)
-            layer.setAlphaF((0.06 if down else 0.09) if dark else (0.03 if down else 0.06))
-            if down:
-                text.setAlphaF(0.75)
-            return layer, text
+        if self.hot() or self.pressed():
+            colour, _edge, sign, _k = self._lit()
+            if self.pressed():
+                sign.setAlphaF(0.8)
+            return colour, sign
+        sign = QColor(c.get("muted", c.get("text", "#9aa0a6")))  # at rest: the quiet sign, as Skyshot's ×
         win = self.window()
         if native_window() and not win.isActiveWindow():
-            text.setAlphaF(0.45)  # (a window in the background: quieter, as Windows' own)
-        return None, text
+            sign.setAlphaF(0.45)  # (a window in the background: quieter still)
+        return None, sign
 
     def paintEvent(self, _e) -> None:  # noqa: N802
         p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
         layer, sign = self.colours()
-        if layer is not None:
-            p.fillRect(self.rect(), layer)
-        if self.hasFocus() and self._keyboard:  # (reached with Tab only: the ring of the app's quiet buttons)
-            p.setRenderHint(QPainter.Antialiasing)
+        tile = QRectF((self.width() - TILE) / 2, (self.height() - TILE) / 2, TILE, TILE)
+        if layer is not None:  # Skyshot's glowing tile: a soft glow, the fill, a lighter edge
+            colour, edge, _sign, k = self._lit()
+            path = QPainterPath()
+            path.addRoundedRect(tile, 7, 7)
+            for width, alpha in ((10, 6), (6, 11), (3, 20)):
+                glow = QColor(colour)
+                glow.setAlpha(alpha)
+                p.strokePath(path, QPen(glow, width))
+            fill = QColor(colour)
+            fill.setAlpha(round((90 if self.pressed() else 110) * k))
+            p.fillPath(path, fill)
+            edge.setAlpha(150)
+            p.setPen(QPen(edge, 1))
+            p.setBrush(Qt.NoBrush)
+            p.drawRoundedRect(tile.adjusted(0.5, 0.5, -0.5, -0.5), 6.5, 6.5)
+        if self.hasFocus() and self._keyboard:  # (reached with Tab only: the app's focus ring)
             p.setPen(QPen(QColor(self.c.get("focus_ring", "#ffffff")), 1.5))
             p.setBrush(Qt.NoBrush)
-            p.drawRoundedRect(QRectF(self.rect()).adjusted(2, 2, -2, -2), 5, 5)
-        font = _icon_font()
-        if font is not None:
-            p.setRenderHint(QPainter.TextAntialiasing)
-            p.setFont(font)
-            p.setPen(sign)
-            p.drawText(self.rect(), Qt.AlignCenter, _GLYPHS[self.kind])
-        else:
-            self._draw_sign(p, sign)
+            p.drawRoundedRect(tile.adjusted(-2, -2, 2, 2), 8, 8)
+        self._draw_sign(p, sign)
         p.end()
 
     def _draw_sign(self, p: QPainter, colour: QColor) -> None:
-        """The sign as lines, 10 px, where Windows' icon font is missing."""
+        """The sign in the app's own line style (round ends, as the app's icons), 10 px."""
         p.setRenderHint(QPainter.Antialiasing)
-        p.setPen(QPen(colour, 1.0, Qt.SolidLine, Qt.FlatCap, Qt.MiterJoin))
+        p.setPen(QPen(colour, 1.3, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
         p.setBrush(Qt.NoBrush)
         cx, cy = self.width() // 2, self.height() // 2
         box = QRectF(cx - 5 + 0.5, cy - 5 + 0.5, 9, 9)
@@ -412,15 +426,26 @@ class NativeChrome:
     """Windows' messages for a window with its own title row (see the module's text)."""
 
     def __init__(self, window: QWidget, bar: TitleBar) -> None:
-        self.window = window
+        import weakref
+
+        # (held weakly: the window holds this object, and a cycle between them was freed by Python's
+        # garbage collector on whatever thread ran it, a Drive download thread too, and Qt aborts when
+        # a window is destroyed off the UI thread)
+        self._window = weakref.ref(window)
         self.bar = bar
         self._tracking = False
+
+    @property
+    def window(self) -> QWidget | None:
+        return self._window()
 
     # (every message of the window passes here: the common ones leave at once)
     def handle(self, message) -> int | None:
         """The answer to a Windows message (a pointer to its MSG), or None: not ours."""
         from ctypes import wintypes
 
+        if self.window is None:  # (the window is gone: Windows answers by itself)
+            return None
         msg = wintypes.MSG.from_address(int(message))
         kind = msg.message
         if kind == WM_NCHITTEST:

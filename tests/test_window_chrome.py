@@ -362,25 +362,28 @@ def test_the_title_row_has_the_windows_own_colour(kind, glass, name, palette, sh
 
 
 @pytest.mark.parametrize("name,palette", PALETTES)
-def test_caption_buttons_in_windows_colours(name, palette, shown):
+def test_caption_buttons_light_up_as_skyshots(name, palette, shown):
+    """The owner's design (Skyshot): a quiet sign at rest; under the pointer the glowing tile, blue
+    for minimize and maximize, red for close, with the sign white (deep blue / red on light)."""
     w = shown("photos", palette)
     bar = w.title_bar
     close, least = bar.close_button, bar.min_button
     for button in (close, least):  # (wherever an earlier test left the pointer)
         button.setAttribute(Qt.WA_UnderMouse, False)
     assert close.colours()[0] is None and least.colours()[0] is None  # at rest: only the sign
-    assert close.colours()[1].rgb() == QColor(palette["text"]).rgb()
+    assert close.colours()[1].rgb() == QColor(palette["muted"]).rgb()
+    light = name == "light"
     close.setAttribute(Qt.WA_UnderMouse, True)
     layer, sign = close.colours()
-    assert layer == QColor("#C42B1C") and sign == QColor("#ffffff")  # Windows 11's close button
+    assert layer == QColor(wc.LIT_RED) and sign == QColor("#b3261e" if light else "#ffffff")
     image = close.grab().toImage()
-    assert image.pixelColor(3, 3) == QColor("#C42B1C") and image.pixelColor(42, 28) == QColor("#C42B1C")
+    mid = image.pixelColor(image.width() // 2 - 6, image.height() // 2 - 6)
+    corner = image.pixelColor(1, 0)  # (outside the tile: the window shows, not a red button)
+    assert mid.red() > mid.blue() + 30 and abs(corner.red() - corner.blue()) < 30
     close.setAttribute(Qt.WA_UnderMouse, False)
     least.setAttribute(Qt.WA_UnderMouse, True)
     layer, sign = least.colours()
-    assert 0 < layer.alpha() < 40  # a faint layer of the theme, lighter on dark and darker on light
-    assert (layer.lightness() > 128) == (name != "light")
-    assert sign.rgb() == QColor(palette["text"]).rgb()
+    assert layer == QColor(wc.LIT_BLUE) and sign == QColor("#0d5be0" if light else "#ffffff")
     least.setAttribute(Qt.WA_UnderMouse, False)
 
 
@@ -453,7 +456,7 @@ def test_the_keyboard_reaches_the_buttons_last(kind, shown):
     ring = QColor(w.c["focus_ring"])
 
     def away(image):  # how far the ring's line (2 px in from the top edge) is from the ring's colour
-        return sum(abs(a - b) for a, b in zip(image.pixelColor(23, 2).getRgb()[:3], ring.getRgb()[:3]))
+        return sum(abs(a - b) for a, b in zip(image.pixelColor(23, 1).getRgb()[:3], ring.getRgb()[:3]))
 
     before = away(bar.max_button.grab().toImage())
     bar.max_button.setFocus(Qt.TabFocusReason)

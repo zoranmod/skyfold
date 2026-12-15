@@ -187,13 +187,27 @@ def _short_time(ts: str) -> str:
     secs = (now - dt).total_seconds()
     if secs < 60:
         return t("now")
-    loc = QLocale(QLocale.English, QLocale.UnitedKingdom)  # the app's own English: "Sat", "18 Nov", 24 h
+    from ..i18n import language
+
+    german = language() == "de"
+    # the app's own language: "Sat", "18 Nov" / "Sa.", "18. Nov.", 24 h
+    loc = QLocale(QLocale.German, QLocale.Germany) if german else QLocale(QLocale.English, QLocale.UnitedKingdom)
     if dt.date() == now.date():
         return loc.toString(QTime(dt.hour, dt.minute), "HH:mm")
     day = QDate(dt.year, dt.month, dt.day)
     if (now.date() - dt.date()).days < 7:
         return loc.toString(day, "ddd")
-    return loc.toString(day, "d MMM" if dt.year == now.year else "d MMM yyyy")
+    short = "d. MMM" if german else "d MMM"
+    return loc.toString(day, short if dt.year == now.year else short + " yyyy")
+
+
+def _iso_key(ts: str):
+    from datetime import datetime, timezone
+
+    try:
+        return datetime.fromisoformat(ts).astimezone(timezone.utc)
+    except (TypeError, ValueError):
+        return datetime.min.replace(tzinfo=timezone.utc)
 
 
 def _status_dot(color: str, dpr: float) -> QPixmap:
@@ -455,7 +469,7 @@ class ServiceRow(QFrame):
         lay.setContentsMargins(12, 9, 12, 9)
         lay.setSpacing(12)
         self.icon = GlowTile(glyph_name, palette, service_color(palette, glyph_name) or palette["muted"],
-                             size=32, icon=17, radius=9)
+                             size=32, icon=20, radius=9)
         col = QVBoxLayout()
         col.setSpacing(2)
         self.name = QLabel(name)
@@ -469,8 +483,11 @@ class ServiceRow(QFrame):
         self.dot.setFixedSize(8, 8)
         self.chevron = QLabel()
         self.chevron.setFixedSize(14, 14)
+        self.when = QLabel()  # when the service was last checked, short ("23:17"), as the activity's times
+        self.when.setObjectName("ActWhen")
         lay.addWidget(self.icon, 0, Qt.AlignVCenter)
         lay.addLayout(col, 1)
+        lay.addWidget(self.when, 0, Qt.AlignVCenter)
         lay.addWidget(self.dot, 0, Qt.AlignVCenter)
         lay.addWidget(self.chevron, 0, Qt.AlignVCenter)
         self.apply_palette(palette)
@@ -480,9 +497,12 @@ class ServiceRow(QFrame):
         self.icon.set_palette(palette, service_color(palette, self.glyph_name) or palette["muted"])
         self.chevron.setPixmap(glyph("chevron", palette.get("muted2", palette["muted"]), 14).pixmap(QSize(14, 14)))
 
-    def set(self, detail: str, state: str | None, checked: str = "") -> None:
-        """detail: the one quiet line; checked: when it was last checked (tooltip and screen readers)."""
+    def set(self, detail: str, state: str | None, checked: str = "", when: str = "") -> None:
+        """detail: the one quiet line; checked: when it was last checked (tooltip and screen readers);
+        when: the same, short, shown at the right."""
         self._checked = checked
+        self.when.setText(when)
+        self.when.setVisible(bool(when))
         self.detail.setText(detail)
         self._tip()
         self.setAccessibleName(f"{self.name.text()}: {detail}" + (f", {checked}" if checked else ""))
@@ -604,10 +624,14 @@ class ActivityRow(QFrame):
 
     errorClicked = Signal(object)
 
-    def __init__(self, ts: str, kind: str, text: str, palette: dict[str, str], target: str = "") -> None:
+    def __init__(self, ts: str, kind: str, text: str, palette: dict[str, str], target: str = "",
+                 area: str = "", pass_id: str = "") -> None:
         super().__init__()
         self.setObjectName("ActRow")
         self.ts, self.kind, self.target, self.message, self.count = ts, kind, target, text, 1
+        self.area, self.pass_id = area, pass_id  # which part of iCloud, and the sync pass (the list's groups)
+        self.group_start = True  # the newest entry of its sync pass: shows the time; a line above it
+        self.divider = False  # a line above this row: another sync pass starts here (set by the panel)
         if target or kind == "error":
             self.setProperty("link", True)
             self.setCursor(Qt.PointingHandCursor)
@@ -692,13 +716,15 @@ class ActivityRow(QFrame):
             if self._service_key() == "note" and self.kind not in ("trash", "error"):
                 name = "note"  # a note changed: the note glyph, not an arrow (told by the service, not its
                 # colour: in Stealth every service has the same grey)
-        alpha = 34 if QColor(palette["bg"]).lightness() > 128 else 44
-        self.tile.set_fill(tint(color, alpha))
-        self.icon.setPixmap(glyph(name, color, 17).pixmap(QSize(17, 17)))
+        self.tile.set_fill(None)  # the bare glyph in the service's colour, no tile behind it (D24)
+        self.icon.setPixmap(glyph(name, color, 18).pixmap(QSize(18, 18)))
 
     def _service_key(self) -> str | None:
         """The service this entry is about: folder (Drive), note, bookmark, photo, or None."""
-        where = f"{self.detail_text} {self.target}".lower()
+        known = {"drive": "folder", "notes": "note", "bookmarks": "bookmark", "photos": "photo"}.get(self.area)
+        if known:
+            return known
+        where = f"{self.detail_text} {self.target}".lower()  # (entries from before 1.5 have no area)
         if "icloud drive" in where or self.message.lower().startswith("drive:"):
             return "folder"
         if "note" in where or "bilje" in where:
@@ -731,8 +757,32 @@ class ActivityRow(QFrame):
             img = img.convertToFormat(QImage.Format_Grayscale8)
         self.icon.setPixmap(rounded(img, 32, 8, max(1.0, self.devicePixelRatioF())))
 
+    def set_group(self, start: bool, divider: bool, end: bool = True) -> None:
+        """Entries of one sync pass go together on a card of their own (as in Activity), with the
+        time on the pass's newest entry only."""
+        if (start, divider, end) != (self.group_start, self.divider, getattr(self, "group_end", True)):
+            self.group_start, self.divider, self.group_end = start, divider, end
+            self.refresh()
+            self.update()
+
+    CARD_GAP = 3  # each side of the gap between two cards: inside the rows, so every row keeps one height
+
+    def paintEvent(self, e) -> None:  # noqa: N802
+        from .activity_window import group_card
+
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        top = self.CARD_GAP if self.group_start else 0
+        bottom = self.CARD_GAP if getattr(self, "group_end", True) else 0
+        layer = QColor(self.c.get("text", "#888888"))
+        layer.setAlphaF(0.055)
+        p.fillPath(group_card(QRectF(self.rect()).adjusted(0, top, 0, -bottom), self.group_start,
+                              getattr(self, "group_end", True), 9), layer)
+        p.end()
+        super().paintEvent(e)
+
     def refresh(self) -> None:
-        self.when.setText(_short_time(self.ts))
+        self.when.setText(_short_time(self.ts) if self.group_start else "")
         self.when.setAccessibleDescription(fmt_time(self.ts))
         self.when.setToolTip("" if self.toolTip() else fmt_time(self.ts))
         self.setAccessibleName(", ".join(x for x in (self.title_text, self.detail_text, self.when.text()) if x))
@@ -794,6 +844,7 @@ class Flyout(QWidget):
     reviewPending = Signal()
     setup = Signal()
     findMy = Signal()
+    allActivity = Signal()  # the Activity window: the whole history with its numbers
     serviceClicked = Signal(str)  # "photos" | "drive" | "notes"
     folderClicked = Signal(str)  # the folder of "photos" | "drive" | "notes"
     openUpdate = Signal()
@@ -1027,8 +1078,15 @@ class Flyout(QWidget):
         keep.setRetainSizeWhenHidden(True)  # its line is as tall without it: an empty list, the same panel
         self.clear_btn.setSizePolicy(keep)
         self.clear_btn.hide()
+        self.all_btn = QPushButton(t("All activity"))
+        self.all_btn.setObjectName("ListLink")
+        self.all_btn.setCursor(Qt.PointingHandCursor)
+        self.all_btn.setToolTip(t("View activity and totals for up to 90 days"))
+        self.all_btn.clicked.connect(self.allActivity)
         sec.addWidget(lbl)
         sec.addStretch(1)
+        sec.addWidget(self.all_btn)
+        sec.addSpacing(10)
         sec.addWidget(self.clear_btn)
         self.last_sync.hide()  # each service row now shows its own "checked …" time
         root.addLayout(sec)
@@ -1426,7 +1484,13 @@ class Flyout(QWidget):
             self.storage_bar.show()
         else:
             self.storage_bar.hide()
-        self._last_sync_ts = stats.get("last_sync")
+        # the newest check of any service that is on (each card shows its own; the footer the latest)
+        times = [stats.get("last_sync")]
+        if stats.get("drive_enabled"):
+            times.append(stats.get("drive_last_sync"))
+        if stats.get("notes_enabled"):
+            times.append(stats.get("notes_last_sync"))
+        self._last_sync_ts = max((x for x in times if x), default=None, key=_iso_key)
         self.refresh_times()
 
     def _render_services(self) -> None:
@@ -1439,12 +1503,15 @@ class Flyout(QWidget):
         def checked(ts) -> str:
             return t("checked {when}", when=fmt_time(ts)) if ts else ""
 
+        def short(ts) -> str:
+            return _short_time(ts) if ts else ""
+
         if not when:
             detail += " · " + t("first sync in progress")
         waiting = {"auth": t("Waiting for sign-in"), "setup": t("Not set up yet")}.get(self.state)
         if waiting and not when:
             detail = waiting
-        self.row_photos.set(detail, "idle" if self.state == "idle" else self.state, checked(when))
+        self.row_photos.set(detail, "idle" if self.state == "idle" else self.state, checked(when), short(when))
         self.folder_btn.setEnabled(self.state not in ("auth", "setup"))
         self.pause_btn.setEnabled(self.state not in ("auth", "setup"))
         if s.get("drive_enabled"):
@@ -1454,7 +1521,7 @@ class Flyout(QWidget):
                 detail += " · " + t("first sync in progress")
             if waiting and not when:
                 detail = waiting
-            self.row_drive.set(detail, "idle" if self.state == "idle" else self.state, checked(when))
+            self.row_drive.set(detail, "idle" if self.state == "idle" else self.state, checked(when), short(when))
         else:
             self.row_drive.set(t("Off · click to turn on"), None)
         if s.get("notes_enabled"):
@@ -1464,7 +1531,7 @@ class Flyout(QWidget):
                 detail += " · " + t("first read pending")
             if waiting and not when:
                 detail = waiting
-            self.row_notes.set(detail, "idle" if self.state == "idle" else self.state, checked(when))
+            self.row_notes.set(detail, "idle" if self.state == "idle" else self.state, checked(when), short(when))
         else:
             self.row_notes.set(t("Off · click to turn on"), None)
 
@@ -1527,20 +1594,26 @@ class Flyout(QWidget):
     def _activity_rows(self) -> list["ActivityRow"]:
         return [self._rows.itemAt(i).widget() for i in range(self._rows.count() - 1)]
 
-    def add_activity(self, ts: str, kind: str, text: str, target: str = "") -> None:
+    def add_activity(self, ts: str, kind: str, text: str, target: str = "", area: str = "",
+                     pass_id: str = "") -> None:
         rows = self._activity_rows()
-        if rows and rows[0].same_as(kind, text, target):
-            rows[0].bump(ts, target)
+        # its sync pass's newest entry so far: the new one goes on top of that pass (a pass stays together
+        # even when another one wrote in between)
+        at = next((i for i, r in enumerate(rows) if pass_id and r.pass_id == pass_id), 0)
+        if rows and at < len(rows) and rows[at].same_as(kind, text, target) and rows[at].pass_id == pass_id \
+                and rows[at].area == area and (pass_id or at == 0):
+            rows[at].bump(ts, target)
             QTimer.singleShot(0, self, self._size_list)
             return
-        row = ActivityRow(ts, kind, text, self.c, target)
+        row = ActivityRow(ts, kind, text, self.c, target, area, pass_id)
         row.errorClicked.connect(self._error_details)
-        self._rows.insertWidget(0, row)
+        self._rows.insertWidget(at, row)
         if Thumbs.wanted(target):
             self.thumbs.request(target)
         while self._rows.count() - 1 > 60:  # keep the newest 60 (the last item is the stretch)
             old = self._rows.takeAt(self._rows.count() - 2).widget()
             old.deleteLater()
+        self._regroup()
         self.list.show()
         self.empty.hide()
         self.clear_btn.show()
@@ -1548,6 +1621,18 @@ class Flyout(QWidget):
         # context: one still waiting when the panel was destroyed is dropped instead of raising
         # "Internal C++ object (Flyout) already deleted" in whatever runs the event loop next.)
         QTimer.singleShot(0, self, self._size_list)
+
+    def _regroup(self) -> None:
+        """Mark where each sync pass starts (newest first). An entry from outside a pass stands alone."""
+        from .activity_window import pass_key
+
+        prev = None
+        for i, row in enumerate(self._activity_rows()):
+            start = prev is None or pass_key(row.pass_id, row.area, row.ts) != pass_key(prev.pass_id, prev.area, prev.ts)
+            if prev is not None:
+                prev.set_group(prev.group_start, prev.divider, start)  # (the previous row ends its card here)
+            row.set_group(start, start and i > 0)
+            prev = row
 
     def _thumb_ready(self, target: str, img) -> None:
         for row in self._activity_rows():
@@ -1577,14 +1662,19 @@ class Flyout(QWidget):
             QApplication.clipboard().setText(f"{row.message}\n{row.ts}")
 
     def _clear_activity(self) -> None:
-        """Empty the list (and its saved history); nothing else changes."""
+        """Empty the list (Clear); the saved history stays for the Activity window."""
+        self.forget_activity()
+        self.clearActivity.emit()
+
+    def forget_activity(self) -> None:
+        """Empty the list now (Clear, sign-out, another Apple ID); nothing else changes."""
+        self.thumbs.forget()  # (pictures still being read for these rows are dropped too)
         for row in self._activity_rows():
             self._rows.removeWidget(row)
             row.deleteLater()
         self.list.hide()
         self.empty.show()
         self.clear_btn.hide()
-        self.clearActivity.emit()
         self._size_list()  # the empty-list line takes the list's place, at its height
 
     def _size_list(self) -> None:

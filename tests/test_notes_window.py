@@ -442,11 +442,12 @@ def test_the_window_can_have_its_own_theme(qapp, library):
     w = window(qapp, library, "light")
     light = w.app_c
     seen = []
-    for _ in range(4):
+    for _ in range(6):
         w._cycle_theme()
         seen.append((NotesWindow.own_theme, w.c["bg"]))
     assert seen == [("light", theme.LIGHT["bg"]), ("dark", theme.DARK["bg"]), ("oled", theme.OLED["bg"]),
-                    (None, light["bg"])]
+                    ("stealth", theme.palette("stealth")["bg"]), ("oled_stealth", theme.palette("oled_stealth")["bg"]),
+                    (None, light["bg"])]  # (both Stealth themes too, as Skyfold's own choice offers)
     w.set_theme("dark")
     assert w.theme_actions["dark"].isChecked()
     w.apply_palette(theme.palette("oled"))  # Skyfold's theme changes: the window keeps its own

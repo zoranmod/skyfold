@@ -96,11 +96,8 @@ class StateBadge(QWidget):
                 p.setPen(QColor(self.c["text"]))
                 p.drawText(self.rect(), Qt.AlignCenter, f"{round(100 * self.fraction)}%")
             return
-        col = self._colour()
-        p.setPen(Qt.NoPen)
-        p.setBrush(tint(col, 46))
-        p.drawEllipse(QRectF(0.5, 0.5, s - 1, s - 1))
-        g = 22
+        col = self._colour()  # (at rest the sign stands bare, without its disc: Sky design D24)
+        g = 24
         glyph(self.GLYPH.get(self.state, "check"), col, g).paint(p, int((s - g) / 2), int((s - g) / 2), g, g)
 
 

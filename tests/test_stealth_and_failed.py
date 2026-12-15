@@ -41,9 +41,9 @@ def test_stealth_has_no_colour_but_errors():
 
 
 def test_the_logo_and_initial_go_grey_only_in_stealth(qapp):  # noqa: F811
-    theme.stylesheet(theme.STEALTH)
+    theme.use_app_theme(theme.STEALTH)  # (the app's theme decides; a window's own theme never does)
     assert icons.LOGO_MONO
-    theme.stylesheet(theme.DARK)
+    theme.use_app_theme(theme.DARK)
     assert not icons.LOGO_MONO
 
 

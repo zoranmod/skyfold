@@ -54,12 +54,17 @@ def _month(m: int) -> str:
 
 
 def _day(d: datetime) -> str:
-    return f"{d.day} {_month(d.month)} {d.year}"
+    from ..i18n import language
+
+    dot = "." if language() == "de" else ""  # "18. November 2026"
+    return f"{d.day}{dot} {_month(d.month)} {d.year}"
 
 
 def _num(n: int) -> str:
-    """1,284."""
-    return f"{n:,}"
+    """1,284 (1.284 in German)."""
+    from ..ui_text import count_text
+
+    return count_text(n)
 
 
 def _duration(sec: float | None) -> str:
@@ -70,9 +75,13 @@ def _duration(sec: float | None) -> str:
 
 
 def _size(n: int) -> str:
+    """A file's size as File Explorer counts it (1 KB = 1024 bytes), written as the language writes
+    numbers (1.4 MB, 1,4 MB in German)."""
+    from ..ui_text import _decimal
+
     for unit in ("B", "KB", "MB", "GB"):
         if n < 1024 or unit == "GB":
-            return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
+            return f"{n:.0f} {unit}" if unit == "B" else _decimal(f"{n:.1f} {unit}")
         n /= 1024
     return ""
 
@@ -1646,9 +1655,11 @@ class PhotosWindow(LibraryDialog):
         self.v_open.clicked.connect(lambda: self.open_file(self.viewer_items[self.viewer_row].path))
         self.v_more = _SquareButton(t("More"))
         self.v_more.setPopupMode(QToolButton.InstantPopup)
-        menu = QMenu(self.v_more)
-        menu.addAction(self.v_open.text(), self.v_open.click)
-        menu.addAction(self.v_show.text(), self.v_show.click)
+        from .menus import Menu
+
+        menu = Menu(self.c, self.v_more)  # (the app's own menu, as from the tray)
+        menu.add("file", self.v_open.text(), self.v_open.click)
+        menu.add("folder", self.v_show.text(), self.v_show.click)
         self.v_more.setMenu(menu)
         commands = QHBoxLayout()
         commands.setSpacing(6)
@@ -2268,7 +2279,10 @@ class PhotosWindow(LibraryDialog):
             if d1.date() == d2.date():
                 return _day(d1)
             if (d1.year, d1.month) == (d2.year, d2.month):
-                return f"{d1.day}–{d2.day} {_month(d1.month)} {d1.year}"
+                from ..i18n import language
+
+                dot = "." if language() == "de" else ""  # "5.–9. März 2024"
+                return f"{d1.day}{dot}–{d2.day}{dot} {_month(d1.month)} {d1.year}"
             return f"{_day(d1)} – {_day(d2)}"
         if (d1.year, d1.month) == (d2.year, d2.month):
             return f"{_month(d1.month)} {d1.year}"
@@ -2579,16 +2593,18 @@ class PhotosWindow(LibraryDialog):
 
     # --- actions -------------------------------------------------------------------------------
     def context_menu(self, items: list[lib.PhotoItem], pos: QPoint) -> None:
-        m = QMenu(self)
+        from .menus import Menu
+
+        m = Menu(self.c, self)  # (the app's own menu: bare glyphs, Delete red once it is the current item)
         one = len(items) == 1
         if one:
-            m.addAction(t("Open"), lambda: self.open_file(items[0].path))
-        m.addAction(t("Show in Explorer"), lambda: self.show_in_explorer(items))
-        m.addAction(t("Copy"), lambda: self.copy_items(items))
+            m.add("file", t("Open"), lambda: self.open_file(items[0].path))
+        m.add("folder", t("Show in Explorer"), lambda: self.show_in_explorer(items))
+        m.add("upload", t("Copy"), lambda: self.copy_items(items))
         fav = not all(i.favorite for i in items)
-        m.addAction(t("Favourite") if fav else t("Remove from Favourites"), lambda: self.set_favorite(items, fav))
+        m.add("heart", t("Favourite") if fav else t("Remove from Favourites"), lambda: self.set_favorite(items, fav))
         m.addSeparator()
-        m.addAction(t("Delete"), lambda: self.delete_items(items))
+        m.add("trash", t("Delete"), lambda: self.delete_items(items), tone="danger")
         m.exec(pos)
         m.deleteLater()  # (it held the chosen photos)
 

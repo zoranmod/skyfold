@@ -6,11 +6,15 @@ import sqlite3
 import threading
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from .remote import AssetInfo
+
+ACTIVITY_DAYS = 90  # how long the activity history is kept (the Activity window's statistics)
+ACTIVITY_ROWS = 50_000  # ...and at most this many entries
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS files (
@@ -95,6 +99,15 @@ class State:
         cols = {r[1] for r in self._db.execute("PRAGMA table_info(activity)")}
         if "target" not in cols:  # what clicking the entry opens (a file or folder); added in 1.1
             self._db.execute("ALTER TABLE activity ADD COLUMN target TEXT NOT NULL DEFAULT ''")
+        if "area" not in cols:  # photos / drive / notes / bookmarks ('' = the app); added in 1.5
+            self._db.execute("ALTER TABLE activity ADD COLUMN area TEXT NOT NULL DEFAULT ''")
+        if "pass" not in cols:  # the sync pass it happened in ('' = outside one); added in 1.5
+            self._db.execute("ALTER TABLE activity ADD COLUMN pass TEXT NOT NULL DEFAULT ''")
+        if "n" not in cols:  # how many files the entry stands for ("Downloaded 12 new files"); added in 1.5
+            self._db.execute("ALTER TABLE activity ADD COLUMN n INTEGER NOT NULL DEFAULT 1")
+        if "said" not in cols:  # the message as i18n can say it again in any language ('' = as text reads)
+            self._db.execute("ALTER TABLE activity ADD COLUMN said TEXT NOT NULL DEFAULT ''")
+        self._db.execute("CREATE INDEX IF NOT EXISTS activity_ts ON activity(ts)")
 
     # meta -----------------------------------------------------------------
     def get(self, key: str, default: str | None = None) -> str | None:
@@ -187,25 +200,51 @@ class State:
             self._db.execute("DELETE FROM excluded")
 
     # activity -------------------------------------------------------------
-    def log_activity(self, ts: str, kind: str, text: str, target: str = "") -> None:
+    def log_activity(self, ts: str, kind: str, text: str, target: str = "", area: str = "",
+                     pass_id: str = "", count: int = 1, said: str | None = None) -> None:
+        """One entry of the history: kept ACTIVITY_DAYS days, at most ACTIVITY_ROWS entries."""
         with self._lock:
-            self._db.execute("INSERT INTO activity(ts, kind, text, target) VALUES(?,?,?,?)",
-                             (ts, kind, text, target))
-            self._db.execute(
-                "DELETE FROM activity WHERE id NOT IN (SELECT id FROM activity ORDER BY id DESC LIMIT 300)"
-            )
+            if said is None:
+                from .i18n import to_record
 
-    def clear_activity(self) -> None:
+                said = to_record(text)
+            self._db.execute("INSERT INTO activity(ts, kind, text, target, area, pass, n, said) "
+                             "VALUES(?,?,?,?,?,?,?,?)",
+                             (ts, kind, text, target, area, pass_id, max(1, int(count or 1)), said))
+            self._logged = getattr(self, "_logged", 0) + 1
+            if self._logged % 50 == 1:  # (trimmed now and then, not on every entry)
+                cutoff = (datetime.now(timezone.utc) - timedelta(days=ACTIVITY_DAYS)).isoformat(timespec="seconds")
+                self._db.execute("DELETE FROM activity WHERE ts < ?", (cutoff,))
+                self._db.execute("DELETE FROM activity WHERE id <= (SELECT id FROM activity ORDER BY id DESC "
+                                 "LIMIT 1 OFFSET ?)", (ACTIVITY_ROWS,))
+
+    def clear_activity(self, through_id: int | None = None) -> None:
+        """Delete the history (up to and including an entry, or all of it)."""
         with self._lock:
-            self._db.execute("DELETE FROM activity")
+            if through_id is None:
+                self._db.execute("DELETE FROM activity")
+                self._db.execute("DELETE FROM meta WHERE key = 'activity_hidden_through'")
+            else:
+                self._db.execute("DELETE FROM activity WHERE id <= ?", (int(through_id),))
 
-    def recent_activity(self, limit: int = 100) -> list[tuple[str, str, str, str]]:
+    def hide_activity_until_now(self) -> None:
+        """The panel's Clear: what is there now isn't shown in the panel again (nor after a restart)."""
         with self._lock:
-            return list(
-                self._db.execute("SELECT ts, kind, text, target FROM activity ORDER BY id DESC LIMIT ?", (limit,))
-            )
+            top = self._db.execute("SELECT COALESCE(MAX(id), 0) FROM activity").fetchone()[0]
+            self._db.execute("INSERT OR REPLACE INTO meta(key, value) VALUES('activity_hidden_through', ?)", (str(top),))
 
-    # what the Photos window shows ------------------------------------------
+    def recent_activity(self, limit: int = 100) -> list[tuple[str, str, str, str, str, str]]:
+        """The newest entries first: (ts, kind, text, target, area, pass)."""
+        with self._lock:
+            hidden = self._db.execute("SELECT value FROM meta WHERE key = 'activity_hidden_through'").fetchone()
+            rows = list(self._db.execute(
+                "SELECT ts, kind, text, target, area, pass, said FROM activity WHERE id > ? ORDER BY id DESC LIMIT ?",
+                (int(hidden[0]) if hidden else 0, limit)))
+        from .i18n import from_record
+
+        return [(ts, kind, from_record(said, text), target, area, pass_id)  # (in today's language)
+                for ts, kind, text, target, area, pass_id, said in rows]
+
     def set_infos(self, infos: dict[str, "AssetInfo"]) -> None:
         """Keep iCloud's details of these assets (favourite, added, size, length, screenshot). Only rows
         that changed are written, all in one transaction (a full read of a big library would otherwise

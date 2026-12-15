@@ -43,7 +43,7 @@ from PySide6.QtWidgets import (
 from .. import auth, store
 from ..config import APP_IN_CLOUD, APP_NAME, FOLDER_STRUCTURES, PRIVATE_DIR, VERSION, Settings, check_photos_dir, default_photos_dir, \
     starts_with_windows
-from ..i18n import t
+from ..i18n import LANGUAGES, t
 from ..safelog import brief, describe
 from .icons import app_icon, draw_logo, glyph
 from .panel_parts import SoftCard
@@ -422,20 +422,14 @@ _MAX_TEXT = 900  # (a message is a few lines; a runaway one is cut so the answer
 
 
 def _tile_pixmap(icon: str, colour: str, c: dict[str, str], dpr: float = 2.0) -> QPixmap:
-    """A message's sign as on the notification cards: a rounded tile tinted with the colour of what
-    it is about (the accent, amber for a warning, red for an error or a deletion) and a line icon in
-    that colour."""
+    """A message's sign: a line icon in the colour of what it is about (the accent, amber for a
+    warning, red for an error or a deletion), standing bare without a tile (Sky design D24)."""
     size = 40
     pm = QPixmap(round(size * dpr), round(size * dpr))
     pm.setDevicePixelRatio(dpr)
     pm.fill(Qt.transparent)
     p = QPainter(pm)
     p.setRenderHint(QPainter.Antialiasing)
-    tint = QColor(colour)
-    tint.setAlphaF(0.14 if QColor(c["bg"]).lightness() > 128 else 0.20)
-    p.setPen(Qt.NoPen)
-    p.setBrush(tint)
-    p.drawRoundedRect(QRectF(0, 0, size, size), 10, 10)
     if icon == "?":
         f = QFont()
         f.setFamilies(["Segoe UI Variable Display", "Segoe UI"])
@@ -445,7 +439,7 @@ def _tile_pixmap(icon: str, colour: str, c: dict[str, str], dpr: float = 2.0) ->
         p.setPen(QColor(colour))
         p.drawText(QRectF(0, 0, size, size), Qt.AlignCenter, "?")
     else:
-        glyph(icon, colour, 22).paint(p, 9, 9, 22, 22)
+        glyph(icon, colour, 26).paint(p, 7, 7, 26, 26)
     p.end()
     return pm
 
@@ -464,7 +458,36 @@ def _breakable(text: str) -> str:
     return "".join(out)
 
 
-class MessageDialog(_Dialog):
+def _own_title(maximizable: bool = False):
+    """The family's own title row for a _Dialog window (Sky design: no plain Windows caption): made
+    after the window is built (so its buttons are last for Tab) and put at the top of its layout,
+    then the window is measured again with it. A message that belongs to another window only gets
+    Close; other windows get Minimize too."""
+    def wrap(cls):
+        build = cls.__init__
+
+        def __init__(self, *args, **kwargs) -> None:
+            build(self, *args, **kwargs)
+            lay = self.layout()
+            if lay is None or self.title_bar is not None:
+                return
+            name = self.windowTitle().split(" \u2013 ")[0] or APP_NAME
+            bar = self.make_title_bar(name, maximizable=maximizable)
+            if self.parent() is not None:  # (a question over another window: Close only)
+                bar.min_button.hide()
+            lay.insertWidget(0, bar)
+            fit = getattr(self, "_fit", None)
+            if callable(fit):
+                fit()
+
+        __init__.__doc__ = build.__doc__
+        cls.__init__ = __init__
+        return cls
+    return wrap
+
+
+@_own_title()
+class MessageDialog(OwnTitleBar, _Dialog):
     """Every question and message of the app, one window in the 1.1 design: on glass, a tinted tile
     with a line icon, a clear title, a short muted text under it, and the answers in the footer band
     on the right. An answer that deletes or removes something is red and never the one Enter picks
@@ -500,7 +523,8 @@ class MessageDialog(_Dialog):
         # Enter: the main answer, but never one that deletes: then the safe one
         default = default or (self._escape if risky else None) or next(
             (k for k, s in styles.items() if s == "primary"), None) or buttons[-1][0]
-        self.setFixedWidth(self.WIDTH)
+        self._width = self.WIDTH  # (wider when its answers need it: see _fit)
+        self.setFixedWidth(self._width)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
@@ -634,7 +658,14 @@ class MessageDialog(_Dialog):
         lay = self.layout()
         lay.invalidate()
         lay.activate()
-        need = lay.totalHeightForWidth(self.WIDTH) if lay.hasHeightForWidth() else lay.sizeHint().height()
+        # as wide as its answers need in this language and at this scale (German ones are longer), up to
+        # the screen: a button never loses the end of its label
+        answers = sum(b.sizeHint().width() for b in self._buttons.values()) + 8 * (len(self._buttons) - 1)
+        screen = self.screen() or QApplication.primaryScreen()
+        room = screen.availableGeometry().width() - 32 if screen is not None else 10_000
+        self._width = max(self.WIDTH, min(answers + 48 + 24, room))
+        self.setFixedWidth(self._width)
+        need = lay.totalHeightForWidth(self._width) if lay.hasHeightForWidth() else lay.sizeHint().height()
         self.setFixedHeight(max(need, lay.minimumSize().height()))
 
     def showEvent(self, e) -> None:  # noqa: N802
@@ -776,9 +807,25 @@ class Combo(QComboBox):
         make_popup_round(self.view().window())
 
     def showPopup(self) -> None:  # noqa: N802
+        """Just under the field; above it when there is no room below (a field near the bottom of a
+        short screen); always inside the field's monitor."""
+        from PySide6.QtWidgets import QApplication
+
         super().showPopup()
         pop = self.view().window()
-        pop.move(self.mapToGlobal(self.rect().bottomLeft()) + QPoint(0, 4))
+        screen = self.screen() or QApplication.primaryScreen()
+        room = screen.availableGeometry()
+        below = self.mapToGlobal(self.rect().bottomLeft()) + QPoint(0, 4)
+        h = min(pop.height(), room.height())
+        if below.y() + h <= room.bottom() + 1:
+            y = below.y()
+        else:
+            above = self.mapToGlobal(self.rect().topLeft()).y() - 4 - h
+            y = above if above >= room.top() else max(room.top(), room.bottom() + 1 - h)
+        if h < pop.height():
+            pop.resize(pop.width(), h)  # (a list taller than the screen scrolls inside)
+        x = min(max(below.x(), room.left()), room.right() + 1 - pop.width())
+        pop.move(x, y)
 
     def wheelEvent(self, e) -> None:  # noqa: N802
         """The wheel scrolls the page under the pointer; it never changes a choice the pointer merely
@@ -841,7 +888,8 @@ def _field(w: QLineEdit) -> QLineEdit:
 
 
 # login ------------------------------------------------------------------------
-class LoginDialog(_Dialog):
+@_own_title()
+class LoginDialog(OwnTitleBar, _Dialog):
     """Signing in: Apple ID and password, then Apple's code. The last step of first run, in the same
     see-through window as the two before it (same size, same top, same footer band). Also opened on its
     own, from Settings or when Apple's session ran out: the same window without the step bars."""
@@ -1194,14 +1242,14 @@ class SettingsDialog(_Dialog):
         hl.setSpacing(8)
         self.tab_title = _label("", "TabTitle")
         hl.addWidget(self.tab_title, 1, Qt.AlignVCenter)
-        self.close_button = QToolButton()
+        from .window_chrome import CaptionButton
+
+        # the window's × as Skyshot's: a quiet sign that lights up red under the pointer
+        self.close_button = CaptionButton("close", head)
         self.close_button.setObjectName("CloseX")
-        self.close_button.setIcon(glyph("close", palette["muted"], 14))
-        self.close_button.setIconSize(QSize(14, 14))
-        self.close_button.setFixedSize(28, 28)
+        self.close_button.apply_palette(palette)
+        self.close_button.setFixedSize(32, 32)
         self.close_button.setCursor(Qt.PointingHandCursor)
-        self.close_button.setToolTip(t("Close"))
-        self.close_button.setAccessibleName(t("Close"))
         self.close_button.clicked.connect(self.close)
         hl.addWidget(self.close_button, 0, Qt.AlignVCenter)
         self._head = head
@@ -1434,7 +1482,7 @@ class SettingsDialog(_Dialog):
     def apply_palette(self, palette: dict[str, str]) -> None:
         self.c = palette
         self.nav.apply_palette(palette)
-        self.close_button.setIcon(glyph("close", palette["muted"], 14))
+        self.close_button.apply_palette(palette)
         if self.glass and self.isVisible():
             self._glass_style()
         self.update()
@@ -1690,6 +1738,12 @@ class SettingsDialog(_Dialog):
         self.theme.setCurrentIndex(list(THEMES).index(self.s.theme) if self.s.theme in THEMES else 0)
         self._setting(win, "palette", t("Theme"), t("Follows Windows, or one look always."),
                       self._wide(self.theme))
+        self.lang = Combo()
+        self.lang.addItem(t("Same as Windows"), "system")
+        for code, name in LANGUAGES.items():
+            self.lang.addItem(name, code)  # each language in its own words
+        self.lang.setCurrentIndex(max(0, self.lang.findData(self.s.language)))
+        self._setting(win, "globe", t("Language"), t("Skyfold restarts to show it."), self._wide(self.lang))
 
         acc = self._group(lay, t("Account"))
         out = QPushButton(t("Sign out"))
@@ -2123,7 +2177,8 @@ class SettingsDialog(_Dialog):
         self._soon = QTimer(self)
         self._soon.setSingleShot(True)
         self._soon.timeout.connect(self._apply)
-        for combo in (self.poll, self.limit, self.upbuf, self.notif, self.tray_style, self.theme, self.structure):
+        for combo in (self.poll, self.limit, self.upbuf, self.notif, self.tray_style, self.theme, self.lang,
+                      self.structure):
             combo.currentIndexChanged.connect(lambda *_: self._schedule())
         for switch in (self.instant, self.autostart, self.updates, self.photos_window, self.videos, self.live,
                        self.albums, self.upload, self.del_pc, self.del_cloud, self.drive_on, self.drive_del_pc,
@@ -2209,6 +2264,7 @@ class SettingsDialog(_Dialog):
             self.notif.setCurrentIndex(max(0, self.notif.findData(s.notification_style if s.notifications else "off")))
             self.tray_style.setCurrentIndex(max(0, self.tray_style.findData(s.tray_icon)))
             self.theme.setCurrentIndex(max(0, self.theme.findData(s.theme)))
+            self.lang.setCurrentIndex(max(0, self.lang.findData(s.language)))
             self.updates.setChecked(s.check_updates)
             self.dir.setText(s.photos_dir)
             self.structure.setCurrentIndex(max(0, self.structure.findData(s.folder_structure)))
@@ -2302,6 +2358,7 @@ class SettingsDialog(_Dialog):
         s.tray_icon = self.tray_style.currentData()
         s.check_updates = self.updates.isChecked()
         s.theme = self.theme.currentData()
+        s.language = self.lang.currentData()
         s.drive_enabled = self.drive_on.isChecked()
         s.drive_dir = drive_dir
         s.drive_delete_cloud_to_pc = self.drive_del_pc.isChecked()
@@ -2359,7 +2416,8 @@ def _layer(c: dict[str, str]) -> str:
 
 
 # iCloud Drive folders -----------------------------------------------------------------
-class DriveFoldersDialog(_Dialog):
+@_own_title()
+class DriveFoldersDialog(OwnTitleBar, _Dialog):
     """Tick the iCloud Drive folders to sync. Folders are read from iCloud as they are opened;
     sizes come from the last full Drive read, when there is one.
 
@@ -2726,7 +2784,8 @@ class _FitScroll(QScrollArea):
         return QSize(super().minimumSizeHint().width(), min(self.LEAST, self._content_height()))
 
 
-class PendingDialog(_Dialog):
+@_own_title()
+class PendingDialog(OwnTitleBar, _Dialog):
     """The deletion question, compact as in the 1.1 design: what was deleted where (as a title), a
     short explanation, the photos themselves in a small strip (or the first names), the whole list
     on request, and the two answers. Keeping is the highlighted answer: the safe one."""
@@ -2786,6 +2845,13 @@ class PendingDialog(_Dialog):
         fl.addStretch(1)
         fl.addLayout(self._answers)
         outer.addWidget(foot)
+        # never narrower than its answers (German ones are longer), up to the screen
+        foot.ensurePolished()
+        for b in foot.findChildren(QPushButton):
+            b.ensurePolished()
+        screen = self.screen() or QApplication.primaryScreen()
+        room = screen.availableGeometry().width() - 32 if screen is not None else 10_000
+        self.setMinimumWidth(max(self.minimumWidth(), min(foot.sizeHint().width(), room)))
         self.adjustSize()
         self._fit(shrink=True)
 
@@ -3119,7 +3185,8 @@ class Hero(QWidget):
         p.fillRect(self.rect(), g)
 
 
-class FolderSetupDialog(_Dialog):
+@_own_title()
+class FolderSetupDialog(OwnTitleBar, _Dialog):
     """First run, as in the 1.1 design: step 1 where the photos go (the folder and its layout as three
     pictures), step 2 the plain-language agreement; signing in is step 3, in its own window."""
 
@@ -3434,9 +3501,7 @@ class DeviceRow(SoftCard):
 
     def apply_palette(self, palette: dict[str, str]) -> None:
         self.c = palette
-        tint = QColor(palette["accent_fg"])
-        tint.setAlphaF(0.14 if QColor(palette["bg"]).lightness() > 128 else 0.20)
-        self._tile.set_fill(tint)
+        self._tile.set_fill(None)  # the glyph stands bare (D24)
         self._icon.setPixmap(glyph("device", palette["accent_fg"], 20).pixmap(QSize(20, 20)))
         self.map_btn.setIcon(glyph("pin", palette["text"], 14))
         self.sound_btn.setIcon(glyph("bell", palette["text"], 14))
@@ -3515,7 +3580,8 @@ class _GlowHead(QWidget):
         p.fillRect(self.rect(), g)
 
 
-class UpdateDialog(_Dialog):
+@_own_title()
+class UpdateDialog(OwnTitleBar, _Dialog):
     """A newer Skyfold: what's new (the release notes) and Update now / Later. As in the 1.1 design:
     the mark, a large title and the versions in Cascadia Mono, the notes readable on a card, and the
     footer band ("Later" quietly on the left)."""
@@ -3659,7 +3725,8 @@ class UpdateDialog(_Dialog):
         super().reject()
 
 
-class FindMyDialog(_Dialog):
+@_own_title()
+class FindMyDialog(OwnTitleBar, _Dialog):
     """Your Apple devices with battery, last location (opens a map) and 'play sound': each device a
     card, a compact header with Refresh, and the footer band."""
 

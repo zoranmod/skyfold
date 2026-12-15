@@ -28,8 +28,9 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Protocol
 
 from .config import place_new
-from .engine import Callbacks, Cancelled, SyncError, _is_link, create_marker, known_missing, inside_root, marker_present, now_iso
-from .i18n import t
+from .engine import (Callbacks, Cancelled, SyncError, _is_link, create_marker, known_missing, inside_root, marker_present,
+                     now_iso, report_many)
+from .i18n import language, t
 from .oled import OLED
 from .safelog import brief, value
 from .remote import AuthRequired, RemoteUnavailable, _translate
@@ -1630,6 +1631,7 @@ class NotesSyncer:
         if not retry:
             self.state.set("note_style", NOTE_STYLE)
             self.state.set("note_theme", self.theme)
+            self.state.set("note_lang", language())
         return done
 
     def run(self, full: bool = False) -> NotesResult:
@@ -1649,7 +1651,9 @@ class NotesSyncer:
             self.state.set("format", FORMAT)
             self.state.set("note_style", NOTE_STYLE)  # every page is written anew in the current style
             self.state.set("note_theme", self.theme)
-        elif self.state.get("note_style") != NOTE_STYLE or (self.state.get("note_theme") or "system") != self.theme:
+            self.state.set("note_lang", language())
+        elif (self.state.get("note_style") != NOTE_STYLE or (self.state.get("note_theme") or "system") != self.theme
+              or (self.state.get("note_lang") or "en") != language()):  # (Skyfold's words on the pages too)
             self._restyle_pages()
         stored = self.state.get("cursor")
         cursor = self.remote.cursor()
@@ -1675,7 +1679,8 @@ class NotesSyncer:
                 self.state.set("legacy_index", "1")
                 if not (self.state.get("index_owned") or self.state.get("index_digest")):
                     self.write_index()
-            elif (self.state.get("index_layout") != INDEX_LAYOUT or (self.state.get("index_theme") or "system") != self.theme) and self.state.get("index_owned") == "1":
+            elif (self.state.get("index_layout") != INDEX_LAYOUT or (self.state.get("index_theme") or "system") != self.theme
+                  or (self.state.get("index_lang") or "en") != language()) and self.state.get("index_owned") == "1":
                 self.write_index()  # once after an update with a new Notes.html look (from the database)
             self.state.set("last_sync", now_iso())  # checked, nothing changed: still a check
             return res
@@ -1851,7 +1856,9 @@ class NotesSyncer:
                 kind, text = "move", t("Notes: moved {n} notes to other folders", n=len(events))
             else:
                 kind, text = "download", t("Notes: downloaded {n}", n=len(events))
-            self.cb.activity(kind, text, str(self.root / INDEX))
+            # (a mixed batch counts the notes that were downloaded, not the ones only moved)
+            report_many(self.cb, kind, text, str(self.root / INDEX),
+                        len(events) if kind == "move" else sum(1 for e in events if e[0] != "moved") or 1)
         return res
 
     ACTIVITY_EACH = 8  # up to this many exported notes get an entry each in the panel
@@ -1864,7 +1871,7 @@ class NotesSyncer:
             where = PurePosixPath(page).parent.as_posix().replace("/", " \u203a ") or "Notes"
             return "move", t("Notes: moved {name} to {folder}", name=name, folder=where)
         if what == "renamed" and old_title:
-            return "download", t("Notes: renamed {old} to {name}", old=old_title, name=name)
+            return "download", t("Notes: renamed {old} to {name}", old=old_title, name=name)  # (new text: a new page)
         if what == "changed":
             return "download", t("Notes: updated {name}", name=name)
         return "download", t("Notes: downloaded {name}", name=name)
@@ -2110,6 +2117,7 @@ class NotesSyncer:
         self.state.set("index_owned", "1")
         self.state.set("index_layout", INDEX_LAYOUT)
         self.state.set("index_theme", self.theme)
+        self.state.set("index_lang", language())
 
 
 INDEX_MARK = '<meta name="generator" content="Skyfold notes index">'
@@ -2305,7 +2313,7 @@ def render_index(data: list, updated: str, theme: str = "system") -> str:
         # every "<" escaped: a note title like "<!--<script>" can't start a comment or a tag in the page
         return json.dumps(v, ensure_ascii=False).replace("<", "\\u003c")
 
-    page = INDEX_TEMPLATE.replace("@@theme_script@@", THEME_SCRIPT).replace("@@lang@@", "en")
+    page = INDEX_TEMPLATE.replace("@@theme_script@@", THEME_SCRIPT).replace("@@lang@@", language())
     page = page.replace("@@default_theme@@", _export_theme(theme))
     for k, v in words.items():
         page = page.replace(f"@@{k}@@", html.escape(v, quote=True))
