@@ -2,7 +2,7 @@
 
 All notable changes to Skyfold are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/).
 
-## [1.5.0] - 2026-12-15
+## [1.5.0] - 2026-12-16
 
 ### Added
 - **Skyfold speaks German.** *Settings → General → Language*: *Same as Windows* (the default: German when Windows' display language is German, else English), *English* or *Deutsch*. Changing it offers *Restart now*, and Skyfold starts again in the new language (the Microsoft Store copy too). Dates, numbers and sizes follow the language (1.284, 9,6 GB, 5. März 2024), and Notes.html and the note pages are written again in it. The activity history and the bell read in the language of the day; entries from before keep their words. The translation hasn't been checked by a native speaker yet: corrections are welcome in an issue.
