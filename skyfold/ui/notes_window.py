@@ -1057,8 +1057,8 @@ class NotesWindow(LibraryDialog):
     # kept while Skyfold runs (for every Notes window)
     zoom = 1.0  # text size of the note
     sort = "new"  # new | old | title
-    own_theme: str | None = None  # None: as Skyfold; or light | dark | oled for this window only
-    THEMES = (None, "light", "dark", "oled")
+    own_theme: str | None = None  # None: as Skyfold; or one of the app's themes, for this window only
+    THEMES = (None, "light", "dark", "oled", "stealth", "oled_stealth")
     resume: dict | None = None  # folder, note and scroll position when the window was last closed
     ZOOMS = (0.7, 0.8, 0.9, 1.0, 1.1, 1.25, 1.4, 1.6, 1.8, 2.0, 2.4)
 
@@ -1886,7 +1886,8 @@ class NotesWindow(LibraryDialog):
     # --- look ---------------------------------------------------------------------------------
     @staticmethod
     def _theme_name(key) -> str:
-        return {None: t("As Skyfold"), "light": t("Light"), "dark": t("Dark"), "oled": "OLED"}[key]
+        return {None: t("As Skyfold"), "light": t("Light"), "dark": t("Dark"), "oled": "OLED",
+                "stealth": t("Stealth"), "oled_stealth": t("OLED Stealth")}[key]
 
     def set_theme(self, key) -> None:
         NotesWindow.own_theme = key

@@ -75,9 +75,13 @@ def _duration(sec: float | None) -> str:
 
 
 def _size(n: int) -> str:
+    """A file's size as File Explorer counts it (1 KB = 1024 bytes), written as the language writes
+    numbers (1.4 MB, 1,4 MB in German)."""
+    from ..ui_text import _decimal
+
     for unit in ("B", "KB", "MB", "GB"):
         if n < 1024 or unit == "GB":
-            return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
+            return f"{n:.0f} {unit}" if unit == "B" else _decimal(f"{n:.1f} {unit}")
         n /= 1024
     return ""
 

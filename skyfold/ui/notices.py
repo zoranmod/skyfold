@@ -44,6 +44,10 @@ class Notice:
     tone: str | None = None
     actions: tuple[str, ...] = ()  # keys the app knows (see Controller._notice_action)
     ts: str = field(default_factory=lambda: datetime.now().astimezone().isoformat(timespec="seconds"))
+    # the title and text as i18n can say them again (kept in the file): read back in the language of the
+    # day, so a notification from before a language change isn't left in the old one ('' = as they read)
+    title_said: str = ""
+    text_said: str = ""
 
 
 class NoticeLog:
@@ -62,9 +66,16 @@ class NoticeLog:
             return
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
-            items = [Notice(title=str(n["title"]), text=str(n["text"]), icon=str(n.get("icon") or "cloud"),
+            from ..i18n import from_record
+
+            def said(n, key) -> str:
+                return str(n.get(key) or "") if isinstance(n.get(key, ""), str) else ""
+
+            items = [Notice(title=from_record(said(n, "title_said"), str(n["title"])),
+                            text=from_record(said(n, "text_said"), str(n["text"])), icon=str(n.get("icon") or "cloud"),
                             tone=n.get("tone") if n.get("tone") in ("warn", "err") else None,
-                            actions=tuple(str(a) for a in n.get("actions") or ()), ts=_good_time(n.get("ts")))
+                            actions=tuple(str(a) for a in n.get("actions") or ()), ts=_good_time(n.get("ts")),
+                            title_said=said(n, "title_said"), text_said=said(n, "text_said"))
                      for n in data.get("items", [])[:LIMIT]]
             unseen = data.get("unseen", 0)
             unseen = max(0, min(int(unseen), len(items))) if isinstance(unseen, int) else 0
@@ -97,6 +108,10 @@ class NoticeLog:
             fn()
 
     def add(self, notice: Notice) -> None:
+        from ..i18n import to_record
+
+        notice.title_said = notice.title_said or to_record(notice.title)
+        notice.text_said = notice.text_said or to_record(notice.text)
         self.items.insert(0, notice)
         del self.items[LIMIT:]
         self.unseen = min(self.unseen + 1, LIMIT)

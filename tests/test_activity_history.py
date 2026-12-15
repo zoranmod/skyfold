@@ -336,3 +336,31 @@ def test_entries_from_before_go_together_by_service_and_minute():
                aw.Entry(1, ts, "cloud", "c", "", "drive", "", 1)]
     starts = [starts for kind, d in aw.arrange(entries) if kind == "entry" for _e, starts, _f, _end in [d]]
     assert starts == [True, False, True]
+
+
+def test_the_bell_reads_in_the_language_of_the_day(tmp_path):
+    from skyfold import i18n
+    from skyfold.ui.notices import Notice, NoticeLog
+
+    try:
+        log = NoticeLog(tmp_path / "notifications.json")
+        log.add(Notice(i18n.t("Sync problem"), i18n.t("{n} items", n=3)))
+        log.add(Notice("Written before 1.5", "plain"))
+        i18n.set_language("de")
+        again = NoticeLog(tmp_path / "notifications.json")
+        assert [(n.title, n.text) for n in again.items] == [("Written before 1.5", "plain"),
+                                                             (i18n.t("Sync problem"), "3 Objekte")]
+    finally:
+        i18n.set_language("en")
+
+
+def test_photos_sizes_follow_the_language():
+    from skyfold import i18n
+    from skyfold.ui import photos_window as pw
+
+    try:
+        assert pw._size(1_500_000) == "1.4 MB"
+        i18n.set_language("de")
+        assert pw._size(1_500_000) == "1,4 MB" and pw._size(512) == "512 B"
+    finally:
+        i18n.set_language("en")
