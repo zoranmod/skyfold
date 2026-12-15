@@ -422,20 +422,14 @@ _MAX_TEXT = 900  # (a message is a few lines; a runaway one is cut so the answer
 
 
 def _tile_pixmap(icon: str, colour: str, c: dict[str, str], dpr: float = 2.0) -> QPixmap:
-    """A message's sign as on the notification cards: a rounded tile tinted with the colour of what
-    it is about (the accent, amber for a warning, red for an error or a deletion) and a line icon in
-    that colour."""
+    """A message's sign: a line icon in the colour of what it is about (the accent, amber for a
+    warning, red for an error or a deletion), standing bare without a tile (Sky design D24)."""
     size = 40
     pm = QPixmap(round(size * dpr), round(size * dpr))
     pm.setDevicePixelRatio(dpr)
     pm.fill(Qt.transparent)
     p = QPainter(pm)
     p.setRenderHint(QPainter.Antialiasing)
-    tint = QColor(colour)
-    tint.setAlphaF(0.14 if QColor(c["bg"]).lightness() > 128 else 0.20)
-    p.setPen(Qt.NoPen)
-    p.setBrush(tint)
-    p.drawRoundedRect(QRectF(0, 0, size, size), 10, 10)
     if icon == "?":
         f = QFont()
         f.setFamilies(["Segoe UI Variable Display", "Segoe UI"])
@@ -445,7 +439,7 @@ def _tile_pixmap(icon: str, colour: str, c: dict[str, str], dpr: float = 2.0) ->
         p.setPen(QColor(colour))
         p.drawText(QRectF(0, 0, size, size), Qt.AlignCenter, "?")
     else:
-        glyph(icon, colour, 22).paint(p, 9, 9, 22, 22)
+        glyph(icon, colour, 26).paint(p, 7, 7, 26, 26)
     p.end()
     return pm
 
@@ -500,7 +494,8 @@ class MessageDialog(_Dialog):
         # Enter: the main answer, but never one that deletes: then the safe one
         default = default or (self._escape if risky else None) or next(
             (k for k, s in styles.items() if s == "primary"), None) or buttons[-1][0]
-        self.setFixedWidth(self.WIDTH)
+        self._width = self.WIDTH  # (wider when its answers need it: see _fit)
+        self.setFixedWidth(self._width)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
@@ -634,7 +629,14 @@ class MessageDialog(_Dialog):
         lay = self.layout()
         lay.invalidate()
         lay.activate()
-        need = lay.totalHeightForWidth(self.WIDTH) if lay.hasHeightForWidth() else lay.sizeHint().height()
+        # as wide as its answers need in this language and at this scale (German ones are longer), up to
+        # the screen: a button never loses the end of its label
+        answers = sum(b.sizeHint().width() for b in self._buttons.values()) + 8 * (len(self._buttons) - 1)
+        screen = self.screen() or QApplication.primaryScreen()
+        room = screen.availableGeometry().width() - 32 if screen is not None else 10_000
+        self._width = max(self.WIDTH, min(answers + 48 + 24, room))
+        self.setFixedWidth(self._width)
+        need = lay.totalHeightForWidth(self._width) if lay.hasHeightForWidth() else lay.sizeHint().height()
         self.setFixedHeight(max(need, lay.minimumSize().height()))
 
     def showEvent(self, e) -> None:  # noqa: N802
@@ -2811,6 +2813,13 @@ class PendingDialog(_Dialog):
         fl.addStretch(1)
         fl.addLayout(self._answers)
         outer.addWidget(foot)
+        # never narrower than its answers (German ones are longer), up to the screen
+        foot.ensurePolished()
+        for b in foot.findChildren(QPushButton):
+            b.ensurePolished()
+        screen = self.screen() or QApplication.primaryScreen()
+        room = screen.availableGeometry().width() - 32 if screen is not None else 10_000
+        self.setMinimumWidth(max(self.minimumWidth(), min(foot.sizeHint().width(), room)))
         self.adjustSize()
         self._fit(shrink=True)
 

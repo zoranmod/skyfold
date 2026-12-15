@@ -59,7 +59,7 @@ DE: dict[str, str] = {
     'Bring them back to this PC': 'Auf diesen PC zurückholen',
     'Browse…': 'Durchsuchen …',
     'By year': 'Nach Jahr',
-    'By year and month': 'Nach Jahr und Monat',
+    'By year and month': 'Jahr und Monat',
     "Can't create the folder: {error}": 'Ordner kann nicht erstellt werden: {error}',
     "Can't reach Apple's servers. Check your internet connection.": 'Apple-Server nicht erreichbar. Prüfe deine Internetverbindung.',
     "Can't reach iCloud. Will retry shortly.": 'iCloud nicht erreichbar. Neuer Versuch in Kürze.',
@@ -723,7 +723,6 @@ DE: dict[str, str] = {
     'All changes': 'Alle Änderungen',
     'Deleted': 'Gelöscht',
     'Downloaded': 'Heruntergeladen',
-    'Everything of the last 90 days, with the numbers': 'Alles aus den letzten 90 Tagen, mit Zahlen',
     'Kind of change': 'Art der Änderung',
     'Last 7 days': 'Letzte 7 Tage',
     'Last 90 days': 'Letzte 90 Tage',
@@ -748,6 +747,7 @@ DE: dict[str, str] = {
     'No changes match these filters.': 'Keine Änderungen passen zu diesen Filtern.',
     'Other changes': 'Andere Änderungen',
     'Unknown date': 'Unbekanntes Datum',
+    'View activity and totals for up to 90 days': 'Aktivität und Zahlen der letzten 90 Tage ansehen',
 }
 
 
@@ -776,6 +776,8 @@ FORMS_DE: dict = {
     '{n} notes': ('n', '{n} Notiz', None),
     'Deleting {n} items…': ('n', '{n} Objekt wird gelöscht …', None),
     "{n} items couldn't be deleted: {error}": ('n', '{n} Objekt konnte nicht gelöscht werden: {error}', None),
+    '{n} files or folders were deleted in iCloud Drive': ('n', '{n} Datei oder Ordner wurde in iCloud Drive gelöscht', None),
+    '{n} files or folders were deleted on this PC': ('n', '{n} Datei oder Ordner wurde auf diesem PC gelöscht', None),
     "{photos} photos · {videos} videos · {size}": lambda kw, s: _photos_videos_de(kw),
 }
 

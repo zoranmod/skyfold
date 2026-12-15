@@ -80,7 +80,7 @@ def _columns(con: sqlite3.Connection) -> dict[str, str]:
     if "ts" not in cols:
         raise sqlite3.OperationalError("no activity table")
     return {name: (name if name in cols else default)
-            for name, default in (("target", "''"), ("area", "''"), ("pass", "''"), ("n", "1"))}
+            for name, default in (("target", "''"), ("area", "''"), ("pass", "''"), ("n", "1"), ("said", "''"))}
 
 
 def load(db: Path, since: datetime | None = None, area: str = "", category: str = "",
@@ -95,7 +95,7 @@ def load(db: Path, since: datetime | None = None, area: str = "", category: str 
         if before_id is not None:
             where += " AND id < ?"
             args.append(int(before_id))
-        rows = con.execute(f"SELECT id, ts, kind, text, {c['target']}, {c['area']}, {c['pass']}, {c['n']} "
+        rows = con.execute(f"SELECT id, ts, kind, text, {c['target']}, {c['area']}, {c['pass']}, {c['n']}, {c['said']} "
                            f"FROM activity WHERE {where} ORDER BY id DESC LIMIT ?", (*args, int(limit))).fetchall()
     finally:
         con.close()
@@ -105,8 +105,10 @@ def load(db: Path, since: datetime | None = None, area: str = "", category: str 
             n = max(1, int(r[7] or 1))
         except (TypeError, ValueError):
             n = 1
-        out.append(Entry(int(r[0]), str(r[1]), str(r[2]), str(r[3]), str(r[4] or ""), str(r[5] or ""),
-                         str(r[6] or ""), n))
+        from ..i18n import from_record
+
+        out.append(Entry(int(r[0]), str(r[1]), str(r[2]), from_record(str(r[8] or ""), str(r[3])), str(r[4] or ""),
+                         str(r[5] or ""), str(r[6] or ""), n))
     return out
 
 

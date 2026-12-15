@@ -61,12 +61,71 @@ def language() -> str:
     return _lang
 
 
+class Said(Text):
+    """t()'s result: Skyfold's own wording that also remembers its English text and values, so a
+    message kept for later (the activity history) can be said again in the language of the day."""
+
+    key: str
+    args: dict
+
+
 def t(text: str, **kw) -> str:
     s = _catalog.get(text, text)
     forms = (_forms_de() if _lang == "de" else _FORMS_EN).get(text)
     if forms and kw:
         s = forms(kw, s) if callable(forms) else _form(kw.get(forms[0]), forms[1], forms[2], s)
-    return Text(s.format(**kw) if kw else s)  # marked as Skyfold's own wording (see safelog)
+    shown = {k: _number(v) for k, v in kw.items()} if kw else kw  # (1,284 / 1.284, never 1284)
+    out = Said(s.format(**shown) if kw else s)  # marked as Skyfold's own wording (see safelog)
+    out.key, out.args = text, kw
+    return out
+
+
+def _number(v):
+    if isinstance(v, int) and not isinstance(v, bool) and abs(v) >= 1000:
+        from .ui_text import count_text
+
+        return count_text(v)
+    return v
+
+
+def _enc(v):
+    if isinstance(v, Said):
+        return {"k": v.key, "a": {name: _enc(x) for name, x in v.args.items()}}
+    if isinstance(v, (bool, int, float)):
+        return v
+    return str(v)
+
+
+def to_record(text) -> str:
+    """How a message is kept so it can be shown again in any language ("" for one that can't: text
+    put together outside t(), which is then kept as it reads)."""
+    import json
+
+    if not isinstance(text, Said):
+        return ""
+    try:
+        return json.dumps(_enc(text), ensure_ascii=False)
+    except (TypeError, ValueError):
+        return ""
+
+
+def _dec(v):
+    if isinstance(v, dict) and isinstance(v.get("k"), str):
+        args = v.get("a") if isinstance(v.get("a"), dict) else {}
+        return t(v["k"], **{str(name): _dec(x) for name, x in args.items()})
+    return v
+
+
+def from_record(record: str, fallback: str) -> str:
+    """The kept message in the current language; as it was written when it can't be read."""
+    import json
+
+    if not record:
+        return fallback
+    try:
+        return str(_dec(json.loads(record)))
+    except (ValueError, KeyError, IndexError, TypeError, AttributeError):
+        return fallback
 
 
 def _forms_de() -> dict:
@@ -137,4 +196,6 @@ _FORMS_EN = {
     "{n} notes": ("n", "{n} note", None),
     "Deleting {n} items…": ("n", "Deleting {n} item…", None),
     "{n} items couldn't be deleted: {error}": ("n", "{n} item couldn't be deleted: {error}", None),
+    "{n} files or folders were deleted in iCloud Drive": ("n", "{n} file or folder was deleted in iCloud Drive", None),
+    "{n} files or folders were deleted on this PC": ("n", "{n} file or folder was deleted on this PC", None),
 }

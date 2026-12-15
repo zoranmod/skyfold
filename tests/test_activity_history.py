@@ -291,3 +291,20 @@ def test_signed_out_nothing_is_replayed(qapp, tmp_path):  # noqa: F811
     wk = _worker_with(tmp_path, "")
     wk.state.log_activity(_iso(1), "download", "x")
     assert not wk._history_is_this_accounts()
+
+
+def test_the_history_reads_in_the_language_of_the_day(tmp_path):
+    from skyfold import i18n
+
+    s = State(tmp_path / "state.sqlite3")
+    try:
+        s.log_activity(_iso(2), "download", i18n.t("Drive: downloaded: {name}", name="Re: plan {v2}.pdf"))
+        s.log_activity(_iso(1), "trash", "Deleted before 1.5: x.jpg")  # (an old entry: kept as it reads)
+        i18n.set_language("de")
+        assert [r[2] for r in s.recent_activity()] == ["Deleted before 1.5: x.jpg",
+                                                        "Drive: heruntergeladen: Re: plan {v2}.pdf"]
+        assert aw.load(tmp_path / "state.sqlite3")[1].text == "Drive: heruntergeladen: Re: plan {v2}.pdf"
+        i18n.set_language("en")
+        assert s.recent_activity()[1][2] == "Drive: downloaded: Re: plan {v2}.pdf"
+    finally:
+        i18n.set_language("en")

@@ -1631,6 +1631,7 @@ class NotesSyncer:
         if not retry:
             self.state.set("note_style", NOTE_STYLE)
             self.state.set("note_theme", self.theme)
+            self.state.set("note_lang", language())
         return done
 
     def run(self, full: bool = False) -> NotesResult:
@@ -1650,7 +1651,9 @@ class NotesSyncer:
             self.state.set("format", FORMAT)
             self.state.set("note_style", NOTE_STYLE)  # every page is written anew in the current style
             self.state.set("note_theme", self.theme)
-        elif self.state.get("note_style") != NOTE_STYLE or (self.state.get("note_theme") or "system") != self.theme:
+            self.state.set("note_lang", language())
+        elif (self.state.get("note_style") != NOTE_STYLE or (self.state.get("note_theme") or "system") != self.theme
+              or (self.state.get("note_lang") or "en") != language()):  # (Skyfold's words on the pages too)
             self._restyle_pages()
         stored = self.state.get("cursor")
         cursor = self.remote.cursor()
@@ -1676,7 +1679,8 @@ class NotesSyncer:
                 self.state.set("legacy_index", "1")
                 if not (self.state.get("index_owned") or self.state.get("index_digest")):
                     self.write_index()
-            elif (self.state.get("index_layout") != INDEX_LAYOUT or (self.state.get("index_theme") or "system") != self.theme) and self.state.get("index_owned") == "1":
+            elif (self.state.get("index_layout") != INDEX_LAYOUT or (self.state.get("index_theme") or "system") != self.theme
+                  or (self.state.get("index_lang") or "en") != language()) and self.state.get("index_owned") == "1":
                 self.write_index()  # once after an update with a new Notes.html look (from the database)
             self.state.set("last_sync", now_iso())  # checked, nothing changed: still a check
             return res
@@ -2113,6 +2117,7 @@ class NotesSyncer:
         self.state.set("index_owned", "1")
         self.state.set("index_layout", INDEX_LAYOUT)
         self.state.set("index_theme", self.theme)
+        self.state.set("index_lang", language())
 
 
 INDEX_MARK = '<meta name="generator" content="Skyfold notes index">'

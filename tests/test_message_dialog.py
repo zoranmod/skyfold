@@ -234,14 +234,16 @@ def test_a_message_at_start_up_brings_the_design_with_it(app):
 
 
 @pytest.mark.parametrize("mode", ["light", "dark", "oled"])
-def test_every_kind_draws_its_tile_in_every_theme(app, mode):
+def test_every_kind_draws_its_sign_in_every_theme(app, mode):
     c = theme.palette(mode)
     for kind in dialogs._KINDS:
         box = dialogs.MessageDialog(None, "T", "Text", heading="Title", kind=kind, palette=c,
                                     buttons=[("cancel", "Cancel", "cancel"), ("go", "Go", "danger")])
         try:
             image = box.tile.pixmap().toImage()
-            assert image.pixelColor(image.width() // 2, image.height() // 6).alpha() > 0  # the tinted tile
+            assert image.pixelColor(2, 2).alpha() == 0  # no tile behind the sign (Sky design D24)
+            assert any(image.pixelColor(x, y).alpha() > 0 for x in range(image.width())
+                       for y in range(image.height()))  # the sign itself
             assert c["err_text"] in box.button("go").styleSheet()
             box.apply_palette(theme.DARK)  # the theme changed while it was open
             assert theme.DARK["err_text"] in box.button("go").styleSheet()

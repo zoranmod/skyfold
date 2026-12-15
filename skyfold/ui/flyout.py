@@ -1067,7 +1067,7 @@ class Flyout(QWidget):
         self.all_btn = QPushButton(t("All activity"))
         self.all_btn.setObjectName("ListLink")
         self.all_btn.setCursor(Qt.PointingHandCursor)
-        self.all_btn.setToolTip(t("Everything of the last 90 days, with the numbers"))
+        self.all_btn.setToolTip(t("View activity and totals for up to 90 days"))
         self.all_btn.clicked.connect(self.allActivity)
         sec.addWidget(lbl)
         sec.addStretch(1)
