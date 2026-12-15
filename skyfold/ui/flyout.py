@@ -757,27 +757,29 @@ class ActivityRow(QFrame):
             img = img.convertToFormat(QImage.Format_Grayscale8)
         self.icon.setPixmap(rounded(img, 32, 8, max(1.0, self.devicePixelRatioF())))
 
-    def set_group(self, start: bool, divider: bool) -> None:
-        """Entries of one sync pass go together: the time on its newest entry only, and a thin line
-        between one pass and the next."""
-        if (start, divider) != (self.group_start, self.divider):
-            self.group_start, self.divider = start, divider
+    def set_group(self, start: bool, divider: bool, end: bool = True) -> None:
+        """Entries of one sync pass go together on a card of their own (as in Activity), with the
+        time on the pass's newest entry only."""
+        if (start, divider, end) != (self.group_start, self.divider, getattr(self, "group_end", True)):
+            self.group_start, self.divider, self.group_end = start, divider, end
             self.refresh()
             self.update()
 
+    CARD_GAP = 3  # each side of the gap between two cards: inside the rows, so every row keeps one height
+
     def paintEvent(self, e) -> None:  # noqa: N802
-        super().paintEvent(e)
-        if not self.divider:
-            return
-        # the next sync pass: a 2 px rule with a stronger lead over the glyphs (as in Activity), drawn
-        # inside the row's top margin, so the rows keep one height
-        line = QColor(self.c.get("text", "#888888"))
+        from .activity_window import group_card
+
         p = QPainter(self)
-        line.setAlphaF(0.16)
-        p.fillRect(4, 1, self.width() - 8, 2, line)
-        line.setAlphaF(0.45)
-        p.fillRect(4, 1, 22, 2, line)
+        p.setRenderHint(QPainter.Antialiasing)
+        top = self.CARD_GAP if self.group_start else 0
+        bottom = self.CARD_GAP if getattr(self, "group_end", True) else 0
+        layer = QColor(self.c.get("text", "#888888"))
+        layer.setAlphaF(0.055)
+        p.fillPath(group_card(QRectF(self.rect()).adjusted(0, top, 0, -bottom), self.group_start,
+                              getattr(self, "group_end", True), 9), layer)
         p.end()
+        super().paintEvent(e)
 
     def refresh(self) -> None:
         self.when.setText(_short_time(self.ts) if self.group_start else "")
@@ -1622,9 +1624,13 @@ class Flyout(QWidget):
 
     def _regroup(self) -> None:
         """Mark where each sync pass starts (newest first). An entry from outside a pass stands alone."""
+        from .activity_window import pass_key
+
         prev = None
         for i, row in enumerate(self._activity_rows()):
-            start = prev is None or not row.pass_id or row.pass_id != prev.pass_id
+            start = prev is None or pass_key(row.pass_id, row.area, row.ts) != pass_key(prev.pass_id, prev.area, prev.ts)
+            if prev is not None:
+                prev.set_group(prev.group_start, prev.divider, start)  # (the previous row ends its card here)
             row.set_group(start, start and i > 0)
             prev = row
 

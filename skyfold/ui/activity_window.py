@@ -160,8 +160,15 @@ def day_title(d: datetime, now: datetime) -> str:
     return loc.toString(QDate(d.year, d.month, d.day), fmt)
 
 
+def pass_key(pass_id: str, area: str, ts: str) -> str:
+    """Which entries go together: one sync pass; an entry from before 1.5 (no pass recorded) goes with
+    the others of its service written in the same minute (what one pass did then)."""
+    return pass_id or f"~{area}|{ts[:16]}"
+
+
 def arrange(entries: list[Entry], now: datetime | None = None) -> list[tuple[str, object]]:
-    """The list's lines: ("day", title) headings, then ("entry", (entry, starts_pass, first_of_day)).
+    """The list's lines: ("day", title) headings, then ("entry", (entry, starts_pass, first_of_day,
+    ends_pass)).
     Each day holds its sync passes together, newest pass first, even when another pass ran in between."""
     now = (now or datetime.now()).astimezone()
     lines: list[tuple[str, object]] = []
@@ -173,16 +180,35 @@ def arrange(entries: list[Entry], now: datetime | None = None) -> list[tuple[str
         if key not in by_day:
             by_day[key] = {}
             order.append((key, when))
-        by_day[key].setdefault(e.pass_id or f"#{e.id}", []).append(e)  # (outside a pass: alone)
+        by_day[key].setdefault(pass_key(e.pass_id, e.area, e.ts), []).append(e)
     for key, when in order:
         lines.append(("day", day_title(when, now) if when else t("Unknown date")))
         for i, group in enumerate(by_day[key].values()):
             for j, e in enumerate(group):
-                lines.append(("entry", (e, j == 0, i == 0)))
+                lines.append(("entry", (e, j == 0, i == 0, j == len(group) - 1)))
     return lines
 
 
 ROLE = Qt.UserRole + 1
+
+
+def group_card(rect: QRectF, starts: bool, ends: bool, radius: float):
+    """One row's part of its sync pass's card: rounded corners only at the pass's first and last
+    entry, straight where the card goes on into the next row."""
+    from PySide6.QtGui import QPainterPath
+
+    path = QPainterPath()
+    path.addRoundedRect(rect, radius, radius)
+    half = rect.height() / 2
+    if not starts:
+        square = QPainterPath()
+        square.addRect(QRectF(rect.left(), rect.top(), rect.width(), half))
+        path = path.united(square)
+    if not ends:
+        square = QPainterPath()
+        square.addRect(QRectF(rect.left(), rect.top() + half, rect.width(), rect.height() - half))
+        path = path.united(square)
+    return path
 _LIVE: list = []  # reads under way (kept here, not by the window: a window is never freed by a pool thread)
 
 
@@ -230,9 +256,14 @@ class _Rows(QStyledItemDelegate):
     def clear(self) -> None:
         self._glyphs.clear()
 
+    GAP = 8  # between one sync pass's card and the next
+
     def sizeHint(self, option, index) -> QSize:  # noqa: N802
-        kind, _ = index.data(ROLE) or ("entry", None)
-        return QSize(option.rect.width(), 34 if kind == "day" else 46)
+        kind, data = index.data(ROLE) or ("entry", None)
+        if kind == "day":
+            return QSize(option.rect.width(), 34)
+        _e, starts, first, _ends = data
+        return QSize(option.rect.width(), 46 + (self.GAP if starts and not first else 0))
 
     def paint(self, p: QPainter, option, index) -> None:
         from .flyout import ACTIVITY_GLYPH, file_glyph, split_activity
@@ -252,25 +283,26 @@ class _Rows(QStyledItemDelegate):
             p.drawText(r.adjusted(16, 10, -16, 0), Qt.AlignLeft | Qt.AlignVCenter, str(data))
             p.restore()
             return
-        e, starts, first = data
+        e, starts, first, ends = data
+        if starts and not first:
+            r = r.adjusted(0, self.GAP, 0, 0)  # (the gap above the next sync pass's card)
+        # each sync pass is a card of its own: rounded at its first and last entry
+        card = group_card(QRectF(r.adjusted(10, 0, -10, 0)), starts, ends, 10)
+        layer = QColor(c["text"])
+        layer.setAlphaF(0.055)
+        p.setPen(Qt.NoPen)
+        p.fillPath(card, layer)
         selected = option.state & QStyle.State_Selected
         hot = option.state & QStyle.State_MouseOver
         if selected or hot:
             fill = QColor(c["text"])
-            fill.setAlphaF(0.10 if selected else 0.05)
-            p.setPen(Qt.NoPen)
+            fill.setAlphaF(0.08 if selected else 0.04)
             p.setBrush(fill)
-            p.drawRoundedRect(QRectF(r.adjusted(8, 1, -8, -1)), 6, 6)
+            p.drawRoundedRect(QRectF(r.adjusted(14, 3, -14, -3)), 6, 6)
         if option.state & QStyle.State_HasFocus and self.owner.list.hasFocus():
             p.setPen(QColor(c.get("accent", "#4a90ff")))
             p.setBrush(Qt.NoBrush)
-            p.drawRoundedRect(QRectF(r.adjusted(9, 2, -9, -2)), 6, 6)
-        if starts and not first:  # the next sync pass: a short strong lead, then a quieter rule
-            line = QColor(c["text"])
-            line.setAlphaF(0.16)
-            p.fillRect(QRect(r.left() + 16, r.top(), r.width() - 32, 2), line)
-            line.setAlphaF(0.45)
-            p.fillRect(QRect(r.left() + 16, r.top(), 22, 2), line)
+            p.drawRoundedRect(QRectF(r.adjusted(14, 3, -14, -3)), 6, 6)
         title, detail = split_activity(e.text, e.kind)
         key = {"drive": "folder", "notes": "note", "bookmarks": "bookmark", "photos": "photo"}.get(e.area)
         colour = c.get("err_text", c["text"]) if e.kind == "error" else (
@@ -280,7 +312,7 @@ class _Rows(QStyledItemDelegate):
         mono = count_font(option.font)
         time_w = QFontMetrics(mono).horizontalAdvance("00:00") + 8
         when = e.local_time()
-        if starts and when:
+        if starts and when:  # (the time once per pass, on its newest entry)
             p.setFont(mono)
             p.setPen(QColor(c["muted"]))
             p.drawText(QRect(r.right() - 16 - time_w, r.top(), time_w, r.height()),
@@ -434,9 +466,18 @@ class ActivityDialog(LibraryDialog):
     def apply_palette(self, palette: dict[str, str]) -> None:
         self.c = palette
         self.rows.clear()  # (glyphs in the new colours)
-        self.setStyleSheet(self.frame_style() + "QListWidget { background:transparent; outline:none; }"
-                           "QListWidget::item, QListWidget::item:selected, QListWidget::item:hover"
-                           " { background:transparent; }")
+        c = palette
+        self.setStyleSheet(
+            self.frame_style() + "QListWidget { background:transparent; outline:none; }"
+            "QListWidget::item, QListWidget::item:selected, QListWidget::item:hover { background:transparent; }"
+            # a choice's list opens in a window of its own: it needs its own surface (the frame makes
+            # every scroll area see-through, and the list was then invisible)
+            f"QComboBox QAbstractItemView {{ background:{c['surface']}; border:1px solid {c['border']};"
+            f" border-radius:8px; padding:4px; outline:none; color:{c['text']}; }}"
+            f"QComboBox QAbstractItemView > QWidget {{ background:{c['surface']}; }}"
+            f"QComboBox QAbstractItemView::item {{ min-height:30px; padding:0 10px; border-radius:4px; }}"
+            f"QComboBox QAbstractItemView::item:hover {{ background:{c['hover']}; }}"
+            f"QComboBox QAbstractItemView::item:selected {{ background:{c['accent_soft']}; color:{c['text']}; }}")
         bar = self.title_bar
         if bar is not None and hasattr(bar, "apply_palette"):
             bar.apply_palette(palette)

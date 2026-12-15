@@ -104,7 +104,7 @@ def test_a_day_holds_its_passes_together():
                aw.Entry(2, ts(4), "error", "d", "", "", "", 1)]
     lines = aw.arrange(entries)
     assert lines[0][0] == "day"
-    shown = [(e.text, starts, first) for kind, (e, starts, first) in
+    shown = [(e.text, starts, first) for kind, (e, starts, first, _ends) in
              ((k, d) for k, d in lines if k == "entry")]
     assert shown == [("a", True, True), ("c", False, True), ("b", True, False), ("d", True, False)]
 
@@ -116,7 +116,7 @@ def test_the_panel_shows_one_sync_pass_together(qapp):  # noqa: F811
             f.add_activity(ts, "download", f"Drive: downloaded: f{ts}.txt", "", "drive", pass_id)
         rows = f._activity_rows()  # newest first
         assert [(r.group_start, r.divider) for r in rows] == [(True, False), (True, True), (False, False),
-                                                               (True, True)]
+                                                               (True, True)]  # (no pass, other minutes: alone)
         assert rows[2].when.text() == "" and rows[1].when.text() != ""
     finally:
         f.deleteLater()
@@ -327,3 +327,12 @@ def test_a_windows_own_theme_never_changes_the_apps_logo():
     theme.stylesheet(theme.palette("stealth"))
     theme.stylesheet(theme.palette("light"))
     assert icons.LOGO_MONO == before
+
+
+def test_entries_from_before_go_together_by_service_and_minute():
+    ts = "2026-12-14T21:10:05+00:00"
+    entries = [aw.Entry(3, ts, "cloud", "a", "", "photos", "", 1),
+               aw.Entry(2, ts.replace(":05", ":40"), "cloud", "b", "", "photos", "", 1),
+               aw.Entry(1, ts, "cloud", "c", "", "drive", "", 1)]
+    starts = [starts for kind, d in aw.arrange(entries) if kind == "entry" for _e, starts, _f, _end in [d]]
+    assert starts == [True, False, True]
