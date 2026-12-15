@@ -458,7 +458,36 @@ def _breakable(text: str) -> str:
     return "".join(out)
 
 
-class MessageDialog(_Dialog):
+def _own_title(maximizable: bool = False):
+    """The family's own title row for a _Dialog window (Sky design: no plain Windows caption): made
+    after the window is built (so its buttons are last for Tab) and put at the top of its layout,
+    then the window is measured again with it. A message that belongs to another window only gets
+    Close; other windows get Minimize too."""
+    def wrap(cls):
+        build = cls.__init__
+
+        def __init__(self, *args, **kwargs) -> None:
+            build(self, *args, **kwargs)
+            lay = self.layout()
+            if lay is None or self.title_bar is not None:
+                return
+            name = self.windowTitle().split(" \u2013 ")[0] or APP_NAME
+            bar = self.make_title_bar(name, maximizable=maximizable)
+            if self.parent() is not None:  # (a question over another window: Close only)
+                bar.min_button.hide()
+            lay.insertWidget(0, bar)
+            fit = getattr(self, "_fit", None)
+            if callable(fit):
+                fit()
+
+        __init__.__doc__ = build.__doc__
+        cls.__init__ = __init__
+        return cls
+    return wrap
+
+
+@_own_title()
+class MessageDialog(OwnTitleBar, _Dialog):
     """Every question and message of the app, one window in the 1.1 design: on glass, a tinted tile
     with a line icon, a clear title, a short muted text under it, and the answers in the footer band
     on the right. An answer that deletes or removes something is red and never the one Enter picks
@@ -859,7 +888,8 @@ def _field(w: QLineEdit) -> QLineEdit:
 
 
 # login ------------------------------------------------------------------------
-class LoginDialog(_Dialog):
+@_own_title()
+class LoginDialog(OwnTitleBar, _Dialog):
     """Signing in: Apple ID and password, then Apple's code. The last step of first run, in the same
     see-through window as the two before it (same size, same top, same footer band). Also opened on its
     own, from Settings or when Apple's session ran out: the same window without the step bars."""
@@ -2386,7 +2416,8 @@ def _layer(c: dict[str, str]) -> str:
 
 
 # iCloud Drive folders -----------------------------------------------------------------
-class DriveFoldersDialog(_Dialog):
+@_own_title()
+class DriveFoldersDialog(OwnTitleBar, _Dialog):
     """Tick the iCloud Drive folders to sync. Folders are read from iCloud as they are opened;
     sizes come from the last full Drive read, when there is one.
 
@@ -2753,7 +2784,8 @@ class _FitScroll(QScrollArea):
         return QSize(super().minimumSizeHint().width(), min(self.LEAST, self._content_height()))
 
 
-class PendingDialog(_Dialog):
+@_own_title()
+class PendingDialog(OwnTitleBar, _Dialog):
     """The deletion question, compact as in the 1.1 design: what was deleted where (as a title), a
     short explanation, the photos themselves in a small strip (or the first names), the whole list
     on request, and the two answers. Keeping is the highlighted answer: the safe one."""
@@ -3153,7 +3185,8 @@ class Hero(QWidget):
         p.fillRect(self.rect(), g)
 
 
-class FolderSetupDialog(_Dialog):
+@_own_title()
+class FolderSetupDialog(OwnTitleBar, _Dialog):
     """First run, as in the 1.1 design: step 1 where the photos go (the folder and its layout as three
     pictures), step 2 the plain-language agreement; signing in is step 3, in its own window."""
 
@@ -3547,7 +3580,8 @@ class _GlowHead(QWidget):
         p.fillRect(self.rect(), g)
 
 
-class UpdateDialog(_Dialog):
+@_own_title()
+class UpdateDialog(OwnTitleBar, _Dialog):
     """A newer Skyfold: what's new (the release notes) and Update now / Later. As in the 1.1 design:
     the mark, a large title and the versions in Cascadia Mono, the notes readable on a card, and the
     footer band ("Later" quietly on the left)."""
@@ -3691,7 +3725,8 @@ class UpdateDialog(_Dialog):
         super().reject()
 
 
-class FindMyDialog(_Dialog):
+@_own_title()
+class FindMyDialog(OwnTitleBar, _Dialog):
     """Your Apple devices with battery, last location (opens a map) and 'play sound': each device a
     card, a compact header with Refresh, and the footer band."""
 

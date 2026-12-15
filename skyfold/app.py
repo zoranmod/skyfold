@@ -282,6 +282,21 @@ def _load_icloud_library() -> None:
         log.info("iCloud library not loaded ahead: %s", type(exc).__name__)
 
 
+def _fit_to_screen(win) -> None:
+    """A window opened for the first time is never larger than the screen it opens on (a 1366 × 720
+    screen at 125 % has 1093 × 576 to give; Photos asks for 1280 × 820)."""
+    if getattr(win, "_fitted", False) or win.isVisible():
+        return
+    win._fitted = True
+    screen = win.screen() or QApplication.primaryScreen()
+    if screen is None:
+        return
+    room = screen.availableGeometry()
+    w, h = min(win.width(), room.width() - 24), min(win.height(), room.height() - 24)
+    if (w, h) != (win.width(), win.height()):
+        win.resize(max(w, win.minimumWidth()), max(h, win.minimumHeight()))
+
+
 class Controller(QObject):
     """Lives on the UI thread. Being a QObject matters: worker signals connected to its
     methods are queued onto the UI thread instead of running inside the worker thread."""
@@ -291,7 +306,7 @@ class Controller(QObject):
         self.app = app
         self.settings = Settings.load()
         self.c = theme.palette(self.settings.theme)
-        app.setStyleSheet(theme.stylesheet(self.c))
+        app.setStyleSheet(theme.use_app_theme(self.c))
         app.setPalette(theme.qpalette(self.c))
         app.setWindowIcon(app_icon())
         self.state = "idle"
@@ -499,7 +514,7 @@ class Controller(QObject):
 
     def _on_theme_changed(self, *_args) -> None:
         self.c = theme.palette(self.settings.theme)
-        self.app.setStyleSheet(theme.stylesheet(self.c))
+        self.app.setStyleSheet(theme.use_app_theme(self.c))
         self.app.setPalette(theme.qpalette(self.c))
         self.flyout.apply_palette(self.c)
         self.toasts.apply_palette(self.c)
@@ -851,6 +866,7 @@ class Controller(QObject):
 
         def show() -> None:
             if isValid(dlg) and self._dialogs.get(key) is dlg:
+                _fit_to_screen(dlg)
                 dlg.show()
                 dlg.raise_()
                 dlg.activateWindow()

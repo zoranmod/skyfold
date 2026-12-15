@@ -201,6 +201,15 @@ def _short_time(ts: str) -> str:
     return loc.toString(day, short if dt.year == now.year else short + " yyyy")
 
 
+def _iso_key(ts: str):
+    from datetime import datetime, timezone
+
+    try:
+        return datetime.fromisoformat(ts).astimezone(timezone.utc)
+    except (TypeError, ValueError):
+        return datetime.min.replace(tzinfo=timezone.utc)
+
+
 def _status_dot(color: str, dpr: float) -> QPixmap:
     """A 7 px dot in the state's colour inside a soft halo of the same colour (13 px in all)."""
     pm = QPixmap(round(13 * dpr), round(13 * dpr))
@@ -760,11 +769,14 @@ class ActivityRow(QFrame):
         super().paintEvent(e)
         if not self.divider:
             return
+        # the next sync pass: a 2 px rule with a stronger lead over the glyphs (as in Activity), drawn
+        # inside the row's top margin, so the rows keep one height
         line = QColor(self.c.get("text", "#888888"))
-        line.setAlpha(36)
         p = QPainter(self)
-        p.setPen(QPen(line, 1))
-        p.drawLine(4, 0, self.width() - 4, 0)
+        line.setAlphaF(0.16)
+        p.fillRect(4, 1, self.width() - 8, 2, line)
+        line.setAlphaF(0.45)
+        p.fillRect(4, 1, 22, 2, line)
         p.end()
 
     def refresh(self) -> None:
@@ -1470,7 +1482,13 @@ class Flyout(QWidget):
             self.storage_bar.show()
         else:
             self.storage_bar.hide()
-        self._last_sync_ts = stats.get("last_sync")
+        # the newest check of any service that is on (each card shows its own; the footer the latest)
+        times = [stats.get("last_sync")]
+        if stats.get("drive_enabled"):
+            times.append(stats.get("drive_last_sync"))
+        if stats.get("notes_enabled"):
+            times.append(stats.get("notes_last_sync"))
+        self._last_sync_ts = max((x for x in times if x), default=None, key=_iso_key)
         self.refresh_times()
 
     def _render_services(self) -> None:

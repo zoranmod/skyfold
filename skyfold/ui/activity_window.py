@@ -183,6 +183,31 @@ def arrange(entries: list[Entry], now: datetime | None = None) -> list[tuple[str
 
 
 ROLE = Qt.UserRole + 1
+_LIVE: list = []  # reads under way (kept here, not by the window: a window is never freed by a pool thread)
+
+
+def _read(fn, window: "ActivityDialog", on_done: str, gen: int, more: bool) -> None:
+    """Run fn in the background; the answer reaches the window only if it is still open. The task holds
+    the window by a weak reference: a closed window is freed on the UI thread, never by the pool."""
+    import weakref
+
+    ref = weakref.ref(window)
+    task = None
+
+    def done(res) -> None:
+        _LIVE.remove(task) if task in _LIVE else None
+        w = ref()
+        if w is not None:
+            getattr(w, on_done)(gen, res, more)
+
+    def failed(err) -> None:
+        _LIVE.remove(task) if task in _LIVE else None
+        w = ref()
+        if w is not None:
+            w._failed(gen, err)
+
+    task = run_async(fn, done, failed)
+    _LIVE.append(task)
 
 
 class _Rows(QStyledItemDelegate):
@@ -317,7 +342,6 @@ class ActivityDialog(LibraryDialog):
         self._closed = False
         self._entries: list[Entry] = []
         self._more = False
-        self._tasks: list = []
         self.setMinimumSize(520, 420)
         frame = QVBoxLayout(self)
         frame.setContentsMargins(0, 0, 0, 0)
@@ -377,6 +401,7 @@ class ActivityDialog(LibraryDialog):
         self.list.setFrameShape(QFrame.NoFrame)
         self.list.setMouseTracking(True)
         self.list.setVerticalScrollMode(QListWidget.ScrollPerPixel)
+        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)  # (lines elide; they never scroll sideways)
         self.rows = _Rows(self)
         self.list.setItemDelegate(self.rows)
         self.list.itemActivated.connect(self._open)
@@ -435,9 +460,7 @@ class ActivityDialog(LibraryDialog):
             self._show_state(t("Loading activity…"))
         for w in self.numbers.values():
             w.set(None)
-        self._tasks = self._tasks[-4:]  # (the newest reads kept alive until they answer)
-        self._tasks.append(run_async(lambda: (totals(db, since, area), load(db, since, area, kind)),
-                                     lambda res: self._loaded(gen, res, False), lambda err: self._failed(gen, err)))
+        _read(lambda: (totals(db, since, area), load(db, since, area, kind)), self, "_loaded", gen, False)
 
     def _more_page(self) -> None:
         if not self._more or not self._entries:
@@ -445,8 +468,7 @@ class ActivityDialog(LibraryDialog):
         self._more = False
         gen, db, last = self._gen, self.db, self._entries[-1].id
         since, area, kind = self._scope()
-        self._tasks.append(run_async(lambda: (None, load(db, since, area, kind, before_id=last)),
-                                     lambda res: self._loaded(gen, res, True), lambda err: self._failed(gen, err)))
+        _read(lambda: (None, load(db, since, area, kind, before_id=last)), self, "_loaded", gen, True)
 
     def _near_end(self, value: int) -> None:
         if value >= self.list.verticalScrollBar().maximum() - 200:

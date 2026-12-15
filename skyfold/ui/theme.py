@@ -200,14 +200,20 @@ def focus_rules(c: dict[str, str]) -> str:
         f"QPushButton#Primary:focus, QToolButton#Bar[primary=\"true\"]:focus, QToolButton#Bar[wide=\"true\"]:focus"
         f" {{ border: 2px solid {text}; }}"
         # (text-only links have no frame in the app's sheet: none here either)
-        "QPushButton#Link:focus, QPushButton#ListLink:focus { border: none; }"
+        "QPushButton#Link:focus, QPushButton#ListLink:focus { border: none; text-decoration: underline; }"
         f"QLineEdit:focus, QSpinBox:focus, QComboBox:focus, QComboBox:on {{ border-bottom: 2px solid {accent}; }}")
 
 
-def stylesheet(c: dict[str, str]) -> str:
+def use_app_theme(c: dict[str, str]) -> str:
+    """The app's theme now: the logo follows it (never a window's own theme), and its style sheet."""
     from . import icons
 
-    icons.LOGO_MONO = monochrome(c)  # (the logo follows the theme the app is styled with)
+    icons.LOGO_MONO = monochrome(c)
+    return stylesheet(c)
+
+
+def stylesheet(c: dict[str, str]) -> str:
+    """The style sheet for a palette. Pure: a window with its own theme (Notes) changes nothing else."""
     chev = chevron_file(c["muted"])
     tick, dash = mark_file(c["accent_text"], "check"), mark_file(c["accent_text"], "part")
     return f"""

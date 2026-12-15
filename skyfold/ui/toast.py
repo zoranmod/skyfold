@@ -375,16 +375,12 @@ class ToastCard(QWidget):
             return
         colour = _tile_colour(self.c, self.icon, self.tone)
         tile = QRectF(r.left() + LEFT, top, TILE, TILE)
-        p.setBrush(Qt.NoBrush)  # the mark stands bare in its colour, without a tile (D24)
-        p.setPen(QPen(colour, 1.8, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-        cx, cy = tile.center().x(), tile.center().y()
-        if _mark(self.icon, self.tone) == "check":
-            p.drawPolyline([QPointF(cx - 5, cy + 0.5), QPointF(cx - 1.5, cy + 4), QPointF(cx + 5.5, cy - 4)])
-        else:
-            p.drawLine(QPointF(cx, cy - 1), QPointF(cx, cy + 5))
-            p.setPen(Qt.NoPen)
-            p.setBrush(colour)
-            p.drawEllipse(QPointF(cx, cy - 4.6), 1.2, 1.2)
+        # the mark stands bare in its colour, without a tile, at the notification cards' 20 px (D24)
+        from .icons import glyph
+
+        name = {"check": "check"}.get(_mark(self.icon, self.tone), "error" if self.tone == "err" else "info")
+        g = 20
+        glyph(name, colour.name(), g).paint(p, int(tile.center().x() - g / 2), int(tile.center().y() - g / 2), g, g)
 
     def _paint_text(self, p: QPainter, r: QRectF) -> None:
         tf, df = QFontMetrics(self._title_font), QFontMetrics(self._detail_font)

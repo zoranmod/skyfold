@@ -18,7 +18,7 @@ skip it. A new theme reaches an open menu through apply_palette (dialogs.refresh
 from __future__ import annotations
 
 from PySide6.QtCore import QPoint, QRect, QRectF, QSize, Qt
-from PySide6.QtGui import QAction, QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QAction, QColor, QFont, QFontMetrics, QKeySequence, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QMenu, QWidget, QWidgetAction
 
 from . import placement
@@ -334,6 +334,25 @@ class Menu(QMenu):
         font.setPointSizeF(10.5)  # (the size the style sheet measured the row with)
         p.setFont(font)
         p.setPen(look["text"])
-        text = QRect(r.left() + TEXT_X, r.top(), r.width() - TEXT_X - 8, r.height())
+        # at the right: a check on the chosen item, an arrow for a submenu, or the item's shortcut
+        right = 8
+        side = 14
+        at_y = r.top() + (r.height() - side) // 2
+        if action.menu() is not None:
+            p.drawPixmap(QRect(r.right() - 8 - side, at_y, side, side),
+                         glyph("chevron", self.c["muted"], side).pixmap(QSize(side, side), _density(p)))
+            right = 8 + side + 6
+        elif action.isCheckable() and action.isChecked():
+            p.drawPixmap(QRect(r.right() - 8 - side, at_y, side, side),
+                         glyph("check", look["icon"].name() if name else self.c["accent_fg"], side)
+                         .pixmap(QSize(side, side), _density(p)))
+            right = 8 + side + 6
+        elif not action.shortcut().isEmpty():
+            keys = action.shortcut().toString(QKeySequence.NativeText)
+            p.setPen(QColor(self.c["muted"]))
+            p.drawText(QRect(r.left(), r.top(), r.width() - 10, r.height()), Qt.AlignRight | Qt.AlignVCenter, keys)
+            right = 10 + p.fontMetrics().horizontalAdvance(keys) + 10
+            p.setPen(look["text"])
+        text = QRect(r.left() + TEXT_X, r.top(), r.width() - TEXT_X - right, r.height())
         label = action.text().replace("&&", "\0").replace("&", "").replace("\0", "&")  # (no access-key mark)
         p.drawText(text, Qt.AlignLeft | Qt.AlignVCenter, p.fontMetrics().elidedText(label, Qt.ElideRight, text.width()))

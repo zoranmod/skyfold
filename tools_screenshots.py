@@ -94,7 +94,7 @@ def use(mode: str) -> dict:
     i18n.set_language(os.environ.get("SKYFOLD_SHOT_LANG", "en"))  # e.g. de: check the German layout
     c = theme.palette(mode)
     app.setPalette(theme.qpalette(c))
-    app.setStyleSheet(theme.stylesheet(c))
+    app.setStyleSheet(theme.use_app_theme(c))
     dialogs.refresh_palette(c) if hasattr(dialogs, "refresh_palette") else None
     return c
 
@@ -514,7 +514,12 @@ def activity_window() -> None:
         for kind, text, n in items:
             st.log_activity(when, kind, text, "", area, str(i + 1), n)
     d = ActivityDialog(c, db)
-    d.resize(680, 600)
+    d.resize(760, 640)
+    import time
+
+    end = time.monotonic() + 5  # (the history is read in the background)
+    while time.monotonic() < end and (d.numbers["down"].value.text() == "–" or d.stack.currentIndex() != 0):
+        app.processEvents()
     save(d, "activity.png")
 
 

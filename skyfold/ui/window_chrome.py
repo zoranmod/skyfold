@@ -412,15 +412,26 @@ class NativeChrome:
     """Windows' messages for a window with its own title row (see the module's text)."""
 
     def __init__(self, window: QWidget, bar: TitleBar) -> None:
-        self.window = window
+        import weakref
+
+        # (held weakly: the window holds this object, and a cycle between them was freed by Python's
+        # garbage collector on whatever thread ran it, a Drive download thread too, and Qt aborts when
+        # a window is destroyed off the UI thread)
+        self._window = weakref.ref(window)
         self.bar = bar
         self._tracking = False
+
+    @property
+    def window(self) -> QWidget | None:
+        return self._window()
 
     # (every message of the window passes here: the common ones leave at once)
     def handle(self, message) -> int | None:
         """The answer to a Windows message (a pointer to its MSG), or None: not ours."""
         from ctypes import wintypes
 
+        if self.window is None:  # (the window is gone: Windows answers by itself)
+            return None
         msg = wintypes.MSG.from_address(int(message))
         kind = msg.message
         if kind == WM_NCHITTEST:

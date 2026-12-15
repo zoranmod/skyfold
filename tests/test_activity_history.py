@@ -308,3 +308,22 @@ def test_the_history_reads_in_the_language_of_the_day(tmp_path):
         assert s.recent_activity()[1][2] == "Drive: downloaded: Re: plan {v2}.pdf"
     finally:
         i18n.set_language("en")
+
+
+def test_the_footer_tells_the_newest_check_of_any_service(qapp):  # noqa: F811
+    f = flyout.Flyout(theme.palette("dark"))
+    try:
+        f.set_stats({"photos": 1, "videos": 0, "bytes": 1, "last_sync": _iso(90), "drive_enabled": True,
+                     "drive_last_sync": _iso(2), "notes_enabled": False, "notes_last_sync": _iso(0)})
+        assert f._last_sync_ts == _iso(2)
+    finally:
+        f.deleteLater()
+
+
+def test_a_windows_own_theme_never_changes_the_apps_logo():
+    from skyfold.ui import icons
+
+    before = icons.LOGO_MONO
+    theme.stylesheet(theme.palette("stealth"))
+    theme.stylesheet(theme.palette("light"))
+    assert icons.LOGO_MONO == before

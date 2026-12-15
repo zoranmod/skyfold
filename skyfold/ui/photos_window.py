@@ -1651,9 +1651,11 @@ class PhotosWindow(LibraryDialog):
         self.v_open.clicked.connect(lambda: self.open_file(self.viewer_items[self.viewer_row].path))
         self.v_more = _SquareButton(t("More"))
         self.v_more.setPopupMode(QToolButton.InstantPopup)
-        menu = QMenu(self.v_more)
-        menu.addAction(self.v_open.text(), self.v_open.click)
-        menu.addAction(self.v_show.text(), self.v_show.click)
+        from .menus import Menu
+
+        menu = Menu(self.c, self.v_more)  # (the app's own menu, as from the tray)
+        menu.add("file", self.v_open.text(), self.v_open.click)
+        menu.add("folder", self.v_show.text(), self.v_show.click)
         self.v_more.setMenu(menu)
         commands = QHBoxLayout()
         commands.setSpacing(6)
@@ -2587,16 +2589,18 @@ class PhotosWindow(LibraryDialog):
 
     # --- actions -------------------------------------------------------------------------------
     def context_menu(self, items: list[lib.PhotoItem], pos: QPoint) -> None:
-        m = QMenu(self)
+        from .menus import Menu
+
+        m = Menu(self.c, self)  # (the app's own menu: bare glyphs, Delete red once it is the current item)
         one = len(items) == 1
         if one:
-            m.addAction(t("Open"), lambda: self.open_file(items[0].path))
-        m.addAction(t("Show in Explorer"), lambda: self.show_in_explorer(items))
-        m.addAction(t("Copy"), lambda: self.copy_items(items))
+            m.add("file", t("Open"), lambda: self.open_file(items[0].path))
+        m.add("folder", t("Show in Explorer"), lambda: self.show_in_explorer(items))
+        m.add("upload", t("Copy"), lambda: self.copy_items(items))
         fav = not all(i.favorite for i in items)
-        m.addAction(t("Favourite") if fav else t("Remove from Favourites"), lambda: self.set_favorite(items, fav))
+        m.add("heart", t("Favourite") if fav else t("Remove from Favourites"), lambda: self.set_favorite(items, fav))
         m.addSeparator()
-        m.addAction(t("Delete"), lambda: self.delete_items(items))
+        m.add("trash", t("Delete"), lambda: self.delete_items(items), tone="danger")
         m.exec(pos)
         m.deleteLater()  # (it held the chosen photos)
 

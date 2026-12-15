@@ -1182,13 +1182,17 @@ class NotesWindow(LibraryDialog):
         self.more.setToolTip(t("More"))
         self.more.setAccessibleName(t("More"))
         self.more.setPopupMode(QToolButton.InstantPopup)
-        menu = QMenu(self.more)
-        self.act_browser = menu.addAction(t("Open in browser"), self._open_in_browser)
+        from .menus import Menu
+
+        menu = Menu(self.c, self.more)  # (the app's own menu, as from the tray)
+        self.act_browser = menu.add("globe", t("Open in browser"), self._open_in_browser)
         menu.addSeparator()
-        self.act_full = menu.addAction(t("Full screen"), self.toggle_full_screen)
+        self.act_full = menu.add("window", t("Full screen"), self.toggle_full_screen)
         self.act_full.setShortcut(QKeySequence("F11"))
         self.act_full.setShortcutContext(Qt.WidgetShortcut)  # F11 itself is handled below (once)
-        themes = menu.addMenu(t("Theme of this window"))
+        themes = Menu(self.c, menu)
+        themes.setTitle(t("Theme of this window"))
+        menu.set_glyph(menu.addMenu(themes), "palette")
         group = QActionGroup(self)
         self.theme_actions: dict = {}
         for key in NotesWindow.THEMES:
