@@ -323,9 +323,11 @@ class _Rows(QStyledItemDelegate):
         f.setPixelSize(14)
         p.setFont(f)
         p.setPen(QColor(c["text"]))
-        p.drawText(QRect(left, r.top() + 5, width, 20), Qt.AlignLeft | Qt.AlignVCenter,
-                   QFontMetrics(f).elidedText(title.replace("\n", " "), Qt.ElideMiddle, width))
         sub = detail or service_name(e.area)
+        # two lines: the name over what happened; one line: in the middle of the row's height
+        line = QRect(left, r.top() + 5, width, 20) if sub else QRect(left, r.top(), width, r.height())
+        p.drawText(line, Qt.AlignLeft | Qt.AlignVCenter,
+                   QFontMetrics(f).elidedText(title.replace("\n", " "), Qt.ElideMiddle, width))
         if sub:
             f.setPixelSize(12)
             p.setFont(f)
