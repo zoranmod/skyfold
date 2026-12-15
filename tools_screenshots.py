@@ -450,13 +450,12 @@ def update_window() -> None:
     from skyfold.updater import Release
 
     c = use("dark")
-    notes = "\n".join([
-        "**Skyfold 1.4.0: a new look, the Sky family's.**", "",
-        "- **A new logo and tray icon**, a blue sync cloud.",
-        "- **Glass you can see through**: the panel, the menu and the notifications.",
-        "- **A new Settings window**: changes apply at once, no Save or Cancel."])
-    rel = Release("1.4.0", notes, "https://github.com/zoranmod/skyfold/releases/tag/v1.4.0", "", "")
-    have, dialogs.VERSION = dialogs.VERSION, "1.3.2"  # (the version before it, as a user would see it)
+    from skyfold.config import VERSION
+
+    # the release notes as the update window will show them (the app strips the download part)
+    notes = (Path(__file__).resolve().parent / "docs" / f"release-notes-{VERSION}.md").read_text(encoding="utf-8")
+    rel = Release(VERSION, notes, f"https://github.com/zoranmod/skyfold/releases/tag/v{VERSION}", "", "")
+    have, dialogs.VERSION = dialogs.VERSION, "1.4.1"  # (the version before it, as a user would see it)
     try:
         save(dialogs.UpdateDialog(rel, True, c), "update.png")
     finally:

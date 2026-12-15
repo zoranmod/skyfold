@@ -38,6 +38,8 @@ MORE
 • Safari bookmarks as a bookmarks file that Firefox, Chrome and Edge import, kept up to date.
 • Find My: your devices with battery and last-seen time, and Play sound.
 • Your storage at a glance in the tray panel.
+• Activity at a glance: each sync pass together in the tray, and the last 90 days in one window with the totals.
+• In English or German.
 • Light, Dark, OLED, Stealth and OLED Stealth themes, in the style of Windows 11.
 
 BUILT TO BE SAFE
@@ -73,6 +75,8 @@ Your iCloud Photos, iCloud Drive and Apple Notes in real folders on your PC, syn
 10. Big deletions wait for your OK
 11. Password never stored; no telemetry, no ads, open source (GPLv3)
 12. Light, Dark, OLED and Stealth themes in the style of Windows 11
+13. Activity window: what was synced in the last 90 days, with the totals
+14. In English or German
 
 ## Keywords (up to 7)
 

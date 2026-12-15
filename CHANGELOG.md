@@ -2,6 +2,26 @@
 
 All notable changes to Skyfold are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.5.0] - 2026-12-15
+
+### Added
+- **Skyfold speaks German.** *Settings → General → Language*: *Same as Windows* (the default: German when Windows' display language is German, else English), *English* or *Deutsch*. Changing it offers *Restart now*, and Skyfold starts again in the new language (the Microsoft Store copy too). Dates, numbers and sizes follow the language (1.284, 9,6 GB, 5. März 2024), and Notes.html and the note pages are written again in it. The activity history and the bell read in the language of the day; entries from before keep their words. The translation hasn't been checked by a native speaker yet: corrections are welcome in an issue.
+- **Activity window.** *All activity* beside *Clear* in the tray panel opens what Skyfold did in the last 90 days: how many files were downloaded, uploaded and deleted, and problems, for today, the last 7 or 90 days and each service; the changes by day, filtered by service and kind. Double-click an entry to show its file. *Clear history…* deletes the history after asking. It opens at once however long the history is.
+- **The last check of each service** is on its card in the tray panel (Photos, iCloud Drive, Notes), at the right; the panel's footer says the newest of them.
+
+### Changed
+- **The tray panel's recent activity is grouped by sync pass**: each pass's changes stand together on a card of their own, with the time once on its newest change. The panel's *Clear* empties the panel only; the history stays for the Activity window.
+- **One design everywhere.** Every window draws its own title row on its glass, as Photos and Notes do: messages, sign-in, first run, iCloud Drive folders, the deletion question, Find My, the update window and Activity. The minimize, maximize and close buttons are Skyshot's: a quiet sign that lights up on a glowing tile (red for close) under the pointer; Snap Layouts still appear over maximize. Icons stand bare in their colour without a tile (the service cards, the tray menu, activity, notifications, messages); a tile lights up only behind the item under the pointer. The Photos and Notes menus are the app's own menu, like the tray's.
+- **Messages are as wide as their answers need** (German ones are longer), so no button loses the end of its label.
+- **The activity history is kept 90 days** (it was the last 300 entries) and belongs to one Apple ID: signing in with another one deletes it, and nothing is shown while signed out.
+- **A Notes window's own theme** offers Stealth and OLED Stealth too.
+
+### Fixed
+- **Choice lists open above their field when there is no room below**, and stay on the screen.
+- **A window Skyfold opens is never larger than the screen** it opens on.
+- **Text links show where the keyboard is** (underlined when reached with Tab).
+- **A Notes window with its own theme** no longer changes the app's logo colour.
+
 ## [1.4.1] - 2026-12-10
 
 ### Added
