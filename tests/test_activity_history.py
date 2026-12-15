@@ -22,11 +22,12 @@ def _iso(minutes_ago: float) -> str:
 
 def test_an_entry_keeps_its_area_pass_and_count(tmp_path):
     s = State(tmp_path / "state.sqlite3")
-    s.log_activity(_iso(1), "download", "Downloaded 12 new files", "C:/a.jpg", "photos", "17", 12)
-    s.log_activity(_iso(0), "error", "Download failed (x)")
+    then, now = _iso(1), _iso(0)  # (once: a slow machine can pass a second between two calls)
+    s.log_activity(then, "download", "Downloaded 12 new files", "C:/a.jpg", "photos", "17", 12)
+    s.log_activity(now, "error", "Download failed (x)")
     assert s.recent_activity() == [
-        (_iso(0), "error", "Download failed (x)", "", "", ""),
-        (_iso(1), "download", "Downloaded 12 new files", "C:/a.jpg", "photos", "17")]
+        (now, "error", "Download failed (x)", "", "", ""),
+        (then, "download", "Downloaded 12 new files", "C:/a.jpg", "photos", "17")]
     assert [e.count for e in aw.load(tmp_path / "state.sqlite3")] == [1, 12]
     assert [e.text for e in aw.load(tmp_path / "state.sqlite3", area="photos")] == ["Downloaded 12 new files"]
 
@@ -36,11 +37,12 @@ def test_a_database_from_before_gets_the_new_columns(tmp_path):
     con = sqlite3.connect(db)
     con.execute("CREATE TABLE activity (id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, kind TEXT NOT NULL, "
                 "text TEXT NOT NULL, target TEXT NOT NULL DEFAULT '')")
-    con.execute("INSERT INTO activity(ts, kind, text) VALUES(?, 'download', 'old')", (_iso(5),))
+    when = _iso(5)  # (once: a slow machine can pass a second between two calls)
+    con.execute("INSERT INTO activity(ts, kind, text) VALUES(?, 'download', 'old')", (when,))
     con.commit()
     con.close()
     s = State(db)
-    assert s.recent_activity() == [(_iso(5), "download", "old", "", "", "")]
+    assert s.recent_activity() == [(when, "download", "old", "", "", "")]
     assert aw.load(db)[0].count == 1
 
 
@@ -313,9 +315,10 @@ def test_the_history_reads_in_the_language_of_the_day(tmp_path):
 def test_the_footer_tells_the_newest_check_of_any_service(qapp):  # noqa: F811
     f = flyout.Flyout(theme.palette("dark"))
     try:
+        drive = _iso(2)  # (once: a slow machine can pass a second between two calls)
         f.set_stats({"photos": 1, "videos": 0, "bytes": 1, "last_sync": _iso(90), "drive_enabled": True,
-                     "drive_last_sync": _iso(2), "notes_enabled": False, "notes_last_sync": _iso(0)})
-        assert f._last_sync_ts == _iso(2)
+                     "drive_last_sync": drive, "notes_enabled": False, "notes_last_sync": _iso(0)})
+        assert f._last_sync_ts == drive
     finally:
         f.deleteLater()
 
