@@ -9,14 +9,18 @@ from __future__ import annotations
 import hashlib
 import io
 import logging
+import mimetypes
 import os
 import time
+import uuid
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import timezone
 from pathlib import Path, PurePosixPath
 from typing import Any, Protocol
+
+from urllib.parse import quote
 
 from .remote import _translate
 from .safelog import Text, code
@@ -44,10 +48,36 @@ class DriveItem:
     is_dir: bool
     size: int = 0
     mtime: float | None = None  # epoch seconds (UTC)
+    # In a folder someone else shared with you: the share it belongs to (iCloud's shareID), its
+    # owner (ownerRecordName) and its item id. Those items live in the owner's part of iCloud and
+    # are read and changed in other ways than your own (see SHARED_KINDS).
+    share_id: dict | None = None
+    owner: str | None = None
+    item_id: str | None = None
 
     def __post_init__(self) -> None:
         if not self.etag:
             self.etag = None  # an empty version tag says nothing: the same as no tag (never "unchanged")
+
+    @property
+    def shared(self) -> bool:
+        """In (or the top of) a folder that another Apple ID shared with you."""
+        return is_shared_id(self.drivewsid)
+
+
+# Kinds of items in a folder shared by another Apple ID (the first part of their drivewsid).
+SHARED_ROOT = "SHARED_FOLDER"
+SHARED_KINDS = (SHARED_ROOT, "FOLDER_IN_SHARED_FOLDER", "FILE_IN_SHARED_FOLDER")
+
+
+def is_shared_id(drivewsid: str | None) -> bool:
+    return str(drivewsid or "").split("::", 1)[0] in SHARED_KINDS
+
+
+def shared_inside(drivewsid: str | None) -> bool:
+    """Below the top of a shared folder: drivews (your own part of iCloud) can't address these."""
+    kind = str(drivewsid or "").split("::", 1)[0]
+    return kind in SHARED_KINDS and kind != SHARED_ROOT
 
 
 class DriveRemote(Protocol):
@@ -117,6 +147,55 @@ def _size(data: dict[str, Any], is_dir: bool) -> int:
         return -1
 
 
+def _refusal(exc: BaseException) -> bool:
+    """iCloud said no to this one request (400, 403, 404, 412): not a session or network problem."""
+    if is_transient(exc):
+        return False
+    status = getattr(exc, "code", None) or getattr(getattr(exc, "response", None), "status_code", None)
+    try:
+        return int(status or 0) in (400, 403, 404, 412)
+    except (TypeError, ValueError):
+        return False
+
+
+def brief_error(exc: BaseException) -> str:
+    return f"{type(exc).__name__} ({getattr(exc, 'code', '') or ''})"
+
+
+def _share_fields(it: dict[str, Any], parent: DriveItem | None) -> dict[str, Any]:
+    """Share, owner and item id of an item in someone else's shared folder (empty for your own).
+    Items deeper in a share don't always repeat the share: they take their folder's."""
+    if not is_shared_id(it.get("drivewsid")):
+        return {}
+    share = it.get("shareID") if isinstance(it.get("shareID"), dict) else None
+    if share is None and parent is not None:
+        share = parent.share_id
+    zone = (share or {}).get("zoneID") if isinstance((share or {}).get("zoneID"), dict) else {}
+    owner = zone.get("ownerRecordName") if isinstance(zone.get("ownerRecordName"), str) else None
+    if owner is None and isinstance(it.get("owner"), dict):
+        owner = it["owner"].get("ownerRecordName") or None
+    item_id = it.get("item_id") or it.get("itemId")
+    return {"share_id": share, "owner": owner or (parent.owner if parent else None),
+            "item_id": str(item_id) if item_id else None}
+
+
+def _temp_name(final: str) -> str:
+    """A name no one uses, for a new version before the old one is deleted (extension kept)."""
+    dot = final.rfind(".")
+    ext = final[dot:] if 0 < dot < len(final) - 1 else ""
+    return f".skyfold-upload-{uuid.uuid4().hex[:12]}{ext}"
+
+
+def _shared_name(item: DriveItem, new_name: str) -> dict[str, str]:
+    """A shared file's new name, as iCloud takes it there: name and extension apart."""
+    if item.is_dir or item.drivewsid.split("::", 1)[0] != "FILE_IN_SHARED_FOLDER":
+        return {"name": new_name}
+    dot = new_name.rfind(".")
+    if 0 < dot < len(new_name) - 1:
+        return {"name": new_name[:dot], "extension": new_name[dot + 1:]}
+    return {"name": new_name, "extension": ""}
+
+
 def item_name(data: dict[str, Any]) -> str:
     name = data.get("name") or data.get("drivewsid", "?")
     ext = data.get("extension")
@@ -129,6 +208,8 @@ class ICloudDrive:
         self._drive: Any = None
         self.incomplete: set[str] = set()  # folders iCloud answered with fewer items than it holds
         self.skipped: set[str] = set()  # items listed but not synced (hidden, a slash in the name)
+        self.unread: set[str] = set()  # folders iCloud refused to list this pass (left alone, reported)
+        self._shares = {}
 
     @property
     def drive(self) -> Any:
@@ -142,12 +223,55 @@ class ICloudDrive:
     def _folders(self, ids: list[str]) -> list[dict[str, Any]]:
         return with_retries(lambda: self._folders_once(ids))
 
+    _shares: dict[str, dict] = {}  # (per instance, set in walk) folder drivewsid -> its share
+
+    def _ask_for(self, drivewsid: str) -> dict[str, Any]:
+        entry: dict[str, Any] = {"drivewsid": drivewsid, "partialData": False}
+        share = self._shares.get(drivewsid)
+        if share and shared_inside(drivewsid):  # (the share root itself is in your own Drive)
+            entry["shareID"] = share
+        return entry
+
+    def _list(self, batch: list[DriveItem]) -> tuple[list[dict[str, Any]], list[DriveItem]]:
+        """The answers for a batch of folders, and the folders iCloud refused to list.
+
+        One folder iCloud won't list (e.g. HTTP 400 for a folder in someone else's share) no longer
+        stops the whole Drive: it is left alone this pass (as if listed partly, so nothing in it is
+        deleted) and reported. A signed-out session or a network problem still stops the pass."""
+        own = list(batch)
+        answered: list[dict[str, Any]] = []
+        refused: list[DriveItem] = []
+        for f in batch:
+            if f.share_id and f.shared:
+                self._shares[f.drivewsid] = f.share_id
+        if own:
+            try:
+                answered += self._folders([f.drivewsid for f in own])
+            except Exception as exc:  # noqa: BLE001
+                if len(own) == 1:
+                    refused.append(self._refused(own[0], exc))
+                else:  # one bad folder fails the whole request: ask for each one on its own
+                    for f in own:
+                        try:
+                            answered += self._folders([f.drivewsid])
+                        except Exception as one:  # noqa: BLE001
+                            refused.append(self._refused(f, one))
+        return answered, refused
+
+    @staticmethod
+    def _refused(folder: DriveItem, exc: Exception) -> DriveItem:
+        """A folder iCloud answered with a refusal (4xx): left alone. Anything else is raised."""
+        if not _refusal(exc):
+            raise exc  # signed out, network, Apple busy: the pass stops as before
+        log.warning("Drive: iCloud refused to list a folder (%s): %s", code(folder.path), brief_error(exc))
+        return folder
+
     def _folders_once(self, ids: list[str]) -> list[dict[str, Any]]:
         d = self.drive
         resp = d.session.post(
             d.service_root + "/retrieveItemDetailsInFolders",
             params=d.params,
-            json=[{"drivewsid": i, "partialData": False} for i in ids],
+            json=[self._ask_for(i) for i in ids],
             timeout=180,  # Apple can take tens of seconds for a batch; never hang forever
         )
         d._raise_if_error(resp)
@@ -163,11 +287,11 @@ class ICloudDrive:
             recursive = folders is None
             if folders is None:
                 out: dict[str, DriveItem] = {"": root}
-                queue: list[tuple[str, str]] = [(ROOT_ID, "")]
+                queue: list[DriveItem] = [root]
             else:
                 out = {f.path: f for f in folders}
                 root = out.get("", root)
-                queue = [(f.drivewsid, f.path) for f in folders]
+                queue = list(folders)
             _ = self.drive  # connect once here, not from several threads at the same time
             pending: dict[Future, dict[str, str]] = {}
             with ThreadPoolExecutor(WORKERS) as pool:
@@ -181,11 +305,17 @@ class ICloudDrive:
                         # Small batches early on, so the first levels of the tree already run in parallel.
                         size = max(1, min(BATCH, -(-len(queue) // WORKERS)))
                         batch, queue = queue[:size], queue[size:]
-                        pending[pool.submit(self._folders, [b[0] for b in batch])] = dict(batch)
+                        pending[pool.submit(self._list, batch)] = {b.drivewsid: b.path for b in batch}
                     done, _ = wait(pending, return_when=FIRST_COMPLETED)
                     for fut in done:
                         paths = pending.pop(fut)
-                        answered = fut.result()
+                        answered, refused = fut.result()
+                        for f in refused:  # left alone this pass, as if listed only partly
+                            if f.path == "":
+                                raise RuntimeError(Text("iCloud returned an incomplete folder listing"))
+                            self.incomplete.add(f.path)
+                            self.unread.add(f.path)
+                            paths.pop(f.drivewsid, None)
                         # Never read "no answer" as "this folder is empty": that would look like deletions.
                         got = {f.get("drivewsid") for f in answered
                                if (isinstance(f.get("items"), list) or not f.get("numberOfItems"))
@@ -229,9 +359,10 @@ class ICloudDrive:
                                     is_dir=is_dir,
                                     size=_size(it, is_dir),
                                     mtime=_mtime(it.get("dateModified")),
+                                    **_share_fields(it, out.get(base)),
                                 )
                                 if is_dir and recursive and (want is None or want(path)):
-                                    queue.append((it["drivewsid"], path))
+                                    queue.append(out[path])
                         if on_progress:
                             on_progress(len(out))
             return out
@@ -266,8 +397,10 @@ class ICloudDrive:
                     return
                 d = self.drive
                 params = dict(d.params, document_id=item.docwsid)
-                resp = d.session.get(f"{d._document_root}/ws/{item.zone}/download/by_id", params=params,
-                                     timeout=180)
+                where = f"{d._document_root}/ws/{item.zone}/download/by_id"
+                if item.shared and item.owner:  # (a file in someone else's share lives in their zone)
+                    where += "/" + quote(item.owner, safe="")
+                resp = d.session.get(where, params=params, timeout=180)
                 d._raise_if_error(resp)
                 info = resp.json()
                 token = info.get("data_token") or {}
@@ -302,6 +435,8 @@ class ICloudDrive:
         its folder (a replacement moves the old version away there: a failed or stopped transfer of
         the bytes never costs the version other devices have)."""
         try:
+            if parent.shared:
+                return self._upload_shared(parent, local, on_bytes, handle, before_register)
             if data is not None:
                 fh: Any = io.BytesIO(data)
                 fh.name = local.name  # the Drive API takes the file name from the file object
@@ -353,7 +488,18 @@ class ICloudDrive:
 
     def mkdir(self, parent: DriveItem, name: str) -> None:
         try:
-            resp = self.drive.create_folders(parent.drivewsid, name)
+            if parent.shared:
+                share = self._share_of(parent)
+                d = self.drive
+                resp = d.session.post(d.service_root + "/createFolders", params=d.params, json={
+                    "destinationDrivewsId": parent.drivewsid,
+                    "folders": [{"clientId": f"FOLDER::UNKNOWN_ZONE::TempId-{uuid.uuid4()}", "name": name}],
+                    "shareID": share,
+                }, timeout=120)
+                d._raise_if_error(resp)
+                resp = resp.json()
+            else:
+                resp = self.drive.create_folders(parent.drivewsid, name)
             _check_first(resp, "folders", "folder creation")
         except Exception as exc:  # noqa: BLE001
             raise _translate(exc) from exc
@@ -362,6 +508,8 @@ class ICloudDrive:
         """Rename in place; returns the new etag. The FULL name is sent: Apple splits off the
         extension itself, and a name without one would silently drop it (checked live)."""
         try:
+            if item.shared:
+                return self._change_shared("/renameItems", item, _shared_name(item, new_name))
             resp = self.drive.rename_items(item.drivewsid, item.etag, new_name)
             first = ((resp or {}).get("items") or [{}])[0]
             _check_item(first, "rename")
@@ -371,6 +519,8 @@ class ICloudDrive:
 
     def move(self, item: DriveItem, folder: DriveItem) -> str | None:
         """Move into another folder; returns the new etag."""
+        if item.shared or folder.shared:
+            raise RuntimeError(Text("iCloud doesn't move items in or out of folders others share"))
         try:
             d = self.drive
             resp = d.session.post(d.service_root + "/moveItems", params=d.params, json={
@@ -386,10 +536,121 @@ class ICloudDrive:
 
     def trash(self, item: DriveItem) -> None:
         try:
+            if item.shared:
+                self._delete_shared(item)
+                return
             resp = self.drive.move_items_to_trash(item.drivewsid, item.etag)
             _check_first(resp, "items", "deletion")
         except Exception as exc:  # noqa: BLE001
             raise _translate(exc) from exc
+
+    # folders others share with you ----------------------------------------------------
+    # Their items live in the owner's part of iCloud: they are read, sent and changed with the
+    # share (shareID) and its owner, the way iCloud's own web page does it. iCloud has no Recently
+    # Deleted for them here: a deletion removes the item for everyone in the share.
+    def _share_of(self, item: DriveItem) -> dict:
+        share = item.share_id
+        zone = (share or {}).get("zoneID") or {}
+        if not share or not share.get("recordName") or not zone.get("ownerRecordName"):
+            raise RuntimeError(Text("iCloud didn't say which share this folder belongs to"))
+        return share
+
+    def _change_shared(self, route: str, item: DriveItem, entry: dict[str, Any]) -> str | None:
+        if item.drivewsid.split("::", 1)[0] == SHARED_ROOT:
+            raise RuntimeError(Text("The top of a folder others share is left as it is"))
+        if not item.etag:
+            raise RuntimeError(Text("iCloud didn't give this item's version; it is tried again later"))
+        d = self.drive
+        body = {"items": [{**entry, "drivewsid": item.drivewsid, "etag": item.etag,
+                           "shareID": self._share_of(item)}]}
+        resp = d.session.post(d.service_root + route, params=d.params, json=body, timeout=120)
+        d._raise_if_error(resp)
+        first = (resp.json().get("items") or [{}])[0]
+        _check_item(first, route.strip("/"))
+        return first.get("etag")
+
+    def _delete_shared(self, item: DriveItem) -> None:
+        """Deletes for everyone in the share. iCloud deletes only files and empty folders there:
+        a folder's contents go first, deepest first."""
+        if item.is_dir:
+            inside = self.walk(folders=[item])
+            if item.path in self.incomplete:
+                raise RuntimeError(Text("iCloud listed the folder only partly; it is deleted later"))
+            for sub_item in sorted((i for p, i in inside.items() if p != item.path),
+                                   key=lambda i: i.path.count("/"), reverse=True):
+                self._change_shared("/deleteItems", sub_item, {"clientId": sub_item.drivewsid})
+        self._change_shared("/deleteItems", item, {"clientId": item.drivewsid})
+
+    def _upload_shared(self, parent: DriveItem, local: Path, on_bytes: Callable[[int], None] | None,
+                       handle: Any, before_register: Callable[[], None] | None) -> tuple:
+        """Sends a file into someone else's share. A replacement is named under a temporary name
+        first, then the old version is deleted and the new one renamed: the old one only goes once
+        the new one is safely in the share."""
+        from contextlib import nullcontext
+
+        from .engine import _upload_reader
+
+        share = self._share_of(parent)
+        zone = share.get("zoneID") or {}
+        zone_name = str(zone.get("zoneName") or parent.zone or "com.apple.CloudDocs")
+        owner = str(zone["ownerRecordName"])
+        d = self.drive
+        with (nullcontext(handle) if handle is not None else _upload_reader(local)) as raw:
+            raw.seek(0)
+            st = os.fstat(raw.fileno())
+            final = local.name
+            name = final if before_register is None else _temp_name(final)
+            named = _Named(raw, name)
+            content_type = mimetypes.guess_type(final)[0] or ""
+            resp = d.session.post(
+                f"{d._document_root}/ws/{quote(zone_name, safe='')}/upload/web/{quote(owner, safe='')}/"
+                f"{quote(str(share['recordName']), safe='')}",
+                params=d.params, json={"filename": name, "type": "FILE", "content_type": content_type,
+                                       "size": st.st_size}, timeout=120)
+            d._raise_if_error(resp)
+            first = resp.json()[0]
+            document_id, content_url = first["document_id"], first["url"]
+            form = _StreamedForm(raw, name, st.st_size, on_bytes)
+            _big_send_buffer(d.session, content_url)
+            sent = _unlocked_post(d.session, content_url, data=form, headers={"Content-Type": form.content_type},
+                                  timeout=(30, 600), allow_redirects=False)
+            if 300 <= int(getattr(sent, "status_code", 200) or 200) < 400:
+                raise RuntimeError(Text("iCloud redirected the upload; it is tried again later"))
+            d._raise_if_error(sent)
+            form.check_complete()
+            info = sent.json()["singleFile"]
+            if isinstance(info, dict) and "size" in info and int(info["size"]) != st.st_size:
+                raise RuntimeError(Text("iCloud received a different size; it is tried again later"))
+            start = str(share["recordName"]) if parent.drivewsid.split("::", 1)[0] == SHARED_ROOT \
+                else parent.docwsid
+            data = {"signature": info["fileChecksum"], "wrapping_key": info["wrappingKey"],
+                    "reference_signature": info["referenceChecksum"], "size": info.get("size", st.st_size)}
+            if info.get("receipt"):
+                data["receipt"] = info["receipt"]
+            with _before_send(d.session, (lambda: on_bytes(0)) if on_bytes else None):
+                done = d.session.post(
+                    f"{d._document_root}/ws/{quote(zone_name, safe='')}/update/shared/{quote(owner, safe='')}",
+                    params=d.params, json={
+                        "data": data, "command": "add_file", "create_short_guid": True,
+                        "document_id": document_id,
+                        "path": {"starting_document_id": start, "path": name},
+                        "allow_conflict": True,
+                        "file_flags": {"is_writable": True, "is_executable": False, "is_hidden": False},
+                        "mtime": int(st.st_mtime * 1000), "btime": int(st.st_mtime * 1000),
+                    }, timeout=120)
+                d._raise_if_error(done)
+                result = done.json()
+            etag = _check_registered(result, name)
+            if before_register is not None:
+                doc = ((result or {}).get("results") or [{}])[0].get("document") or {}
+                new_id = str(doc.get("document_id") or document_id)
+                temp = DriveItem(f"{parent.path}/{name}" if parent.path else name,
+                                 f"FILE_IN_SHARED_FOLDER::{zone_name}::{new_id}", new_id, zone_name,
+                                 str(doc.get("etag") or etag or ""), False, st.st_size,
+                                 share_id=share, owner=owner)
+                before_register()  # the old version goes (for everyone) only now
+                etag = self._change_shared("/renameItems", temp, _shared_name(temp, final)) or etag
+            return st.st_size, form.digest(), etag
 
 
 SEND_BUFFER = 0  # fixed send buffer for upload connections in bytes; 0 = Windows sizes it (the setting)

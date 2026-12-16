@@ -748,6 +748,12 @@ DE: dict[str, str] = {
     'Other changes': 'Andere Änderungen',
     'Unknown date': 'Unbekanntes Datum',
     'View activity and totals for up to 90 days': 'Aktivität und Zahlen der letzten 90 Tage ansehen',
+    "Drive: iCloud didn't let Skyfold read the folder {name}. It is left as it is and tried again next time.": 'Drive: iCloud hat Skyfold den Ordner {name} nicht lesen lassen. Er bleibt, wie er ist, und wird beim nächsten Mal erneut versucht.',
+    'Drive: changes in folders others share with you stay on this PC (Settings → iCloud Drive): {name}': 'Drive: Änderungen in Ordnern, die andere mit dir teilen, bleiben auf diesem PC (Einstellungen → iCloud Drive): {name}',
+    'Shared with you': 'Mit dir geteilt',
+    'Send changes in folders others share with you': 'Änderungen in Ordnern senden, die andere mit dir teilen',
+    "Off: those folders are only downloaded, and changes on this PC stay here. On: new, edited and deleted files go to the owner's folder for everyone in it. New in Skyfold: try it on a test folder first.": 'Aus: Diese Ordner werden nur heruntergeladen, Änderungen auf diesem PC bleiben hier. Ein: Neue, geänderte und gelöschte Dateien gehen in den Ordner des Eigentümers, für alle darin. Neu in Skyfold: Probiere es zuerst mit einem Testordner aus.',
+    "iCloud didn't let Skyfold read this folder.": 'iCloud hat Skyfold diesen Ordner nicht lesen lassen.',
 }
 
 

@@ -419,6 +419,7 @@ class Settings:
     drive_delete_cloud_to_pc: bool = True
     drive_delete_pc_to_cloud: bool = True
     drive_folders: list[str] | None = None  # chosen top folders to sync; None = all of iCloud Drive
+    drive_shared_changes: bool = False  # send PC changes into folders others shared with you
     notes_enabled: bool = False
     notes_dir: str = field(default_factory=lambda: str(Path.home() / "Documents" / "Apple Notes"))
     bookmarks_enabled: bool = False  # Safari bookmarks as a file Firefox/Chrome can import (read-only)
