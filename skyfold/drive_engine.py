@@ -28,7 +28,7 @@ import time
 from contextlib import contextmanager
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from collections.abc import Callable
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 
@@ -245,6 +245,10 @@ class DriveSyncer:
         self._hashes: dict[tuple, str | None] = {}
         self.unsupported: set[str] = set()
         self.folders: list[str] | None = None  # chosen Drive folders; None = all of iCloud Drive
+        # Folders another Apple ID shared with you are only downloaded unless this is on (Settings →
+        # iCloud Drive): sending changes there goes through the owner's part of iCloud, a newer way.
+        self.shared_changes = False
+        self._shared_told: set[str] = set()  # PC changes in shared folders already reported
         # Called (from the Drive thread) as soon as a big deletion needs the user's OK, so the
         # question appears right away instead of after a long download.
         self.on_pending: Callable[[list[str], list[str]], None] | None = None
@@ -279,7 +283,8 @@ class DriveSyncer:
 
     def _cache_shape(self) -> dict[str, tuple]:
         """What the saved file holds, to compare (items are values, never shared with the cache)."""
-        return {p: (i.path, i.drivewsid, i.docwsid, i.zone, i.etag, i.is_dir, i.size, i.mtime)
+        return {p: (i.path, i.drivewsid, i.docwsid, i.zone, i.etag, i.is_dir, i.size, i.mtime,
+                    repr(i.share_id), i.owner, i.item_id)
                 for p, i in self.cache.items()}
 
     def _save_cache(self) -> None:
@@ -721,6 +726,8 @@ class DriveSyncer:
             self.remote.incomplete = set()
         if hasattr(self.remote, "skipped"):
             self.remote.skipped = set()
+        if hasattr(self.remote, "unread"):
+            self.remote.unread = set()
         try:
             self.remote.should_stop = self._stopped  # a long listing stops at the next batch on Stop
         except AttributeError:
@@ -808,6 +815,11 @@ class DriveSyncer:
         partial = set(getattr(self.remote, "incomplete", set()) or ())
         if partial:
             log.warning("Drive: iCloud listed %d folders only partly; no deletions decided there", len(partial))
+        for path in sorted(getattr(self.remote, "unread", set()) or ()):
+            res.errors += 1  # (nothing in it is changed on either side this pass)
+            self.cb.activity("error", t("Drive: iCloud didn't let Skyfold read the folder {name}. It is "
+                                        "left as it is and tried again next time.", name=path),
+                             str(self._abs(path)))
 
         def listed_partly(path: str) -> bool:
             q = path
@@ -1025,6 +1037,8 @@ class DriveSyncer:
             log.info("Drive: something was removed or renamed; doing a full read instead of a quick one")
             return self.run(_prev=prev_before)
         self._partial = partial
+        if not self.shared_changes:
+            self._keep_shared_on_pc(remote, base, uploads, mkdir_remote, to_cloud, res)
         # A rename or move looks like "one deleted + one new": do it as a rename instead.
         self._moves(remote, local, base, downloads, uploads, mkdir_remote, mkdir_local, to_cloud, to_pc, res)
         deferred = getattr(self, "_deferred", set())
@@ -1146,6 +1160,42 @@ class DriveSyncer:
             report_many(self.cb, "upload", t("Drive: uploaded {n} files", n=res.uploaded), str(self.root), res.uploaded)
         self.state_set_last_sync()
         return res
+
+    def _in_share(self, path: str, remote: dict[str, DriveItem]) -> bool:
+        """In (or the top of) a folder another Apple ID shared with you."""
+        q = path
+        while True:
+            item = remote.get(q) or self.cache.get(q)
+            if item is not None and item.shared:
+                return True
+            if "/" not in q:
+                return False
+            q = q.rsplit("/", 1)[0]
+
+    def _keep_shared_on_pc(self, remote: dict[str, DriveItem], base: dict[str, Base], uploads: list[str],
+                           mkdir_remote: list[str], to_cloud: list[str], res: DriveResult) -> None:
+        """Changes on this PC inside someone else's shared folder are not sent: new and edited files
+        stay on this PC, and what was deleted here comes back from iCloud (nothing in their folder
+        is deleted for everyone)."""
+        kept: list[str] = []
+        for lst in (uploads, mkdir_remote):
+            for p in [p for p in lst if self._in_share(p, remote)]:
+                lst.remove(p)
+                kept.append(p)
+        for p in [p for p in to_cloud if self._in_share(p, remote)]:
+            to_cloud.remove(p)
+            for q in [q for q in base if q == p or q.startswith(p + "/")]:
+                self.state.drop(q)  # no longer "synced": the next pass downloads it again
+                base.pop(q, None)
+            res.followup = True
+            kept.append(p)
+        new = sorted(p for p in kept if p not in self._shared_told)
+        if new:
+            self._shared_told.update(new)
+            log.info("Drive: %d changes in shared folders kept on this PC", len(new))
+            self.cb.activity("info", t("Drive: changes in folders others share with you stay on this PC "
+                                       "(Settings → iCloud Drive): {name}", name=new[0]),
+                             str(self._abs(new[0])))
 
     def _case_twins(self, remote: dict[str, DriveItem], base: dict[str, Base] | None = None) -> list[str]:
         """iCloud paths that Windows would merge with another spelling (Docs/ and docs/): the first
@@ -1662,6 +1712,8 @@ class DriveSyncer:
         parent = remote.get(_parent(new))
         if item is None or parent is None or not parent.is_dir:
             return False  # the new place doesn't exist in iCloud yet: sync as add + delete
+        if (item.shared or parent.shared) and _parent(old) != _parent(new):
+            return False  # iCloud moves nothing in or out of (or within) someone else's share: add + delete
         old_name, new_name = PurePosixPath(old).name, PurePosixPath(new).name
         steps: list[str] = []
         if _parent(old) != _parent(new) and old_name != new_name:
@@ -1722,8 +1774,7 @@ class DriveSyncer:
                 if isinstance(exc, (AuthRequired, RemoteUnavailable)):
                     raise
                 return "partial"
-            item = DriveItem(here, item.drivewsid, item.docwsid, item.zone, got or item.etag,
-                             item.is_dir, item.size, item.mtime)
+            item = replace(item, path=here, etag=got or item.etag)
         self._moved_ident = ident  # the caller lets the rows follow and drops the record, together
         self._forget_cached(old)
         res.moved += 1
@@ -1860,8 +1911,7 @@ class DriveSyncer:
                 for p in [p for p in list(remote) if p == hit.path or p.startswith(hit.path + "/")]:
                     r = remote.pop(p)
                     q = new + p[len(hit.path):]
-                    remote[q] = self.cache[q] = DriveItem(q, r.drivewsid, r.docwsid, r.zone, r.etag,
-                                                          r.is_dir, r.size, r.mtime)
+                    remote[q] = self.cache[q] = replace(r, path=q)
                 self._move_rows(hit.path, new, None, ident, None)
         # Whatever is still written down now (an unknown answer again, a refusal halfway) is kept
         # out of this pass entirely: nothing is uploaded, downloaded or deleted around it.

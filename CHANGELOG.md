@@ -2,6 +2,15 @@
 
 All notable changes to Skyfold are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.5.1] - 2026-12-16
+
+### Fixed
+- **Folders someone else shares with you sync** ([#3](https://github.com/zoranmod/skyfold/issues/3)). Folders inside such a share failed with "PyiCloudAPIResponseException (400)", and that stopped the whole of iCloud Drive. They live in the owner's part of iCloud: Skyfold now reads them with their share, at every depth, and downloads their files through the owner.
+- **One folder iCloud won't read no longer stops iCloud Drive.** It is left as it is (nothing in it is deleted), the panel names it, and everything else syncs; it is tried again next time.
+
+### Added
+- **Sending changes into folders others share with you.** *Settings → iCloud Drive → Shared with you*, off by default. Off: those folders are only downloaded; new and edited files stay on this PC, and a file deleted here comes back from iCloud. On: new, edited and deleted files and new folders go to the owner's folder, and renames stay in their folder (a move in or out of a share is sent as a new file and a deletion). A new version is saved under a temporary name first and the old one is deleted only once it is there. iCloud has no Recently Deleted for you in someone else's share: a deletion there is for everyone in it. New in Skyfold: try it on a test folder first.
+
 ## [1.5.0] - 2026-12-16
 
 ### Added

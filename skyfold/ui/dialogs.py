@@ -1841,6 +1841,14 @@ class SettingsDialog(_Dialog):
                       t("The file goes to 'Recently Deleted' in iCloud Drive and can be restored for 30 days."),
                       self.drive_del_cloud)
 
+        shared = self._group(lay, t("Shared with you"))
+        self.drive_cards.append(shared.parentWidget())
+        self.drive_shared = self._switch(self.s.drive_shared_changes)
+        self._setting(shared, "folder", t("Send changes in folders others share with you"),
+                      t("Off: those folders are only downloaded, and changes on this PC stay here. On: "
+                        "new, edited and deleted files go to the owner's folder for everyone in it. New "
+                        "in Skyfold: try it on a test folder first."), self.drive_shared)
+
         info = self._group(lay, t("Good to know"))
         self.drive_cards.append(info.parentWidget())
         self._info(info, (t("Files are downloaded to this PC; there are no online-only placeholders."),
@@ -2182,7 +2190,7 @@ class SettingsDialog(_Dialog):
             combo.currentIndexChanged.connect(lambda *_: self._schedule())
         for switch in (self.instant, self.autostart, self.updates, self.photos_window, self.videos, self.live,
                        self.albums, self.upload, self.del_pc, self.del_cloud, self.drive_on, self.drive_del_pc,
-                       self.drive_del_cloud, self.notes_on, self.bookmarks_on):
+                       self.drive_del_cloud, self.drive_shared, self.notes_on, self.bookmarks_on):
             switch.toggled.connect(lambda *_: self._schedule())
         for edit in (self.dir, self.drive_dir, self.notes_dir, self.bookmarks_dir):
             edit.textChanged.connect(lambda *_: self._schedule())
@@ -2274,6 +2282,7 @@ class SettingsDialog(_Dialog):
                                   (self.del_cloud, s.delete_pc_to_cloud), (self.drive_on, s.drive_enabled),
                                   (self.drive_del_pc, s.drive_delete_cloud_to_pc),
                                   (self.drive_del_cloud, s.drive_delete_pc_to_cloud),
+                                  (self.drive_shared, s.drive_shared_changes),
                                   (self.notes_on, s.notes_enabled), (self.bookmarks_on, s.bookmarks_enabled)):
                 switch.setChecked(value)
             self.drive_dir.setText(s.drive_dir)
@@ -2363,6 +2372,7 @@ class SettingsDialog(_Dialog):
         s.drive_dir = drive_dir
         s.drive_delete_cloud_to_pc = self.drive_del_pc.isChecked()
         s.drive_delete_pc_to_cloud = self.drive_del_cloud.isChecked()
+        s.drive_shared_changes = self.drive_shared.isChecked()
         s.drive_folders = self.drive_folders
         s.notes_enabled = self.notes_on.isChecked()
         s.bookmarks_enabled = self.bookmarks_on.isChecked()
@@ -2528,6 +2538,8 @@ class DriveFoldersDialog(OwnTitleBar, _Dialog):
         def fetch():
             drive = ICloudDrive(api)
             listed = drive.walk(folders=[folder])
+            if path in drive.unread:
+                raise RuntimeError(t("iCloud didn't let Skyfold read this folder."))
             return sorted((it for p, it in listed.items() if it.is_dir and p != path
                            and (p.rsplit("/", 1)[0] if "/" in p else "") == path),
                           key=lambda it: it.path.casefold()), path in drive.incomplete

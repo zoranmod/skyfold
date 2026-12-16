@@ -492,6 +492,7 @@ class SyncWorker(QObject):
         self.drive.folders = list(s.drive_folders) if s.drive_folders is not None else None
         self.drive.delete_pc_to_cloud = s.drive_delete_pc_to_cloud
         self.drive.delete_cloud_to_pc = s.drive_delete_cloud_to_pc
+        self.drive.shared_changes = s.drive_shared_changes
 
     def _make_notes(self) -> None:
         s = self.settings
