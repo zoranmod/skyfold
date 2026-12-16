@@ -695,6 +695,12 @@ class ActivityRow(QFrame):
         tip = [action + (f"  (x{self.count})" if self.count > 1 else "")]
         if self.target:
             tip.append(self.target)
+        if self.kind == "error":
+            from ..error_help import short
+
+            why = short(self.message)
+            if why:
+                tip.append(why)
         if self.kind == "error" and not self.target:
             tip.append(t("Click for details"))
         from .safe_text import plain_tip
@@ -1644,12 +1650,11 @@ class Flyout(QWidget):
 
         from .dialogs import choose
 
+        from ..error_help import explain
+
         when = fmt_time(row.ts) + (f"  (×{row.count})" if row.count > 1 else "")
-        network = any(w in row.message.lower() for w in ("connection", "timed out", "reach", "network",
-                                                            "veza", "dohvatiti"))
-        text = t("Last seen: {when}", when=when) + "\n\n" + (t(
-            "Skyfold tries again by itself. Most problems like this are a short break in the connection to "
-            "Apple and go away on the next sync.") if network else t("Skyfold tries again by itself."))
+        # what it was doing, why it most likely happened, and whether you need to do anything
+        text = t("Last seen: {when}", when=when) + "\n\n" + explain(row.message)
         self.hide()  # the panel closes on focus loss anyway; the dialog stands on its own
         # (the message names files from iCloud: the dialog shows plain text only, never HTML)
         got = choose(None, t("Sync problem"), text,

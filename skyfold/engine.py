@@ -26,7 +26,8 @@ from pathlib import Path, PurePosixPath
 from .config import Settings
 from .i18n import t
 from .safelog import brief
-from .remote import AuthRequired, Remote, RemoteAsset, RemoteResource, RemoteUnavailable, LookupIncomplete, UploadRejected
+from .remote import (AuthRequired, DeleteUnconfirmed, Remote, RemoteAsset, RemoteResource, RemoteUnavailable,
+                     LookupIncomplete, UploadRejected)
 from .state import FileRow, State
 
 log = logging.getLogger(__name__)
@@ -501,6 +502,9 @@ class Syncer:
     def __init__(self, state: State, remote: Remote, settings: Settings, cb: Callbacks | None = None) -> None:
         self.state = state
         self.remote = remote
+        # Photos whose deletion in iCloud met a busy Apple server (503, 429, a dropped connection)
+        # through all of a pass's tries: shown as a problem only when the next pass meets it again.
+        self._busy_deletes: set[str] = set()
         self.settings = settings
         self.cb = cb or Callbacks()
         self.cancel_flag = threading.Event()  # this pass (cleared when the next one starts)
@@ -1580,10 +1584,24 @@ class Syncer:
                         self.remote.delete(a)
                     except (AuthRequired, RemoteUnavailable):
                         raise
+                    except DeleteUnconfirmed:
+                        # iCloud was busy, then refused a second try as for a photo already deleted:
+                        # no error shown; the next pass sees whether it is gone (and asks again if not)
+                        log.info("Photos: deletion in iCloud not confirmed; checked next pass")
+                        continue
                     except Exception as exc:  # noqa: BLE001
+                        from .drive_remote import is_transient
+
+                        if is_transient(exc) and a not in self._busy_deletes:
+                            # Apple busy right now: asked again next pass, no problem shown yet
+                            self._busy_deletes.add(a)
+                            log.info("Photos: iCloud busy while deleting (%s); tried again next pass", brief(exc))
+                            continue
+                        self._busy_deletes.discard(a)
                         result.errors += 1
                         self.cb.activity("error", t("Couldn't delete in iCloud ({name}): {error}", name=remote_assets[a].filename, error=brief(exc)))
                         continue
+                    self._busy_deletes.discard(a)
                     # remove the leftover Live Photo video, if any (never a photo put back meanwhile)
                     for r in rows_by_asset[a]:
                         p = self._abs(r.rel_path)

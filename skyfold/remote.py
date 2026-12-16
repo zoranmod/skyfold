@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -28,6 +29,11 @@ class LookupIncomplete(Exception):
 
 class UploadRejected(Exception):
     """No asset was registered. Retrying these bytes later is safe."""
+
+
+class DeleteUnconfirmed(Exception):
+    """iCloud was busy (e.g. HTTP 503) when asked to delete, and the next try was refused the way an
+    already deleted photo is: most likely deleted. Not reported as an error; the next pass sees."""
 
 
 @dataclass(frozen=True)
@@ -176,6 +182,7 @@ def _info(asset: Any) -> AssetInfo | None:
 
 
 class ICloudRemote:
+    retry_pause = 2.0  # seconds before asking iCloud again (times the try)
     def __init__(self, api: Any) -> None:
         self._api = api
         self._photos: Any = None
@@ -446,10 +453,30 @@ class ICloudRemote:
         asset = self._assets.get(asset_id)
         if asset is None:
             raise KeyError(asset_id)
-        try:
-            asset.delete()
-        except Exception as exc:  # noqa: BLE001
-            raise _translate(exc) from exc
+        from .drive_remote import RETRIES, is_transient
+
+        busy = False
+        for n in range(1, RETRIES + 1):
+            try:
+                asset.delete()
+                break
+            except Exception as exc:  # noqa: BLE001
+                translated = _translate(exc)
+                if isinstance(translated, (AuthRequired, RemoteUnavailable)):
+                    raise translated from exc
+                if is_transient(exc) and n < RETRIES:
+                    # Apple busy (503, 429) or the connection dropped: the deletion may or may not
+                    # have happened. Asked again shortly; deleting twice deletes nothing more.
+                    busy = True
+                    log.info("Photos: deleting in iCloud failed (%s), trying again (%d of %d)",
+                             type(exc).__name__, n + 1, RETRIES)
+                    time.sleep(self.retry_pause * n)
+                    continue
+                if busy and not is_transient(exc):
+                    # the first try went through after all (its version tag is spent): iCloud
+                    # refuses the same change again. The next pass sees whether it is gone.
+                    raise DeleteUnconfirmed(type(exc).__name__) from exc
+                raise translated from exc
         self._assets.pop(asset_id, None)
 
     def set_favorite(self, asset_id: str, value: bool) -> None:
