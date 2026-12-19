@@ -7,8 +7,9 @@ had after the last successful sync (the "base", kept in SQLite). From that it de
     changed on both sides   -> keep iCloud's version, save the PC's as "name (PC conflict …)"
     new on one side         -> copy to the other  deleted on one side    -> delete on the other
 
-Deletions are never permanent: iCloud items go to "Recently Deleted", PC files to the Recycle
-Bin, and more deletions than the safety threshold wait for the user's OK.
+In the user's own Drive, iCloud items go to "Recently Deleted". Deleting in someone else's
+share affects everyone and has no such recovery for this user. PC files go to the Recycle
+Bin. More deletions than the safety threshold wait for the user's OK.
 Renames and moves are recognised (same content gone in one place, new in another) and done as
 renames on the other side. An edit always wins over a deletion or rename on the other side.
 """
@@ -841,16 +842,22 @@ class DriveSyncer:
             bad = sorted(self.unreadable)
             log.warning("Drive: skipped %d unreadable paths on this PC, e.g. %s", len(bad), bad[:3])
             paths = [p for p in paths if not any(p == u or p.startswith(u + "/") for u in bad)]
-        # A chosen folder renamed or moved away on this PC is not a deletion: get it back from iCloud.
-        if self.folders:
-            for f in self.folders:
-                if f in base and f in remote and f not in local and known_missing(self._abs(f)):
-                    log.info("Drive: chosen folder %s is gone on this PC; downloading it again", f)
-                    self.cb.activity("info", t("Folder {name} is missing on this PC, it is downloaded again "
-                                               "(it isn't deleted in iCloud).", name=f))
-                    for p in [p for p in base if p == f or p.startswith(f + "/")]:
-                        self.state.drop(p)
-                        del base[p]
+        # Neither a chosen folder nor the top of someone else's share can be removed by
+        # deleting its local copy. Protect the entire tree before pairing moves or deletions.
+        protected = set(self.folders or ())
+        if scope is None:
+            protected.update(p for p, r in remote.items() if r.share_root)
+        for f in protected:
+            if f in remote and f not in local and known_missing(self._abs(f)):
+                previous = [p for p in base if p == f or p.startswith(f + "/")]
+                if not previous:
+                    continue
+                log.info("Drive: protected folder %s is gone on this PC; downloading it again", f)
+                self.cb.activity("info", t("Folder {name} is missing on this PC, it is downloaded again "
+                                           "(it isn't deleted in iCloud).", name=f))
+                self.state.drop(f)
+                for p in previous:
+                    del base[p]
         if scope is not None:
             paths = [p for p in paths if _parent(p) in dirs]  # only the re-read folders' contents
         # A file on this PC where iCloud has a folder: nothing is decided below it until you sort it
@@ -1712,6 +1719,8 @@ class DriveSyncer:
         parent = remote.get(_parent(new))
         if item is None or parent is None or not parent.is_dir:
             return False  # the new place doesn't exist in iCloud yet: sync as add + delete
+        if item.share_root or ((item.shared or parent.shared) and not self.shared_changes):
+            return False  # also applies when resuming a journal entry after Settings changed
         if (item.shared or parent.shared) and _parent(old) != _parent(new):
             return False  # iCloud moves nothing in or out of (or within) someone else's share: add + delete
         old_name, new_name = PurePosixPath(old).name, PurePosixPath(new).name
@@ -2261,7 +2270,7 @@ class DriveSyncer:
         except (AuthRequired, RemoteUnavailable):
             raise
         except Exception as exc:  # noqa: BLE001
-            log.info("Drive: couldn't re-check %s before deleting it: %s", p, exc)
+            log.info("Drive: couldn't re-check %s before deleting it: %s", p, brief(exc))
             return False
         if set(getattr(self.remote, "incomplete", set()) or ()) - before:
             return False
@@ -2303,6 +2312,27 @@ class DriveSyncer:
             res.pending_to_cloud = [p for p in res.pending_to_cloud if p not in drop]
             res.pending_to_pc = [p for p in res.pending_to_pc if p not in drop]
 
+    def _trash_cloud(self, item: DriveItem, remote: dict[str, DriveItem]) -> None:
+        """Delete only the items in this pass's plan, even if a collaborator has since added files."""
+        if not item.shared:
+            self.remote.trash(item)
+            return
+        if not self.shared_changes or item.share_root:
+            raise SyncError(t("This shared folder is protected from changes on this PC."))
+        if item.is_dir:
+            # The share only supports deleting files and empty folders. Check the *whole*
+            # subtree before touching a single file, then use the original ids and versions.
+            children = [r for p, r in remote.items() if p.startswith(item.path + "/")]
+            if (not item.etag or any(not r.shared or r.share_root or not r.etag
+                                     or r.share_id != item.share_id for r in children)
+                    or not self._unchanged_in_icloud(item.path, remote)):
+                raise SyncError(t("Could not confirm the contents of the shared folder. It will be checked again."))
+            for child in sorted(children, key=lambda r: r.path.count("/"), reverse=True):
+                self._check_cancel()
+                self.remote.trash(child)
+        self._check_cancel()
+        self.remote.trash(item)
+
     def _deletions(self, to_cloud: list[str], to_pc: list[str], remote: dict[str, DriveItem],
                    base: dict[str, Base], res: DriveResult) -> None:
         threshold = max(1, self.delete_threshold)
@@ -2335,8 +2365,8 @@ class DriveSyncer:
                         self.state.drop(p)  # back on this PC since the question: it goes up again
                         continue
                     try:
-                        self.remote.trash(remote[p])
-                    except (AuthRequired, RemoteUnavailable):
+                        self._trash_cloud(remote[p], remote)
+                    except (AuthRequired, RemoteUnavailable, Cancelled):
                         raise
                     except Exception as exc:  # noqa: BLE001
                         res.errors += 1
@@ -2845,8 +2875,9 @@ class DriveSyncer:
                     # version replaced is kept: another version found there later is someone else's
                     # save (or this upload, when its reply got lost: compared then), never trashed.
                     def switch(path=path, existing=existing, lo=lo) -> None:
+                        self._check_cancel()
                         self.state.put(Base(path, False, existing.etag, existing.size, lo.mtime, lo.size, True))
-                        self.remote.trash(existing)
+                        self._trash_cloud(existing, remote)
 
                     st = os.fstat(fh.fileno())  # (an edit saved while it waited is what was sent)
                     recorded(path, Local(False, st.st_size, st.st_mtime),

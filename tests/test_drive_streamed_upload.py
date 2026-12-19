@@ -280,6 +280,10 @@ def test_apples_real_confirmation_is_taken_as_saved(tmp_path):
 
 @pytest.mark.parametrize("answer", [
     {"results": []},
+    {"results": [{"document": {}}]},
+    {"status": {"status_code": 2}, "results": [{"document": {"document_id": "D1"}}]},
+    {"results": [{"status": {"status_code": 2}, "document": {"document_id": "D1"}}]},
+    {"results": [{"document": {"document_id": "D1", "status": {"status_code": 2}}}]},
     {"results": [{"status": {"status_code": 2, "error_message": "x"}}]},
     {"results": [{"status": {"status_code": 0, "error_message": ""}}]},  # no document: not confirmed
 ])

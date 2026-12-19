@@ -44,7 +44,7 @@
 - **Updates itself.** Skyfold tells you when a new version is out, shows what's new, and updates with one click (your settings and files stay as they are). The Microsoft Store copy is kept up to date by the Store.
 - **Portable and light.** Unzip and run. Follows the Windows light/dark theme, or pick Light, Dark, a nearly black OLED theme, or Stealth and OLED Stealth without any colour. In English or German (*Settings → General → Language*).
 
-> **Skyfold is a public beta.** Two-way iCloud Drive sync is new and has been through many rounds of independent review, but it hasn't met every real-world folder yet. Skyfold always asks before deleting more items than your limit, and nothing it deletes is permanent (Recycle Bin / "Recently Deleted"). Please keep a backup of anything important and [report problems](https://github.com/zoranmod/skyfold/issues).
+> **Skyfold is a public beta.** Skyfold asks before deleting more photos or Drive files than your limit. Keep a backup of important files, especially if you enable changes in folders shared with you. Deleting a file there affects everyone and it does not go to your Recently Deleted. Please [report problems](https://github.com/zoranmod/skyfold/issues).
 
 ## Screenshots
 
@@ -174,7 +174,8 @@ To uninstall, first turn off *Start with Windows* and *Safari bookmarks* in Sett
 - **No online-only placeholders, by design.** iCloud Drive files are real downloads, so you need enough disk space for the folders you choose.
 - **Mac packages** (folders that a Mac shows as one file, such as `.app` or `.xcodeproj`) are left in iCloud and skipped.
 - **Notes are one-way and read-only** (iCloud → PC): you read them in Skyfold or your browser, but edit them on your iPhone, iPad or Mac. Locked notes can't be read; they are only listed.
-- **A shared iCloud Drive file edited on the PC becomes a new document in iCloud.** Apple's web interface that Skyfold uses replaces a file by moving the old version to Recently Deleted and adding the new one (other tools do the same). For a file you shared with others on its own, they may lose access and need to be invited again; edit such files on an Apple device, or share the folder instead.
+- **Folders others share with you** are download-only by default. In *Settings → iCloud Drive → Shared with you* you can opt into sending changes. Deleting a file there deletes it for everyone. You cannot restore it from your Recently Deleted. Removing the top-level shared folder on this PC downloads it again.
+- **A file you shared individually** becomes a new document when you edit it on the PC. Other people may lose access and need a new invitation. Edit these files on an Apple device or share the folder instead.
 - **Safari bookmarks are one-way** (Safari → a file your browser imports). Bookmarks made in Firefox or Chrome don't go back to Safari.
 - **Advanced Data Protection:** Skyfold needs *Access iCloud Data on the Web* to be on. Without it, Apple doesn't let Skyfold read your data.
 - **Messages, calls, contacts, calendars, passwords and Lost Mode** aren't included. For lost devices, use iCloud.com.
@@ -196,7 +197,7 @@ About every two months, when Apple's session expires. Skyfold tells you in the t
 The app, yes: the session and database stay local. Your photos or Drive folder, better not: everything would be uploaded to a second cloud. Skyfold warns you if you pick such a folder.
 
 **I deleted something by mistake.**
-Check the Windows Recycle Bin, or "Recently Deleted" in Photos / iCloud Drive (iCloud.com or your iPhone) within 30 days.
+Check the Windows Recycle Bin or, for your own photos and Drive files, Recently Deleted in iCloud within 30 days. For a file in someone else's shared folder, contact the owner.
 
 **Can I move my photos folder later?**
 Yes, in Settings. Skyfold also follows files you move around *inside* the folder.

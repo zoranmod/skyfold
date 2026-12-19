@@ -1838,16 +1838,15 @@ class SettingsDialog(_Dialog):
                       t("The file goes to the Recycle Bin, where it can be restored."), self.drive_del_pc)
         self.drive_del_cloud = self._switch(self.s.drive_delete_pc_to_cloud)
         self._setting(dele, "trash", t("Deleted on this PC → delete in iCloud too"),
-                      t("The file goes to 'Recently Deleted' in iCloud Drive and can be restored for 30 days."),
+                      t("In your own Drive, you can restore files from Recently Deleted for 30 days."),
                       self.drive_del_cloud)
 
         shared = self._group(lay, t("Shared with you"))
         self.drive_cards.append(shared.parentWidget())
         self.drive_shared = self._switch(self.s.drive_shared_changes)
         self._setting(shared, "folder", t("Send changes in folders others share with you"),
-                      t("Off: those folders are only downloaded, and changes on this PC stay here. On: "
-                        "new, edited and deleted files go to the owner's folder for everyone in it. New "
-                        "in Skyfold: try it on a test folder first."), self.drive_shared)
+                      t("Off by default. Turn on to send changes to everyone in the folder. "
+                        "Files you delete there cannot be restored from your Recently Deleted."), self.drive_shared)
 
         info = self._group(lay, t("Good to know"))
         self.drive_cards.append(info.parentWidget())
@@ -2840,7 +2839,9 @@ class PendingDialog(OwnTitleBar, _Dialog):
                           t("{n} files or folders were deleted on this PC",
                             n=getattr(pending, "files_to_cloud", 0) or len(pending.to_cloud)) if drive
                           else t("{n} photos were deleted on this PC", n=len(pending.to_cloud)),
-                          t("Delete them in iCloud too? They go to Recently Deleted, where they stay for 30 days."),
+                          t("Delete them in iCloud too? In folders others share with you, files are deleted "
+                            "for everyone and do not go to your Recently Deleted.") if drive
+                          else t("Delete them in iCloud too? They go to Recently Deleted, where they stay for 30 days."),
                           t("Delete in iCloud too"), t("Bring them back to this PC"), pictures=False)
 
         # the footer band, as in the design: "Decide later" quietly on the left

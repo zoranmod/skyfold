@@ -193,9 +193,13 @@ def test_a_replacement_is_named_only_after_the_old_version_goes(tmp_path):
     assert (rename["name"], rename["extension"], rename["shareID"]) == ("plan", "pdf", SHARE)
 
 
-def test_deleting_a_shared_folder_empties_it_first():
-    web = FakeWeb(root_listing())
-    adapter(web).trash(PLANS)
+def test_deleting_a_shared_folder_empties_it_first(tmp_path, monkeypatch):
+    import shutil
+
+    sync, web = _synced_share(tmp_path, monkeypatch)
+    sync.run()
+    shutil.rmtree(sync.root / "Team/Plans")
+    assert sync.run().deleted_cloud == 1
     deleted = [b["items"][0]["drivewsid"] for u, b in web.calls if u.endswith("/deleteItems")]
     assert deleted == ["FILE_IN_SHARED_FOLDER::com.apple.CloudDocs::f2",
                        "FOLDER_IN_SHARED_FOLDER::com.apple.CloudDocs::sub"]
@@ -300,3 +304,140 @@ def test_a_move_out_of_a_share_is_sent_as_add_and_delete(shared_env):
     (root / "Team/a.txt").rename(root / "Mine/a.txt")
     s.run()
     assert d.renamed == [] and "Mine/a.txt" in d.uploads and "Team/a.txt" in d.trashed
+
+
+def test_refusing_a_nonempty_share_root_does_not_empty_it_first():
+    web = FakeWeb(root_listing())
+    with pytest.raises(RuntimeError):
+        adapter(web).trash(TEAM)
+    assert not any(url.endswith("/deleteItems") for url, _ in web.calls)
+
+
+@pytest.mark.parametrize("action", ["remove", "rename"])
+def test_missing_share_root_restores_the_tree_even_with_writing_on(shared_env, action):
+    import shutil
+
+    s, d, root, _ = shared_env
+    s.shared_changes = True
+    d.put("Team/a.txt", b"one")
+    d.put("Team/sub/b.txt", b"two")
+    s.run()
+    if action == "remove":
+        shutil.rmtree(root / "Team")
+    else:
+        (root / "Team").rename(root / "Old")
+    s.run()
+    assert not d.trashed and not d.renamed
+    assert (root / "Team/sub/b.txt").read_bytes() == b"two"
+    assert (root / "Team/a.txt").read_bytes() == b"one"
+
+
+def _synced_share(tmp_path, monkeypatch):
+    web = FakeWeb(root_listing())
+    cloud = adapter(web)
+
+    def download(item, path, on_bytes):
+        path.write_bytes(b"x" * item.size)
+        on_bytes(item.size)
+
+    monkeypatch.setattr(cloud, "download", download)
+    sync = de.DriveSyncer(de.DriveState(tmp_path / "state.db"), cloud, tmp_path / "Drive", 50)
+    sync.shared_changes = True
+    return sync, web
+
+
+def test_shared_folder_deletion_never_expands_to_new_cloud_files(tmp_path, monkeypatch):
+    import shutil
+
+    sync, web = _synced_share(tmp_path, monkeypatch)
+    sync.run()
+    shutil.rmtree(sync.root / "Team/Plans")
+    original = sync.scan_local
+
+    def after_listing():
+        web.folders[PLANS.drivewsid].append({
+            "drivewsid": "FILE_IN_SHARED_FOLDER::com.apple.CloudDocs::later",
+            "docwsid": "later", "name": "collaborator", "type": "FILE", "size": 4, "etag": "6",
+        })
+        return original()
+
+    monkeypatch.setattr(sync, "scan_local", after_listing)
+    sync.run()
+    assert all(not body["items"][0]["drivewsid"].endswith("::later")
+               for url, body in web.calls if url.endswith("/deleteItems"))
+
+
+def test_delete_shared_tree_from_the_leaves_and_stop_between_requests(tmp_path, monkeypatch):
+    import shutil
+
+    sync, web = _synced_share(tmp_path, monkeypatch)
+    child = web.folders[PLANS.drivewsid].pop()
+    sub = "FOLDER_IN_SHARED_FOLDER::com.apple.CloudDocs::nested"
+    web.folders[PLANS.drivewsid].append({"drivewsid": sub, "name": "Nested", "type": "FOLDER", "etag": "6"})
+    web.folders[sub] = [child]
+    sync.run()
+    shutil.rmtree(sync.root / "Team/Plans")
+    post = web.session.post
+
+    def stop_after_first(url, **kwargs):
+        reply = post(url, **kwargs)
+        if url.endswith("/deleteItems"):
+            sync.cancel_flag.set()
+        return reply
+
+    web.session.post = stop_after_first
+    with pytest.raises(de.Cancelled):
+        sync.run()
+    deleted = [b["items"][0]["drivewsid"] for u, b in web.calls if u.endswith("/deleteItems")]
+    assert deleted == [child["drivewsid"]]
+    assert "Team/Plans" in sync.state.all()
+
+
+def test_turning_shared_changes_off_stops_an_interrupted_rename(shared_env, monkeypatch):
+    s, d, root, _ = shared_env
+    s.shared_changes = True
+    d.put("Team/a.txt", b"one")
+    s.run()
+    (root / "Team/a.txt").rename(root / "Team/b.txt")
+    with monkeypatch.context() as m:
+        m.setattr(d, "rename", lambda *a: (_ for _ in ()).throw(de.RemoteUnavailable("offline")))
+        with pytest.raises(de.RemoteUnavailable):
+            s.run()
+    assert s.state.get_meta(de.PENDING_MOVE)
+    s.shared_changes = False
+    s.run()
+    s.run()
+    assert "Team/a.txt" in d.items and not d.renamed and not d.trashed and not d.uploads
+    assert (root / "Team/b.txt").read_bytes() == b"one"
+
+
+@pytest.mark.parametrize("reply", [
+    {"items": [{"status": "NOT_ALLOWED"}]}, {"items": [{"status": "REJECTED"}]}, {"items": []},
+])
+def test_a_refused_shared_deletion_is_not_counted_as_done(reply):
+    web = FakeWeb()
+    web.session.post = lambda *a, **k: Resp(reply)
+    with pytest.raises(RuntimeError):
+        adapter(web).trash(PLANS)
+
+
+@pytest.mark.parametrize("document", [
+    {}, {"document_id": "foreign-name", "name": "different", "etag": "1"},
+    {"document_id": "unversioned"},
+])
+def test_unusable_temporary_document_never_costs_the_shared_original(tmp_path, document):
+    f = tmp_path / "notes.txt"
+    f.write_bytes(b"edited")
+    web = FakeWeb()
+    post = web.session.post
+
+    def incomplete_upload(url, **kw):
+        if "/update/shared/" in url:
+            return Resp({"results": [{"document": document}]})
+        return post(url, **kw)
+
+    web.session.post = incomplete_upload
+    deleted = []
+    with pytest.raises(RuntimeError):
+        adapter(web).upload(PLANS, f, before_register=lambda: deleted.append(f.name))
+    assert not deleted

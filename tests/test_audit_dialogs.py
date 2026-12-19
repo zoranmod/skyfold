@@ -210,6 +210,19 @@ def _pending(n_pc: int, n_cloud: int = 0, service: str = "drive"):
     return SimpleNamespace(service=service, to_pc=to_pc, to_cloud=to_cloud, names=names)
 
 
+@pytest.mark.parametrize("service", ["drive", "photos"])
+def test_recovery_information_matches_the_service(app, service):
+    from PySide6.QtWidgets import QLabel
+
+    d = dialogs.PendingDialog(_pending(0, 2, service), theme.LIGHT, limit=1)
+    try:
+        text = " ".join(label.text() for label in d.findChildren(QLabel))
+        assert ("for everyone" in text) == (service == "drive")
+        assert ("30 days" in text) == (service == "photos")
+    finally:
+        d.close()
+
+
 def test_the_whole_list_shows_every_item_the_answer_covers(app):
     pending = _pending(503)
     d = dialogs.PendingDialog(pending, theme.LIGHT, limit=50)

@@ -64,6 +64,10 @@ class DriveItem:
         """In (or the top of) a folder that another Apple ID shared with you."""
         return is_shared_id(self.drivewsid)
 
+    @property
+    def share_root(self) -> bool:
+        return str(self.drivewsid or "").split("::", 1)[0] == SHARED_ROOT
+
 
 # Kinds of items in a folder shared by another Apple ID (the first part of their drivewsid).
 SHARED_ROOT = "SHARED_FOLDER"
@@ -535,11 +539,20 @@ class ICloudDrive:
             raise _translate(exc) from exc
 
     def trash(self, item: DriveItem) -> None:
+        def check_stop() -> None:
+            from .engine import Cancelled
+
+            if getattr(self, "should_stop", None) and self.should_stop():
+                raise Cancelled()
+
         try:
-            if item.shared:
-                self._delete_shared(item)
-                return
-            resp = self.drive.move_items_to_trash(item.drivewsid, item.etag)
+            with _before_send(getattr(self.drive, "session", None), check_stop):
+                if item.shared:
+                    # Files and *empty* folders only. Never discover more items to delete here:
+                    # the engine supplies exactly the versions covered by its deletion decision.
+                    self._change_shared("/deleteItems", item, {"clientId": item.drivewsid})
+                    return
+                resp = self.drive.move_items_to_trash(item.drivewsid, item.etag)
             _check_first(resp, "items", "deletion")
         except Exception as exc:  # noqa: BLE001
             raise _translate(exc) from exc
@@ -556,7 +569,7 @@ class ICloudDrive:
         return share
 
     def _change_shared(self, route: str, item: DriveItem, entry: dict[str, Any]) -> str | None:
-        if item.drivewsid.split("::", 1)[0] == SHARED_ROOT:
+        if item.share_root:
             raise RuntimeError(Text("The top of a folder others share is left as it is"))
         if not item.etag:
             raise RuntimeError(Text("iCloud didn't give this item's version; it is tried again later"))
@@ -567,19 +580,9 @@ class ICloudDrive:
         d._raise_if_error(resp)
         first = (resp.json().get("items") or [{}])[0]
         _check_item(first, route.strip("/"))
+        if not first or (not first.get("status") and not first.get("etag") and not first.get("drivewsid")):
+            raise RuntimeError(Text("iCloud didn't confirm the change to the shared item"))
         return first.get("etag")
-
-    def _delete_shared(self, item: DriveItem) -> None:
-        """Deletes for everyone in the share. iCloud deletes only files and empty folders there:
-        a folder's contents go first, deepest first."""
-        if item.is_dir:
-            inside = self.walk(folders=[item])
-            if item.path in self.incomplete:
-                raise RuntimeError(Text("iCloud listed the folder only partly; it is deleted later"))
-            for sub_item in sorted((i for p, i in inside.items() if p != item.path),
-                                   key=lambda i: i.path.count("/"), reverse=True):
-                self._change_shared("/deleteItems", sub_item, {"clientId": sub_item.drivewsid})
-        self._change_shared("/deleteItems", item, {"clientId": item.drivewsid})
 
     def _upload_shared(self, parent: DriveItem, local: Path, on_bytes: Callable[[int], None] | None,
                        handle: Any, before_register: Callable[[], None] | None) -> tuple:
@@ -643,10 +646,14 @@ class ICloudDrive:
             etag = _check_registered(result, name)
             if before_register is not None:
                 doc = ((result or {}).get("results") or [{}])[0].get("document") or {}
-                new_id = str(doc.get("document_id") or document_id)
+                new_id = doc.get("document_id")
+                # A rename requires both the actual document id and its version. Check them
+                # *before* deleting the previous version, which is not recoverable here.
+                if not etag or not isinstance(new_id, str) or not new_id:
+                    raise RuntimeError(Text("iCloud didn't confirm the new shared file and its version"))
                 temp = DriveItem(f"{parent.path}/{name}" if parent.path else name,
                                  f"FILE_IN_SHARED_FOLDER::{zone_name}::{new_id}", new_id, zone_name,
-                                 str(doc.get("etag") or etag or ""), False, st.st_size,
+                                 etag, False, st.st_size,
                                  share_id=share, owner=owner)
                 before_register()  # the old version goes (for everyone) only now
                 etag = self._change_shared("/renameItems", temp, _shared_name(temp, final)) or etag
@@ -787,7 +794,11 @@ def _check_registered(result: Any, name: str | None = None) -> str | None:
     listed = result.get("results") if isinstance(result, dict) else None
     first = listed[0] if isinstance(listed, list) and listed and isinstance(listed[0], dict) else None
     doc = (first or {}).get("document")
-    if isinstance(doc, dict):
+    for part in (result, first, doc):
+        status = part.get("status") if isinstance(part, dict) else None
+        if isinstance(status, dict) and status.get("status_code") not in (None, 0, "0"):
+            raise RuntimeError(Text(f"iCloud refused the upload: {code(str(status.get('status_code')))}"))
+    if isinstance(doc, dict) and doc:
         given = doc.get("name")
         if name and isinstance(given, str):
             ext = doc.get("extension")
@@ -796,9 +807,6 @@ def _check_registered(result: Any, name: str | None = None) -> str | None:
                 return None  # saved under another name (the name was taken meanwhile): no version for ours
         etag = doc.get("etag")
         return etag if isinstance(etag, str) and etag else None
-    status = (first or (result if isinstance(result, dict) else {})).get("status")
-    if isinstance(status, dict) and status.get("status_code"):
-        raise RuntimeError(Text(f"iCloud refused the upload: {code(str(status.get('status_code')))}"))
     raise RuntimeError(Text("iCloud didn't confirm the uploaded file; it is tried again later"))
 
 
@@ -861,7 +869,7 @@ def _check_first(resp: Any, key: str, what: str) -> None:
 def _check_item(item: dict[str, Any], what: str) -> None:
     """Apple answers 200 for the whole request and may still refuse the one item: never take that as done."""
     status = str(item.get("status") or "").upper()
-    if item.get("errorCode") or item.get("error") or any(w in status for w in ("ERROR", "FAIL", "EXIST", "CONFLICT")):
+    if item.get("errorCode") or item.get("error") or status not in ("", "OK", "SUCCESS"):
         # only a short symbolic code is kept: Apple's free text never becomes part of the message
         why = code(item.get("errorCode")) if item.get("errorCode") else code(status)
         raise RuntimeError(Text(f"iCloud refused the {what}: {why}"))
