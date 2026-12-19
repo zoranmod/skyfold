@@ -50,13 +50,18 @@ class _Bridge(Callbacks):
     def __init__(self, worker: "SyncWorker", service: str = "app", area: str = "") -> None:
         self.w = worker
         self.owner = worker.settings.apple_id.strip().lower()
+        self.source: Callable[[], DriveSyncer | None] | None = None
         self.service = service
         self.area = area or ("drive" if service == "drive" else "")  # which part of iCloud (the activity's label)
         self._last_progress = 0.0
         self._last_status = 0.0
 
+    def _current(self) -> bool:
+        return (self.owner == self.w.settings.apple_id.strip().lower()
+                and (self.source is None or (self.w.drive is not None and self.source() is self.w.drive)))
+
     def status(self, text: str) -> None:
-        if self.owner != self.w.settings.apple_id.strip().lower():
+        if not self._current():
             return
         now = time.monotonic()
         if now - self._last_status >= 0.25:  # don't flood the UI thread
@@ -68,11 +73,11 @@ class _Bridge(Callbacks):
         # download progress arrives per 1 MB chunk; ~10 updates/s are plenty for a progress bar
         if now - self._last_progress >= 0.1 or done >= total:
             self._last_progress = now
-            if self.owner == self.w.settings.apple_id.strip().lower():
+            if self._current():
                 self.w.progress.emit(done, total, text)
 
     def activity(self, kind: str, text: str, target: str = "", count: int = 1) -> None:
-        if self.owner == self.w.settings.apple_id.strip().lower():
+        if self._current():
             self.w.log(kind, text, target, self.area, count)
 
 
@@ -427,7 +432,9 @@ class SyncWorker(QObject):
                 old.cancel_flag.set()
         self.drive = None
         self.notes = None
-        self._set_state("idle", "")
+        # _make_drive may also emit the current app status. Neither signal means that
+        # the first sync is finished: the GUI can process both before sync_now starts.
+        self._set_state("syncing", t("Checking for changes…"))
         self.syncer = Syncer(self.state, ICloudRemote(api), self.settings, _Bridge(self, area="photos"))
         self._make_drive()
         self._make_notes()
@@ -452,16 +459,39 @@ class SyncWorker(QObject):
         fp = account_key(self.settings.apple_id)
         known = self.state.get("account")
         if known and known != fp:
-            log.warning("The sync database belongs to another Apple ID; Photos and Notes start afresh")
+            log.warning("The sync database belongs to another Apple ID; starting afresh")
+            self._forget_account_views()
+            self.settings.drive_enabled = self.settings.notes_enabled = False
+            if self.drive_state is not None:
+                self.drive_state.reset()
             self.state.reset()
             self.settings.photos_upload = False
             self.settings.photos_dir_confirmed = False  # a photos folder belongs to one Apple ID: choose one
-            self._forget_account_views()
             if self.notes_state is not None:
                 self.notes_state.reset()
             self.state.clear_activity()  # the history (90 days of file names) was the other account's
             self.activityForgotten.emit()
         self.state.set("account", fp)
+
+    def _retire_drive(self) -> None:
+        """Detach the old choice without waiting on network I/O in the Drive thread."""
+        self._drive_last = 0.0
+        self._forgotten_drive_rows = {}
+        with self._drive_lock:
+            old, self.drive = self.drive, None
+            if getattr(old, "cancel_flag", None) is not None:
+                old.cancel_flag.set()
+            self._drive_retry.clear()
+            self._drive_changes.clear()
+            self._drive_deferred.clear()
+            self._drive_want_full = self._drive_once = False
+        if self.drive_state is not None:
+            self.drive_state.retire_views()
+        with self._state_lock:
+            self._drive_ui = ("idle", "")
+        if self._drive_pending:
+            self._drive_pending = None
+            self.pendingChanged.emit(self._pending)
 
     def _make_drive(self) -> None:
         s = self.settings
@@ -474,12 +504,13 @@ class SyncWorker(QObject):
         if self.drive is None or self.drive.root != Path(s.drive_dir):
             if self.drive is not None:
                 self.drive.cancel_flag.set()
-            self.drive = DriveSyncer(self.drive_state, ICloudDrive(self.api), Path(s.drive_dir),
-                                     s.delete_threshold, _Bridge(self, "drive"),
+            bridge = _Bridge(self, "drive")
+            self.drive = DriveSyncer(self.drive_state.for_sync(), ICloudDrive(self.api), Path(s.drive_dir),
+                                     s.delete_threshold, bridge,
                                      cache_file=STATE_DB.parent / "drive_cache.json")
             import weakref
 
-            source = weakref.ref(self.drive)
+            bridge.source = source = weakref.ref(self.drive)
             self.drive.on_pending = lambda cloud, pc: self._drivePendingSeen.emit(cloud, pc, source())
             self.drive.cancel_cleared_by_caller = True  # (cleared in _drive_passes, under _drive_lock)
             # whose Drive this is comes from the session actually in use, not from the settings
@@ -514,17 +545,10 @@ class SyncWorker(QObject):
         self._pending = self._drive_pending = None
         self.pendingChanged.emit(None)
         self._storage = None
-        self._storage_at = self._bookmarks_last = self._drive_last = 0.0
+        self._storage_at = self._bookmarks_last = 0.0
         self._avatar_at = 0.0
         self._notes_more = False
-        self._forgotten_drive_rows = {}
-        with self._drive_lock:
-            self._drive_retry.clear()
-            self._drive_changes.clear()
-            self._drive_deferred.clear()
-            self._drive_want_full = self._drive_once = False
-        with self._state_lock:
-            self._drive_ui = ("idle", "")
+        self._retire_drive()
 
     @Slot()
     def sign_out(self) -> None:
@@ -557,10 +581,16 @@ class SyncWorker(QObject):
         more_videos = ((settings.include_videos and not self.settings.include_videos)
                        or (settings.include_live_video and not self.settings.include_live_video))
         new_account = bool(self.settings.apple_id) and settings.apple_id.lower() != self.settings.apple_id.lower()
+        changed_drive = (settings.drive_enabled != self.settings.drive_enabled
+                         or Path(settings.drive_dir) != Path(self.settings.drive_dir)
+                         or settings.drive_folders != old_folders)
+        if new_account:
+            self._forget_account_views()
+        elif reset_drive or changed_drive:
+            self._retire_drive()
         self.settings.__dict__.update(settings.copy().__dict__)
         if new_account:
             reset_state = reset_drive = True
-            self._forget_account_views()
             # the Drive and Notes folders hold the other account's files: never sync them into this one
             self.settings.drive_enabled = False
             self.settings.notes_enabled = False
@@ -572,8 +602,6 @@ class SyncWorker(QObject):
 
         THROTTLE.rate = max(0, int(self.settings.speed_limit_mb or 0)) * 1_000_000
         _apply_upload_buffer(self.settings)
-        if settings.drive_folders != old_folders and self.drive is not None and self.drive_running():
-            self.drive.cancel_flag.set()  # the running pass still uses the old choice
         if settings.drive_folders != old_folders and self.drive_state and not reset_drive:
             # Folders no longer synced are forgotten (never deleted anywhere): if one is chosen again,
             # its files are matched up afresh instead of being taken for deletions.
@@ -600,6 +628,10 @@ class SyncWorker(QObject):
             self.state.set("last_full_scan", None)
         if reset_state and self.state:
             self.state.reset()
+            if self.syncer is not None:
+                self.syncer.cancel_flag.set()
+                self.syncer = (Syncer(self.state, self.syncer.remote, self.settings, _Bridge(self, area="photos"))
+                               if not new_account else None)
             self._pending = None
             self.pendingChanged.emit(self._drive_pending)
         if reset_drive and self.drive_state:
@@ -610,10 +642,6 @@ class SyncWorker(QObject):
                 log.warning("Couldn't remove the Drive cache: %s", exc)
             self.state.set("drive_last_sync", None)
             self.state.set("drive_first_count", None)  # a new Drive folder counts its own first sync
-            if self.drive is not None:
-                self.drive.cache = {}
-            self._drive_pending = None
-            self.pendingChanged.emit(self._pending)
         self._make_drive()
         self._make_notes()
         self._ensure_watchers()
@@ -794,7 +822,10 @@ class SyncWorker(QObject):
                         self._drive_exiting = True
                     return
             problems: list[str] = []
+            source = self.drive
             ok = self._run_drive(problems, changed)
+            if source is not self.drive:
+                continue  # another configuration may already have queued its first pass
             self._emit_stats()
             if not ok:
                 if problems:

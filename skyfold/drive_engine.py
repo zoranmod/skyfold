@@ -126,19 +126,43 @@ class DriveResult:
 class DriveState:
     def __init__(self, db_path: Path) -> None:
         self._lock = threading.RLock()
+        self._parent: DriveState | None = None
+        self._generation = 0
         self._db = sqlite3.connect(str(db_path), check_same_thread=False, isolation_level=None)
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.executescript(SCHEMA)
         if "hash" not in {r[1] for r in self._db.execute("PRAGMA table_info(drive_files)")}:
             self._db.execute("ALTER TABLE drive_files ADD COLUMN hash TEXT")  # databases from before 1.0.6
 
-    def all(self) -> dict[str, Base]:
+    def for_sync(self) -> "DriveState":
+        """A view of this connection for one choice of account, folder and selected paths."""
+        import copy
+
         with self._lock:
+            view = copy.copy(self)
+            view._parent = self
+            return view
+
+    def retire_views(self) -> None:
+        """Stop old passes touching the index before changing what the rows describe.
+        A normal Stop does not retire a view: it must still record confirmed uploads."""
+        with self._lock:
+            self._generation += 1
+
+    @contextmanager
+    def _access(self):
+        with self._lock:
+            if self._parent is not None and self._generation != self._parent._generation:
+                raise Cancelled()
+            yield
+
+    def all(self) -> dict[str, Base]:
+        with self._access():
             rows = self._db.execute("SELECT path, is_dir, etag, size, lmtime, lsize, pending, hash FROM drive_files")
             return {r[0]: Base(r[0], bool(r[1]), r[2], r[3], r[4], r[5], bool(r[6]), r[7]) for r in rows}
 
     def put(self, b: Base) -> None:
-        with self._lock:
+        with self._access():
             # A row written without a fingerprint keeps the one it had while it still describes the
             # same PC version (same size and time); a new PC version starts without one.
             self._db.execute(
@@ -149,7 +173,7 @@ class DriveState:
                  b.hash, b.path, b.lsize, b.lmtime))
 
     def drop(self, path: str) -> None:
-        with self._lock:
+        with self._access():
             # The primary key uses SQLite BINARY order. All descendants start with "/",
             # immediately before "0", so both lookups use the index even for a single leaf.
             self._db.execute("DELETE FROM drive_files WHERE path=? OR (path>=? AND path<?)",
@@ -165,12 +189,12 @@ class DriveState:
                 self.drop(path)
 
     def get_meta(self, key: str) -> str | None:
-        with self._lock:
+        with self._access():
             row = self._db.execute("SELECT value FROM drive_meta WHERE key=?", (key,)).fetchone()
         return row[0] if row else None
 
     def set_meta(self, key: str, value: str | None) -> None:
-        with self._lock:
+        with self._access():
             if value is None:
                 self._db.execute("DELETE FROM drive_meta WHERE key=?", (key,))
             else:
@@ -178,16 +202,16 @@ class DriveState:
 
     def meta_items(self, prefix: str) -> dict[str, str]:
         """key -> value of every meta entry whose key starts with prefix and that has a value."""
-        with self._lock:
+        with self._access():
             return dict(meta_rows(self._db, "drive_meta", prefix))
 
     def drop_one(self, path: str) -> None:
         """Forget only this row, not what is below it."""
-        with self._lock:
+        with self._access():
             self._db.execute("DELETE FROM drive_files WHERE path=?", (path,))
 
     def stats(self) -> dict[str, int]:
-        with self._lock:
+        with self._access():
             files, size = self._db.execute(
                 "SELECT COUNT(*), COALESCE(SUM(lsize), 0) FROM drive_files WHERE is_dir=0").fetchone()
         return {"files": files, "bytes": size}
@@ -203,7 +227,7 @@ class DriveState:
     @contextmanager
     def transaction(self):
         """Everything inside is written together or not at all (also when the process dies)."""
-        with self._lock, write_transaction(self._db, immediate=True):
+        with self._access(), write_transaction(self._db, immediate=True):
             yield
 
 
@@ -1170,6 +1194,7 @@ class DriveSyncer:
 
         if res.uploaded:
             res.followup = True
+        self._check_cancel()
         self._save_cache()
         self._report_transfers(res)
         self.state_set_last_sync()
