@@ -33,12 +33,11 @@ log = logging.getLogger("skyfold")
 
 
 def setup_logging() -> None:
-    try:
-        migrate_private_files()
-    except OSError:
-        pass
+    migrate_private_files()
     LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
-    handler = RotatingFileHandler(LOG_FILE, maxBytes=1_000_000, backupCount=2, encoding="utf-8")
+    # Open on emit: a temporary sharing violation is handled by logging, and
+    # the next message tries again without blocking startup or losing the filter.
+    handler = RotatingFileHandler(LOG_FILE, maxBytes=1_000_000, backupCount=2, encoding="utf-8", delay=True)
     handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
     handler.addFilter(_RedactEmails())  # Apple's error texts can contain the Apple ID: keep it out of the log
     root = logging.getLogger()
@@ -46,6 +45,20 @@ def setup_logging() -> None:
     root.addHandler(handler)
     for noisy in ("urllib3", "pyicloud", "watchdog"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
+
+
+def _prepare_profile() -> bool:
+    """Don't open an empty sync database when the private folder couldn't be prepared."""
+    while True:
+        try:
+            setup_logging()
+            return True
+        except OSError:
+            if ask(None, APP_NAME,
+                   t("Skyfold could not prepare its local data folder. Sync has not started. "
+                     "Check folder permissions and free disk space, then try again."),
+                   detail=str(LOG_FILE.parent), yes=t("Try again"), no=t("Close")) != QMessageBox.Yes:
+                return False
 
 
 _CRASH_FILE = None  # kept open: Python writes to it when the program itself crashes
@@ -1599,7 +1612,8 @@ def main() -> int:
         server.setSocketOptions(QLocalServer.UserAccessOption)  # only this Windows user may talk to it
     listen_error = "" if server.listen(instance) else server.errorString()
 
-    setup_logging()
+    if not _prepare_profile():
+        return 0
     setup_crash_log()
     from . import netpolicy
 

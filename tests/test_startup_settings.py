@@ -1,7 +1,11 @@
 """Startup must never turn a short read failure into a reset of an existing profile."""
 
+import errno
 import json
+import logging
 import os
+import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -20,14 +24,11 @@ def original():
     return settings
 
 
-@pytest.mark.skipif(os.name != "nt", reason="Windows sharing modes")
-def test_a_windows_sharing_violation_is_not_a_new_profile(monkeypatch):
+@contextmanager
+def locked(path):
     import ctypes
     from ctypes import wintypes
 
-    expected = original()
-    path = config.SETTINGS_FILE
-    data = path.read_bytes()
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     new_handle = kernel.CreateFileW
     new_handle.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
@@ -35,14 +36,106 @@ def test_a_windows_sharing_violation_is_not_a_new_profile(monkeypatch):
     new_handle.restype = wintypes.HANDLE
     kernel.CloseHandle.argtypes = [wintypes.HANDLE]
     kernel.CloseHandle.restype = wintypes.BOOL
-    prompts, _ = answer(monkeypatch, app.QMessageBox.No)
     handle = new_handle(str(path), 0x80000000, 0, None, 3, 0, None)  # read, exclusive, existing
     assert handle and handle != wintypes.HANDLE(-1).value
     try:
-        assert app._startup_settings() is None and len(prompts) == 1
+        yield
     finally:
         assert kernel.CloseHandle(handle)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows sharing modes")
+def test_a_windows_sharing_violation_is_not_a_new_profile(monkeypatch):
+    expected = original()
+    path = config.SETTINGS_FILE
+    data = path.read_bytes()
+    prompts, _ = answer(monkeypatch, app.QMessageBox.No)
+    with locked(path):
+        assert app._startup_settings() is None and len(prompts) == 1
     assert app._startup_settings() == expected and path.read_bytes() == data
+
+
+@pytest.mark.parametrize("older_profile", [False, True])
+@pytest.mark.parametrize("error", [PermissionError, OSError])
+def test_cannot_create_probe_does_not_select_another_profile(monkeypatch, older_profile, error):
+    expected = original()
+    portable = config.DATA_DIR
+    private = config.PRIVATE_DIR / "data"
+    if older_profile:
+        private.mkdir()
+        (private / "settings.json").write_text(
+            '{"apple_id":"other@example.invalid","paused":false,"drive_enabled":true}', encoding="utf-8")
+
+    def full(*args, **kw):
+        raise error(errno.EACCES if error is PermissionError else errno.ENOSPC, "write test failed")
+
+    monkeypatch.setattr(tempfile, "mkstemp", full)
+    selected = config._data_dir()
+    monkeypatch.setattr(config, "DATA_DIR", selected)
+    monkeypatch.setattr(config, "SETTINGS_FILE", selected / "settings.json")
+    assert app._startup_settings() == expected
+    assert selected == portable
+
+
+def test_new_read_only_install_can_still_use_the_private_folder(monkeypatch):
+    def readonly(*args, **kw):
+        raise PermissionError(errno.EACCES, "program folder is read-only")
+
+    monkeypatch.setattr(tempfile, "mkstemp", readonly)
+    assert config._data_dir() == config.PRIVATE_DIR / "data"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows sharing modes")
+def test_locked_log_is_optional_and_recovers_with_redaction(tmp_path, monkeypatch):
+    path = tmp_path / "application.log"
+    path.write_text("already present\n", encoding="utf-8")
+    monkeypatch.setattr(app, "LOG_FILE", path)
+    monkeypatch.setattr(app, "migrate_private_files", lambda: None)
+    root = logging.Logger("skyfold.synthetic")
+    monkeypatch.setattr(app, "logging", SimpleNamespace(
+        getLogger=lambda name=None: logging.Logger(name) if name else root,
+        Formatter=logging.Formatter, INFO=logging.INFO, WARNING=logging.WARNING))
+    monkeypatch.setattr(logging, "raiseExceptions", False)
+    try:
+        with locked(path):
+            app.setup_logging()
+            root.info("attempt with file busy")
+        root.info("second attempt for synthetic@example.invalid")
+    finally:
+        for handler in root.handlers:
+            handler.close()
+    saved = path.read_text(encoding="utf-8")
+    assert saved.startswith("already present\n") and "second attempt" in saved
+    assert "synthetic@example.invalid" not in saved and "<apple-id>" in saved
+
+
+def test_unfinished_migration_reaches_the_startup_prompt(tmp_path, monkeypatch):
+    def unavailable():
+        raise OSError(errno.ENOSPC, "cannot create the private folder")
+
+    monkeypatch.setattr(app, "migrate_private_files", unavailable)
+    monkeypatch.setattr(app, "LOG_FILE", tmp_path / "private" / "skyfold.log")
+    prompts, _ = answer(monkeypatch, app.QMessageBox.No)
+    assert not app._prepare_profile()
+    assert len(prompts) == 1 and prompts[0][1]["detail"] == str(app.LOG_FILE.parent)
+    assert not app.LOG_FILE.parent.exists()
+
+
+@pytest.mark.parametrize("retry", [False, True])
+def test_inaccessible_profile_must_not_be_skipped_on_startup(monkeypatch, retry):
+    calls = []
+    original_error = OSError(errno.ENOSPC, "private folder unavailable")
+
+    def prepare():
+        calls.append(1)
+        if len(calls) == 1:
+            raise original_error
+
+    monkeypatch.setattr(app, "setup_logging", prepare)
+    prompts, _ = answer(monkeypatch, app.QMessageBox.Yes if retry else app.QMessageBox.No)
+    assert app._prepare_profile() is retry
+    assert len(calls) == 1 + int(retry)
+    assert len(prompts) == 1 and "Sync has not started" in prompts[0][0][2]
 
 
 def answer(monkeypatch, choice):

@@ -74,8 +74,19 @@ STATE_DB = PRIVATE_DIR / "state.sqlite3"
 LOG_FILE = PRIVATE_DIR / "skyfold.log"
 
 
+def _missing(p: Path) -> bool:
+    """Known not to exist. A file that couldn't be looked at is not missing."""
+    try:
+        os.lstat(p)
+    except (FileNotFoundError, NotADirectoryError):
+        return True
+    except OSError:
+        return False
+    return False
+
+
 def _data_dir() -> Path:
-    """Settings next to the app (portable), unless that folder can't be written (Program Files…)."""
+    """Use the portable settings if present. Only probe where to create a new profile."""
     if store.packaged():  # (a package's install folder is read-only: not even tried)
         return PRIVATE_DIR / "data"
     here = APP_DIR / "data"
@@ -83,6 +94,10 @@ def _data_dir() -> Path:
     test_data = os.environ.get("_SKYFOLD_TEST_DATA_DIR")
     if test_data and not getattr(sys, "frozen", False):
         here = Path(test_data)
+    if not _missing(here / "settings.json"):
+        # A failed write probe (e.g. disk full) must never select another account,
+        # unpause sync or turn updates back on. Startup handles unreadable settings.
+        return here
     try:
         here.mkdir(parents=True, exist_ok=True)
         import tempfile
@@ -133,17 +148,6 @@ def save_text(path: Path, text: str) -> None:
         except OSError:
             pass
         raise
-
-
-def _missing(p: Path) -> bool:
-    """Known not to exist. A file that couldn't be looked at is not missing."""
-    try:
-        os.lstat(p)
-    except (FileNotFoundError, NotADirectoryError):
-        return True
-    except OSError:
-        return False
-    return False
 
 
 def _copy_new(src: Path, dst: Path) -> bool:
