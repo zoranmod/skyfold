@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -24,6 +23,7 @@ from PySide6.QtGui import QColor, QFont, QPainter
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QSizePolicy, QToolButton,
                                QVBoxLayout, QWidget)
 
+from ..config import save_text
 from ..i18n import t
 from ..worker import fmt_time
 from .glow import GlowTile
@@ -54,18 +54,25 @@ class NoticeLog:
     """The notifications, newest first. With a file they are kept there (on this PC only, beside the sync
     database) and read again at the next start: a restart or an update no longer empties the bell."""
 
-    def __init__(self, path: Path | None = None) -> None:
+    def __init__(self, path: Path | None = None, *, owner: str = "", accept_legacy: Callable[[], bool] | None = None) -> None:
         self.items: list[Notice] = []
         self.unseen = 0  # came since the list was last shown
         self._listeners: list[Callable[[], None]] = []
         self.path = path
-        self._load()
+        self.owner = owner
+        self._load(accept_legacy)
 
-    def _load(self) -> None:
+    def _load(self, accept_legacy: Callable[[], bool] | None) -> None:
         if self.path is None:
             return
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
+            legacy = "owner" not in data
+            if legacy and accept_legacy is not None:
+                if not accept_legacy():
+                    return
+            elif data.get("owner", "") != self.owner:
+                return
             from ..i18n import from_record
 
             def said(n, key) -> str:
@@ -81,21 +88,26 @@ class NoticeLog:
             unseen = max(0, min(int(unseen), len(items))) if isinstance(unseen, int) else 0
         except FileNotFoundError:
             return
-        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError) as exc:
             log.info("Notifications list not read: %s", exc.__class__.__name__)
             return
         self.items = items
         self.unseen = unseen
+        if legacy and self.owner:
+            self._save()
+
+    def change_owner(self, owner: str) -> None:
+        if self.owner != owner:
+            self.owner = owner
+            self.clear()
 
     def _save(self) -> None:
         if self.path is None:
             return
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.path.with_name(self.path.name + ".tmp")
-            tmp.write_text(json.dumps({"items": [asdict(n) for n in self.items], "unseen": self.unseen}),
-                           encoding="utf-8")
-            os.replace(tmp, self.path)
+            save_text(self.path, json.dumps({"owner": self.owner, "items": [asdict(n) for n in self.items],
+                                             "unseen": self.unseen}))
         except OSError as exc:
             log.info("Notifications list not saved: %s", exc.__class__.__name__)
 

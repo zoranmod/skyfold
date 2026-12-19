@@ -1210,6 +1210,7 @@ class SettingsDialog(_Dialog):
 
     GLASS = True
 
+    signIn = Signal()
     signOut = Signal()
     restoreExcluded = Signal()
     checkUpdates = Signal()
@@ -1768,24 +1769,28 @@ class SettingsDialog(_Dialog):
         self._setting(win, "globe", t("Language"), t("Skyfold restarts to show it."), self._wide(self.lang))
 
         acc = self._group(lay, t("Account"))
-        out = QPushButton(t("Sign out"))
-        out.setAccessibleName(t("Sign out"))  # (not the row's title, the Apple ID)
-        out.setAccessibleDescription(self.s.apple_id or "")
-        out.setObjectName("Danger")
-        out.setEnabled(bool(self.s.apple_id))
-        out.clicked.connect(self._sign_out)
+        account = "" if auth.signed_out() else self.s.apple_id or ""
+        out = QPushButton(t("Sign out") if account else t("Sign in"))
+        out.setAccessibleName(out.text())
+        out.setAccessibleDescription(account)
+        if account:
+            out.setObjectName("Danger")
+            out.clicked.connect(self._sign_out)
+        else:
+            out.clicked.connect(self.close)
+            out.clicked.connect(lambda: self.signIn.emit())
         from .settings_parts import ElidedLabel
 
-        who = ElidedLabel(self.s.apple_id or t("Not signed in"))  # (a long Apple ID never widens the tab)
+        who = ElidedLabel(account or t("Not signed in"))  # (a long Apple ID never widens the tab)
         who.setObjectName("RowLabel")
         row = self._setting(acc, "cloud", who,
-                            t("Forgets this PC's sign-in to iCloud. Your files stay where they are."), out)
+                            t("Forgets this PC's sign-in to iCloud. Your files stay where they are.")
+                            if account else t("Sign in to iCloud"), out)
         from .. import avatar
         from .settings_parts import Avatar
 
-        who = self.s.apple_id or ""
-        picture = avatar.path_for(who) if who else None  # the Apple ID's round picture, or its first letter
-        row.layout().insertWidget(0, Avatar(who or "?", 32, str(picture) if picture and picture.exists() else None),
+        picture = avatar.path_for(account) if account else None
+        row.layout().insertWidget(0, Avatar(account or "?", 32, str(picture) if picture and picture.exists() else None),
                                   0, Qt.AlignVCenter)
         lay.addStretch(1)
 

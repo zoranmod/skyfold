@@ -1272,6 +1272,14 @@ class Flyout(QWidget):
     def set_account(self, apple_id: str) -> None:
         from PySide6.QtGui import QFontMetrics
 
+        current = (apple_id or "").strip().lower()
+        if current and getattr(self, "_shown_account", "") not in ("", current):
+            # Do not wait for the worker to finish an old slow request before
+            # switching the panel's data along with its account label.
+            self.forget_activity()
+            self.set_pending(None)
+            self.set_stats({})
+        self._shown_account = current
         text = apple_id or t("Not signed in")
         self.account.setText(QFontMetrics(self.account.font()).elidedText(text, Qt.ElideMiddle, 170))
         from .safe_text import plain_tip

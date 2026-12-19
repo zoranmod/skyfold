@@ -603,6 +603,7 @@ DE: dict[str, str] = {
     'Tray icon': 'Symbol im Infobereich',
     'Finish signing in': 'Anmeldung abschließen',
     "Couldn't open File Explorer. Try again.": 'Der Datei-Explorer konnte nicht geöffnet werden. Versuche es erneut.',
+    "Couldn't open the folder. Check that it is available: {path}": 'Der Ordner konnte nicht geöffnet werden. Prüfe, ob er verfügbar ist: {path}',
     "Couldn't delete all diagnostic files. Close any open copies and try again.": 'Nicht alle Diagnosedateien konnten gelöscht werden. Schließe geöffnete Dateien und versuche es erneut.',
     "Apple accepted your sign-in. Skyfold couldn't save it on this PC. Check free disk space and try again.": 'Apple hat die Anmeldung bestätigt. Skyfold konnte sie auf diesem PC nicht speichern. Prüfe den freien Speicherplatz und versuche es erneut.',
     'Try again': 'Erneut versuchen',

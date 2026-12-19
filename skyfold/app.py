@@ -20,6 +20,7 @@ from .config import (APP_ID, APP_NAME, VERSION, LOG_FILE, Settings, migrate_priv
 from .i18n import t
 from .ui import theme
 from .ui.dialogs import ask, inform, warn
+from .state import account_key
 from .ui.dialogs import FindMyDialog, FolderSetupDialog, LoginDialog, PendingDialog, SettingsDialog, UpdateDialog
 from .ui.flyout import STATE_TITLES, Flyout
 from .ui.glow import animations_on
@@ -291,6 +292,42 @@ def _may_read_library(controller) -> bool:
         return False  # the owner cannot be verified while the database is unavailable
 
 
+def _notice_log(apple_id: str) -> NoticeLog:
+    """An old bell file may outlive a failed Clear, a sign-out or portable settings."""
+    from contextlib import closing
+
+    from . import config
+
+    owner = account_key(apple_id) if apple_id and not auth.signed_out() else ""
+
+    def accepted() -> bool:
+        # Only the first read of an earlier release's unmarked file needs this check.
+        if not owner:
+            return False
+        try:
+            uri = config.STATE_DB.resolve().as_uri() + "?mode=ro"
+            with closing(sqlite3.connect(uri, uri=True, timeout=0)) as db:
+                return db.execute("SELECT value FROM meta WHERE key='account'").fetchone() == (owner,)
+        except (OSError, sqlite3.Error):
+            return False
+
+    return NoticeLog(config.PRIVATE_DIR / "notifications.json", owner=owner, accept_legacy=accepted)
+
+
+def _ui_api(controller):
+    """A completed sign-in can precede the worker's handover by a whole slow request."""
+    if auth.signed_out():
+        return None
+    api = getattr(controller, "_login_api", None) or getattr(controller.worker, "api", None)
+    if api is None or not auth.is_current(api):
+        return None
+    name = getattr(api, "account_name", None)
+    settings = getattr(controller, "settings", None)
+    if name and settings is not None and account_key(str(name)) != account_key(settings.apple_id or ""):
+        return None
+    return api
+
+
 def _load_icloud_library() -> None:
     """Import the iCloud library (pyicloud and pydantic, which loads a compiled module) on the UI
     thread before the worker starts. Otherwise the worker thread imports it while the UI thread is
@@ -372,9 +409,7 @@ class Controller(QObject):
         self.toasts = Toasts(self.c, anchor=self.tray.geometry)  # Skyfold's own notification cards
         # the notifications, for the panel's bell: kept beside the sync database, so a restart or an
         # update doesn't empty the list (Clear, or signing out, does)
-        from . import config as _config
-
-        self.notices = NoticeLog(_config.PRIVATE_DIR / "notifications.json")
+        self.notices = _notice_log(self.settings.apple_id)
         self.flyout.attach_notices(self.notices, self._notice_action)
 
         self.anim = QTimer()
@@ -757,8 +792,13 @@ class Controller(QObject):
     # actions --------------------------------------------------------------------
     def open_folder(self, which: str = "photos") -> None:
         p = Path({"drive": self.settings.drive_dir, "notes": self.settings.notes_dir}.get(which, self.settings.photos_dir))
-        p.mkdir(parents=True, exist_ok=True)
-        QDesktopServices.openUrl(QUrl.fromLocalFile(str(p)))
+        try:
+            p.mkdir(parents=True, exist_ok=True)
+            if QDesktopServices.openUrl(QUrl.fromLocalFile(str(p))):
+                return
+        except (OSError, ValueError):
+            pass
+        warn(None, APP_NAME, t("Couldn't open the folder. Check that it is available: {path}", path=p))
 
     def _on_service(self, which: str) -> None:
         """Click on a service row: open its folder, or Settings when the service is off."""
@@ -766,7 +806,7 @@ class Controller(QObject):
             self.open_settings(page="drive")
         elif which == "notes":
             self.open_notes()
-        elif which == "photos" and self.settings.photos_window and self.settings.apple_id and not auth.signed_out():
+        elif which == "photos" and self.settings.photos_window:
             self.open_photos()
         else:
             self.open_folder(which)
@@ -821,7 +861,6 @@ class Controller(QObject):
         if root != Path(self.worker.settings.photos_dir) or not self.worker.settings.photos_dir_confirmed:
             return None
         from .engine import photo_owner
-        from .state import account_key
 
         state = self.worker.state
         try:
@@ -992,15 +1031,16 @@ class Controller(QObject):
             self.settings = candidate
             if changed:
                 _close_stale_settings(self)
+                self._pending = None
+            notices = getattr(self, "notices", None)
+            if notices is not None:
+                notices.change_owner(account_key(apple_id))
             if switching:
                 from . import avatar, netdiag
 
                 netdiag.stop()  # consent to record requests belongs to the previous sign-in
                 avatar.forget(previous.apple_id)
                 Controller._drop_bookmarks_copy(self)  # the other account's bookmarks: never this one's
-                notices = getattr(self, "notices", None)
-                if notices is not None:
-                    notices.clear()  # the bell's list was about the other account
                 toasts = getattr(self, "toasts", None)
                 if toasts is not None:
                     toasts.close_all()
@@ -1046,9 +1086,16 @@ class Controller(QObject):
         log.info("Sign-in window opened")
 
     def open_settings(self, page: int | str = 0) -> None:
-        dlg = SettingsDialog(self.settings, self.c,
-                             storage=None if auth.signed_out() else getattr(self.worker, "_storage", None),
-                             get_api=lambda: None if auth.signed_out() else self.worker.api)
+        from shiboken6 import isValid
+
+        old = self._dialogs.get("settings")
+        if old is not None and isValid(old) and old.isVisible():
+            old.show_page(page)
+            self._show_dialog("settings", old)
+            return
+        api = _ui_api(self)
+        storage = getattr(self.worker, "_storage", None) if api is not None and api is self.worker.api else None
+        dlg = SettingsDialog(self.settings, self.c, storage=storage, get_api=lambda: _ui_api(self))
         dlg.show_page(page)
         dlg.checkUpdates.connect(lambda: self.check_updates(True))
         opened_for = (self.settings.apple_id or "").lower()
@@ -1114,6 +1161,7 @@ class Controller(QObject):
                 QTimer.singleShot(0, self, self._offer_restart)
 
         dlg.changed.connect(saved)
+        dlg.signIn.connect(lambda: self.open_login())
         dlg.signOut.connect(self.sign_out)
         dlg.restoreExcluded.connect(lambda: self.req.restoreExcluded.emit())
         self._show_dialog("settings", dlg)
@@ -1194,7 +1242,7 @@ class Controller(QObject):
         from . import netdiag
 
         netdiag.stop()  # connection diagnostics end with the account
-        self.notices.clear()  # and the notifications about it
+        self.notices.change_owner("")  # and the notifications about it
         self.toasts.close_all()  # (on screen too)
         from . import avatar
 
@@ -1264,8 +1312,7 @@ class Controller(QObject):
         if old is not None and isValid(old) and old.isVisible():
             self._show_dialog("findmy", old)
             return
-        dlg = FindMyDialog(self.c, lambda: None if auth.signed_out() else
-                           (getattr(self, "_login_api", None) or self.worker.api))
+        dlg = FindMyDialog(self.c, lambda: _ui_api(self))
 
         def again() -> None:
             self._find_my_after_login = True
