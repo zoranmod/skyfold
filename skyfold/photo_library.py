@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
 
-from .engine import ALBUMS_DIR, FileVersion, file_version, inside_root
+from .engine import ALBUMS_DIR, FileVersion, file_version, inside_root, read_photo_marker
 
 RECENT_DAYS = 30
 
@@ -145,6 +145,22 @@ def load(state, root: Path) -> list[PhotoItem]:
         out.append(it)
     out.sort(key=lambda it: (it.date, it.asset_id))
     return out
+
+
+def matches_owner(state, root: Path, owner: str) -> bool:
+    """False for a different library. A busy DB or inaccessible volume raises for a later poll."""
+    if state.get("account") != owner:
+        return False
+    library = state.get("library")
+    if not library:
+        return False
+    try:
+        return read_photo_marker(root) == (owner, library)
+    except FileNotFoundError:
+        root.stat()  # a disconnected drive is not evidence of an unmarked folder
+        return False
+    except UnicodeError:
+        return False
 
 
 def fingerprint(state) -> tuple:

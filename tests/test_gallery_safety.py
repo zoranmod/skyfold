@@ -1,8 +1,10 @@
 """Offline gallery checks with generated images in a pytest folder only."""
 
 import os
+import sqlite3
 import threading
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -89,6 +91,196 @@ def test_losing_the_library_also_hides_the_viewer(qapp, made_up):
     w.source = lambda: None
     w.reload()
     assert w.closed and not w.viewer_items and w.picture.pm is None
+
+
+def _owned_window(qapp, made_up):
+    from skyfold import app
+    from skyfold.config import Settings
+    from skyfold.state import account_key
+    from skyfold.ui import theme
+
+    state, root = made_up
+    settings = Settings(apple_id="gallery@example.invalid", photos_dir=str(root), photos_dir_confirmed=True)
+    owner = account_key(settings.apple_id)
+    state.set("account", owner)
+    state.set("library", "one")
+    marker = root / engine.OWNER_FILE
+    marker.write_text(f"{owner} one", encoding="utf-8")
+    worker = SimpleNamespace(settings=settings.copy(), state=state)
+    host = SimpleNamespace(settings=settings, worker=worker, _dialogs={}, c=theme.DARK,
+                           _ask_favorites=lambda *args: None)
+    host._photos_source = lambda: app.Controller._photos_source(host)
+
+    def show(name, win):
+        host._dialogs[name] = win
+        win.show()
+
+    host._show_dialog = show
+    app.Controller.open_photos(host)
+    w = host._dialogs["photos"]
+    w._poll.stop()
+    assert pump(qapp, lambda: len(w.by_id) == 30)
+    return w, marker
+
+
+@pytest.mark.parametrize("problem", ["marker", "account", "library", "sleeping"])
+def test_gallery_poll_keeps_a_verified_view_on_transient_errors(qapp, made_up, monkeypatch, problem):
+    state, _ = made_up
+    w, marker = _owned_window(qapp, made_up)
+    try:
+        w.open_viewer(1)
+        previous = w.viewer_items
+        w._deleting = True
+        original, get = Path.open, state.get
+
+        def locked(path, *args, **kwargs):
+            if path == marker and problem in ("marker", "sleeping"):
+                if problem == "sleeping":
+                    raise OSError("device not ready")
+                raise PermissionError("marker locked")
+            return original(path, *args, **kwargs)
+
+        def busy(key, *args):
+            if problem == key:
+                raise sqlite3.OperationalError("database busy")
+            return get(key, *args)
+
+        with monkeypatch.context() as m:
+            m.setattr(Path, "open", locked)
+            m.setattr(state, "get", busy)
+            w.reload()
+            assert pump(qapp, lambda: not w._loading)
+            assert not w.closed and w.viewer_items is previous and not w._cancel_deletes.is_set()
+            assert w.source() is None  # no permission for a new deletion
+        w._deleting = False
+        state.add_album_link("Albums/After/IMG_103.JPG", "A3")
+        w.reload(now=True)
+        assert pump(qapp, lambda: "After" in w.by_id["A3"].albums)
+        marker.write_text("someone-else another-library", encoding="utf-8")
+        w.reload()
+        assert pump(qapp, lambda: w.closed)
+        assert not w.viewer_items and w._cancel_deletes.is_set()
+    finally:
+        if not w.closed:
+            w.close()
+
+
+def test_ownership_and_revision_checks_do_not_block_the_ui_thread(qapp, made_up, monkeypatch):
+    state, _ = made_up
+    w, marker = _owned_window(qapp, made_up)
+    reads = []
+    original, get, revision = Path.open, state.get, state.library_fingerprint
+
+    def record(fn, *args, **kwargs):
+        reads.append(threading.get_ident())
+        return fn(*args, **kwargs)
+
+    def opened(path, *args, **kwargs):
+        if path == marker:
+            return record(original, path, *args, **kwargs)
+        return original(path, *args, **kwargs)
+
+    try:
+        monkeypatch.setattr(Path, "open", opened)
+        monkeypatch.setattr(state, "get", lambda *a: record(get, *a))
+        monkeypatch.setattr(state, "library_fingerprint", lambda: record(revision))
+        w.reload(now=True)
+        assert pump(qapp, lambda: not w._loading)
+        assert len(reads) >= 4 and threading.get_ident() not in reads
+    finally:
+        w.close()
+
+
+def test_missing_volume_waits_but_a_confirmed_missing_owner_closes(qapp, made_up, monkeypatch):
+    w, marker = _owned_window(qapp, made_up)
+    marker.unlink()
+    stat = Path.stat
+
+    def offline(path, *args, **kw):
+        if path == marker.parent:
+            raise FileNotFoundError("volume disconnected")
+        return stat(path, *args, **kw)
+
+    try:
+        with monkeypatch.context() as m:
+            m.setattr(Path, "stat", offline)
+            w.reload()
+            assert pump(qapp, lambda: not w._loading)
+            assert not w.closed and w.source() is None
+        w.reload()
+        assert pump(qapp, lambda: w.closed)
+        assert not w.items and w._cancel_deletes.is_set()
+    finally:
+        if not w.closed:
+            w.close()
+
+
+def test_sign_out_while_reading_cannot_redisplay_the_library(qapp, made_up, monkeypatch):
+    from skyfold.ui import photos_window as pw
+
+    state, _ = made_up
+    w, _ = _owned_window(qapp, made_up)
+    entered, release = threading.Event(), threading.Event()
+    readers = []
+    load = photo_library.load
+
+    def slow(*args):
+        readers.append(threading.current_thread())
+        items = load(*args)
+        entered.set()
+        release.wait(5)
+        return items
+
+    monkeypatch.setattr(photo_library, "load", slow)
+    try:
+        state.add_album_link("Albums/After/IMG_103.JPG", "A3")
+        w.reload(now=True)
+        assert pump(qapp, entered.is_set)
+        w.reload(now=True)  # coalesced, never a second simultaneous read
+        w.clear()
+        qapp.processEvents()
+    finally:
+        release.set()
+        for reader in readers:
+            reader.join(5)
+        if not w.closed:
+            w.close()
+    qapp.processEvents()
+    assert len(readers) == 1 and not readers[0].is_alive()
+    assert not w.items and not w.by_id and not pw._WARM
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows exclusive file handle")
+def test_windows_sharing_violation_does_not_cancel_a_gallery_delete(qapp, made_up, monkeypatch):
+    from tests.test_startup_settings import locked
+
+    w, marker = _owned_window(qapp, made_up)
+    started, release, finished = threading.Event(), threading.Event(), threading.Event()
+    cancelled = []
+
+    def deleting(state, root, ids, **kwargs):
+        started.set()
+        release.wait(5)
+        cancelled.append(kwargs["cancelled"]())
+        finished.set()
+        return ids, []
+
+    monkeypatch.setattr(engine, "delete_on_pc", deleting)
+    _answer_delete(monkeypatch)["delete"] = True
+    try:
+        w.delete_items([w.by_id["A3"]])
+        assert pump(qapp, started.is_set)
+        with locked(marker):
+            w.reload(now=True)
+            assert pump(qapp, lambda: not w._loading)
+            assert not w.closed and w._deleting and w.source() is None
+        release.set()
+        assert pump(qapp, lambda: finished.is_set() and not w._deleting)
+        assert cancelled == [False] and "A3" not in w.by_id
+    finally:
+        release.set()
+        if not w.closed:
+            w.close()
 
 
 def test_sign_out_stops_a_large_delete_between_photos(made_up, monkeypatch):

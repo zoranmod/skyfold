@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import os
+import sqlite3
 import subprocess
 import threading
 import time
@@ -1397,6 +1398,9 @@ def drop_warm() -> None:
 
 
 # --- the window ------------------------------------------------------------------------------------
+_WRONG_LIBRARY = object()
+
+
 class _Bridge(QObject):
     """Results of work done off the window's thread, delivered on it."""
 
@@ -1414,13 +1418,16 @@ class PhotosWindow(LibraryDialog):
     zoom_level = ZOOM_DEFAULT
     sidebar_open = True
 
-    def __init__(self, palette: dict[str, str], source, settings) -> None:
+    def __init__(self, palette: dict[str, str], source, settings, *, context=None) -> None:
         super().__init__(t("Photos") + " – Skyfold")
         self.setWindowFlags(self.windowFlags() | Qt.WindowMaximizeButtonHint)
         self.setMinimumSize(520, 420)  # (narrower than the sidebar needs: it then steps aside, see NARROW)
         self.setAttribute(Qt.WA_DeleteOnClose)
         self.c = palette
         self.source = source
+        self._context = context  # capture the selection without reading the database or folder
+        self._load_context = None
+        self._reload_requested = False
         self.settings = settings  # callable: Skyfold's current settings
         self.items: list[lib.PhotoItem] = []
         self.by_id: dict[str, lib.PhotoItem] = {}
@@ -1459,13 +1466,7 @@ class PhotosWindow(LibraryDialog):
         self.thumbs = Thumbs(self.loader, self._on_screen)
         self._arrived: set[str] = set()  # pictures that came since the last repaint
         self._signed_out = False
-        try:
-            src = source()
-        except Exception:  # noqa: BLE001
-            src = None
-        self._root = str(src[1]) if src else None
-        if self._root:
-            _take_warm(self._root, self.thumbs)
+        self._root = None  # take warm pictures only after a successful ownership check
         self._repaint = QTimer(self, singleShot=True, interval=30)
         self._repaint.timeout.connect(self._repaint_now)
 
@@ -1959,59 +1960,76 @@ class PhotosWindow(LibraryDialog):
         self._toast_timer.start()
 
     # --- data ----------------------------------------------------------------------------------
+    def _selection(self):
+        if self._context is not None:
+            return self._context()
+        src = self.source()  # callers supplying an already verified local library
+        return (*src, None) if src else None
+
+    def _lost_library(self) -> None:
+        if self._root is not None:
+            self.clear()  # the viewer and its pictures must go, too
+        else:
+            self.items, self.by_id = [], {}
+            self._fingerprint = None
+            self._show_set()
+
     def reload(self, now: bool = False) -> None:
         """Read the library again if it changed: off this thread (a big library takes a moment), and
         while the sync is adding photos at most every RELOAD_GAP seconds."""
         if self.closed:
             return
-        src = self.source()
-        if src is None:
-            if self._root is not None:
-                self.clear()  # the viewer and its pictures must go, too
-                return
-            self.items, self.by_id = [], {}
-            self._fingerprint = None
-            self._show_set()
+        selection = self._selection()
+        if selection is None or (self._root is not None and selection != self._load_context):
+            self._lost_library()
             return
-        state, root = src
-        if self._root is not None and self._root != str(root):
-            self.clear()  # never mix two libraries or keep their thumbnails together
+        if self._loading:
+            self._reload_requested |= now
             return
-        self._root = str(root)
-        try:
-            fp = (str(root), lib.fingerprint(state))
-        except Exception:  # noqa: BLE001
-            log.warning("The Photos window couldn't read the photo list", exc_info=True)
-            return
-        changed = fp != self._fingerprint
-        if self._loading or (not changed and not self._gone_paths):
-            return
-        if self._fingerprint is not None and not now and time.monotonic() - self._loaded_at < self.RELOAD_GAP:
-            return  # (the poll comes back)
+        self._load_context = selection
+        state, root, owner = selection
+        previous = self._fingerprint
         self._loading = True
         self._load_started = time.monotonic()
+        due = previous is None or now or self._load_started - self._loaded_at >= self.RELOAD_GAP
         bridge = self._bridge
-        gone = self._gone_paths.copy()
+        gone = self._gone_paths.copy() if due else {}
+
+        def read():
+            if owner is not None and not lib.matches_owner(state, root, owner):
+                return _WRONG_LIBRARY, None, ()
+            if not due:
+                return None, None, ()
+            fp = (str(root), lib.fingerprint(state))
+            settled = set()
+            restored = False
+            if gone:
+                # Once sync retires a row, there is nothing left to watch here.
+                tracked = state.asset_ids()
+                settled = gone.keys() - tracked
+                restored = any(aid in tracked and paths and lib.media_version(root, paths[0])
+                               for aid, paths in gone.items())
+            items = lib.load(state, root) if fp != previous or restored else None
+            if items is not None:
+                if owner is not None and not lib.matches_owner(state, root, owner):
+                    return _WRONG_LIBRARY, None, ()
+                if gone:
+                    settled.update(it.asset_id for it in items if it.asset_id in gone)
+            return fp, items, settled
 
         def work() -> None:
-            settled = set()
             try:
-                restored = False
-                if gone:
-                    # Never stat thousands of deleted paths on the UI thread. Once
-                    # sync retires a row, there is nothing left to watch here.
-                    tracked = state.asset_ids()
-                    settled = gone.keys() - tracked
-                    restored = any(aid in tracked and paths and lib.media_version(root, paths[0])
-                                   for aid, paths in gone.items())
-                items = lib.load(state, root) if changed or restored else None
-                if items is not None and gone:
-                    settled.update(it.asset_id for it in items if it.asset_id in gone)
+                result = read()
+            except (OSError, sqlite3.Error):
+                # A locked marker, sleeping drive or busy database cannot establish a
+                # mismatch. Keep the verified view and retry on the next poll.
+                log.debug("The Photos window couldn't check the library", exc_info=True)
+                result = None, None, ()
             except Exception:  # noqa: BLE001
                 log.warning("The Photos window couldn't read the photo list", exc_info=True)
-                items = None
+                result = None, None, ()
             try:
-                bridge.library.emit(fp, items, settled)
+                bridge.library.emit(*result)
             except RuntimeError:
                 pass  # the window is gone
 
@@ -2021,9 +2039,19 @@ class PhotosWindow(LibraryDialog):
         self._loading = False
         if self.closed:
             return
-        src = self.source()
-        if src is None or str(src[1]) != fp[0]:
-            return  # signed out or another folder meanwhile
+        if fp is _WRONG_LIBRARY or self._selection() != self._load_context:
+            self._lost_library()
+            return
+        if self._reload_requested:
+            self._reload_requested = False
+            QTimer.singleShot(0, self, lambda: self.reload(now=True))
+        if fp is None:
+            return  # too early for another listing, or temporarily unreadable
+        if self._load_context is None or str(self._load_context[1]) != fp[0]:
+            return  # an answer about a different folder
+        if self._root is None:
+            self._root = fp[0]
+            _take_warm(self._root, self.thumbs)
         if self._load_started >= self._deleted_at:
             for aid in settled:
                 self._gone_paths.pop(aid, None)
@@ -3055,6 +3083,7 @@ class PhotosWindow(LibraryDialog):
         if self.closed:
             return
         self.closed = True
+        self._load_context = None
         self._mouse.stop()
         self._forward.clear()
         self._poll.stop()

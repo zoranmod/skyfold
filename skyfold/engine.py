@@ -189,12 +189,17 @@ def _regular_file(p: Path) -> bool:
 FileVersion = tuple[int, int, int, int]
 
 
+def read_photo_marker(folder: Path) -> tuple[str, str]:
+    """Read the owner and library id, letting the caller distinguish I/O from a mismatch."""
+    with (folder / OWNER_FILE).open("r", encoding="utf-8") as marker:
+        parts = marker.read(256).split()
+        return parts[0] if parts else "?", parts[1] if len(parts) > 1 else ""
+
+
 def photo_owner(folder: Path) -> tuple[str, str] | None:
     """Owner and library id. None for unmarked folders, '?' for unknown ownership."""
     try:
-        with (folder / OWNER_FILE).open("r", encoding="utf-8") as marker:
-            parts = marker.read(256).split()
-            return parts[0] if parts else "?", parts[1] if len(parts) > 1 else ""
+        return read_photo_marker(folder)
     except FileNotFoundError:
         pass
     except (OSError, UnicodeError):

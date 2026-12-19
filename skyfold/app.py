@@ -317,6 +317,16 @@ def _may_read_library(controller) -> bool:
         return False  # the owner cannot be verified while the database is unavailable
 
 
+def _photos_context(controller):
+    """Capture the current selection on the UI thread. The reader must verify it before use."""
+    s, w = controller.settings, controller.worker
+    if (not s.apple_id or auth.signed_out() or not s.photos_dir_confirmed or w.state is None
+            or getattr(w, "_settings_waiting", None) or not w.settings.photos_dir_confirmed
+            or Path(s.photos_dir) != Path(w.settings.photos_dir)):
+        return None
+    return w.state, Path(s.photos_dir), account_key(s.apple_id)
+
+
 def _notice_log(apple_id: str) -> NoticeLog:
     """An old bell file may outlive a failed Clear, a sign-out or portable settings."""
     from contextlib import closing
@@ -907,24 +917,14 @@ class Controller(QObject):
         self._show_dialog("notes", win)
 
     def _photos_source(self):
-        """(photos database, photos folder) for the Photos window, or None when nobody is signed in."""
-        if not _may_read_library(self) or not self.settings.photos_dir_confirmed:
-            return None
-        root = Path(self.settings.photos_dir)
-        # Settings is applied on the UI thread first, the worker may still be
-        # finishing a sync of the old folder. A different volume may also be mounted.
-        if root != Path(self.worker.settings.photos_dir) or not self.worker.settings.photos_dir_confirmed:
-            return None
-        from .engine import photo_owner
+        """A new deletion needs a positive check, including after its confirmation dialog."""
+        from .photo_library import matches_owner
 
-        state = self.worker.state
+        context = _photos_context(self)
         try:
-            library = state.get("library")
-        except sqlite3.Error:
+            return context[:2] if context and matches_owner(*context) else None
+        except (OSError, sqlite3.Error):
             return None
-        if library is None or photo_owner(root) != (account_key(self.settings.apple_id), library):
-            return None
-        return state, root
 
     def open_photos_or_folder(self) -> None:
         """The tray menu's Photos: the Photos window, or the photos folder if it was switched off."""
@@ -946,7 +946,8 @@ class Controller(QObject):
             return
         from .ui.photos_window import PhotosWindow
 
-        win = PhotosWindow(self.c, self._photos_source, lambda: self.settings)
+        win = PhotosWindow(self.c, self._photos_source, lambda: self.settings,
+                           context=lambda: _photos_context(self))
         self._photos_view = getattr(self, "_photos_view", 0) + 1
         win.favoriteRequested.connect(self._ask_favorites)
 
