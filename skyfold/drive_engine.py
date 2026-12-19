@@ -35,7 +35,7 @@ from datetime import datetime
 from pathlib import Path, PurePosixPath
 
 from .config import save_text
-from .drive_remote import UPLOAD_WORKERS, WORKERS, DriveItem, DriveRemote, MacPackage, is_transient
+from .drive_remote import UPLOAD_TEMP_PREFIX, UPLOAD_WORKERS, WORKERS, DriveItem, DriveRemote, MacPackage, is_transient
 from .engine import (Callbacks, Cancelled, SyncError, THROTTLE, check_free_space, create_marker, known_missing, inside_root, report_many,
                      marker_present, now_iso, question_start, transfer_text)
 from .i18n import t
@@ -50,7 +50,7 @@ TMP_PREFIX = ".skyfold-tmp-"
 SCRUB_BYTES = 64 * 1024 * 1024  # PC files re-read per full pass to catch edits that kept size and time
 ASIDE_PREFIX = f"{TMP_PREFIX}old-"  # the PC's file while a download is put in its place
 IGNORE = ["desktop.ini", "Thumbs.db", ".DS_Store", "~$*", "*.tmp", "*.crdownload", "*.partial",
-          ".~lock.*", f"{TMP_PREFIX}*", MARKER, "Icon\r"]
+          ".~lock.*", f"{TMP_PREFIX}*", f"{UPLOAD_TEMP_PREFIX}*", MARKER, "Icon\r"]
 SETTLE_SECONDS = 5  # a file changed more recently than this is probably still being written
 
 SCHEMA = """

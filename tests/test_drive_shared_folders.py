@@ -346,6 +346,67 @@ def _synced_share(tmp_path, monkeypatch):
     return sync, web
 
 
+@pytest.mark.parametrize("interrupt", ["stop", "quit", "retire", "cleanup-refused"])
+def test_cancelled_replacement_removes_only_its_own_shared_temp(tmp_path, monkeypatch, interrupt):
+    sync, web = _synced_share(tmp_path, monkeypatch)
+    sync.run()
+    parent = sync.state
+    sync.state = parent.for_sync()
+    path = write(sync.root, "Team/Plans/deep.pdf", b"my local edit")
+    listing = web.folders[PLANS.drivewsid]
+    original = list(listing)
+    post = web.session.post
+    removed = []
+
+    def interrupt_after_register(url, **kw):
+        reply = post(url, **kw)
+        if "/update/shared/" in url:
+            doc = reply.json()["results"][0]["document"]
+            listing.append({"drivewsid": "FILE_IN_SHARED_FOLDER::com.apple.CloudDocs::NEWDOC",
+                            "docwsid": "NEWDOC", "type": "FILE", "size": 13, **doc})
+            if interrupt == "retire":
+                parent.retire_views()
+            elif interrupt == "quit":
+                sync.closing.set()
+            else:
+                sync.cancel_flag.set()
+        elif url.endswith("/deleteItems"):
+            item, = kw["json"]["items"]
+            removed.append(item)
+            if interrupt == "cleanup-refused":
+                return Resp({"items": [{"status": "NOT_ALLOWED"}]})
+            listing[:] = [f for f in listing if f["drivewsid"] != item["drivewsid"]]
+        return reply
+
+    web.session.post = interrupt_after_register
+    with pytest.raises(de.Cancelled):
+        sync.run()
+    item, = removed
+    assert item["drivewsid"] == "FILE_IN_SHARED_FOLDER::com.apple.CloudDocs::NEWDOC"
+    assert item["etag"] == "new1" and item["shareID"] == SHARE
+    assert not any(url.endswith("/renameItems") for url, _ in web.calls)
+    if interrupt == "cleanup-refused":
+        assert listing[:-1] == original and listing[-1]["name"].startswith(".skyfold-upload-")
+    else:
+        assert listing == original
+    # The edited original stays local. A failed cleanup must never create a second PC file.
+    again = de.DriveSyncer(parent.for_sync(), sync.remote, sync.root, 50)
+    assert not again.run().downloaded
+    assert list(path.parent.iterdir()) == [path] and path.read_bytes() == b"my local edit"
+
+
+def test_upload_temps_are_ignored_in_both_directions(env):
+    sync, cloud, root, trashed = env
+    local = write(root, ".skyfold-upload-012345678abc.pdf", b"local")
+    cloud.put(".skyfold-upload-123456789abc.pdf", b"remote")
+    for changed in (None, {local.name}):
+        result = sync.run(changed=changed)
+        assert not result.uploaded and not result.downloaded
+    assert not sync.state.all() and not trashed and not cloud.trashed
+    assert local.read_bytes() == b"local"
+    assert not (root / ".skyfold-upload-123456789abc.pdf").exists()
+
+
 def test_shared_folder_deletion_never_expands_to_new_cloud_files(tmp_path, monkeypatch):
     import shutil
 

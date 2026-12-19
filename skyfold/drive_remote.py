@@ -31,6 +31,7 @@ ROOT_ID = "FOLDER::com.apple.CloudDocs::root"
 BATCH = 50
 WORKERS = 6  # requests to Apple at the same time (listing folders, downloading files)
 UPLOAD_WORKERS = 3  # new files sent at the same time (Apple limits each upload connection)
+UPLOAD_TEMP_PREFIX = ".skyfold-upload-"
 
 
 class MacPackage(Exception):
@@ -187,7 +188,7 @@ def _temp_name(final: str) -> str:
     """A name no one uses, for a new version before the old one is deleted (extension kept)."""
     dot = final.rfind(".")
     ext = final[dot:] if 0 < dot < len(final) - 1 else ""
-    return f".skyfold-upload-{uuid.uuid4().hex[:12]}{ext}"
+    return f"{UPLOAD_TEMP_PREFIX}{uuid.uuid4().hex[:12]}{ext}"
 
 
 def _shared_name(item: DriveItem, new_name: str) -> dict[str, str]:
@@ -591,7 +592,7 @@ class ICloudDrive:
         the new one is safely in the share."""
         from contextlib import nullcontext
 
-        from .engine import _upload_reader
+        from .engine import Cancelled, _upload_reader
 
         share = self._share_of(parent)
         zone = share.get("zoneID") or {}
@@ -655,7 +656,16 @@ class ICloudDrive:
                                  f"FILE_IN_SHARED_FOLDER::{zone_name}::{new_id}", new_id, zone_name,
                                  etag, False, st.st_size,
                                  share_id=share, owner=owner)
-                before_register()  # the old version goes (for everyone) only now
+                try:
+                    before_register()  # the old version goes (for everyone) only now
+                except Cancelled:
+                    # Stop prevented the switch. Undo just the confirmed add, using its
+                    # exact id, version and share. trash() would itself obey Stop here.
+                    try:
+                        self._change_shared("/deleteItems", temp, {"clientId": temp.drivewsid})
+                    except Exception as exc:  # best effort; preserve the original cancellation
+                        log.warning("Drive: could not remove a cancelled shared upload (%s)", type(exc).__name__)
+                    raise
                 etag = self._change_shared("/renameItems", temp, _shared_name(temp, final)) or etag
             return st.st_size, form.digest(), etag
 
