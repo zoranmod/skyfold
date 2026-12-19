@@ -1,36 +1,43 @@
 # Builds the portable app into dist\Skyfold (copy that folder anywhere).
 # The Python environment and build cache live in %LOCALAPPDATA%\Skyfold-build, so the
 # ~800 MB of tooling never ends up in iCloud Drive / OneDrive next to the source.
+param([string]$PythonExe)
 $ErrorActionPreference = "Stop"
-Set-Location $PSScriptRoot
+Set-Location -LiteralPath $PSScriptRoot
 
 $work = Join-Path $env:LOCALAPPDATA "Skyfold-build"
 $venv = Join-Path $work "venv"
-$py = Join-Path $venv "Scripts\python.exe"
-
-if (-not (Test-Path $py)) {
+$py = if ($PythonExe) { (Get-Item -LiteralPath $PythonExe).FullName } else { Join-Path $venv "Scripts\python.exe" }
+New-Item -ItemType Directory -Force -Path $work | Out-Null
+if (-not (Test-Path -LiteralPath $py)) {
     python -m venv $venv
+    if ($LASTEXITCODE -ne 0) { throw "Could not create the build environment." }
     & $py -m pip install -r requirements.lock.txt
+    if ($LASTEXITCODE -ne 0) { throw "Could not install the build dependencies." }
 }
-$running = Get-Process Skyfold -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$PSScriptRoot\dist\*" }
+$running = Get-Process Skyfold -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq "$PSScriptRoot\dist\Skyfold\Skyfold.exe" }
 if ($running) {
     # Ask the running copy to close cleanly (finishes its current step, closes the database).
-    Start-Process "$PSScriptRoot\dist\Skyfold\Skyfold.exe" -ArgumentList "--quit" -Wait
+    Start-Process "$PSScriptRoot\dist\Skyfold\Skyfold.exe" -ArgumentList "--quit" -WindowStyle Hidden -Wait
     $running | Wait-Process -Timeout 20 -ErrorAction SilentlyContinue
     if (Get-Process -Id $running.Id -ErrorAction SilentlyContinue) {
         throw "Skyfold is still running. Quit it (tray icon → Quit) and run the build again."
     }
 }
 & $py tools_make_icon.py
+if ($LASTEXITCODE -ne 0) { throw "Could not generate the icon." }
 $verFile = Join-Path $work "version-info.txt"
 & $py tools_version_info.py $verFile  # name, version and project page shown in the exe's Properties
+if ($LASTEXITCODE -ne 0) { throw "Could not generate version information." }
 
-# PyInstaller wipes dist\Skyfold on every build: park the user's data folder (settings) meanwhile.
-$data = "dist\Skyfold\data"
-$parked = Join-Path $work "data-backup"
-if (Test-Path $data) {
-    if (Test-Path $parked) { Remove-Item -Recurse -Force $parked }
-    Move-Item $data $parked
+# Never let PyInstaller wipe the live folder or move settings to a shared backup.
+$dist = [IO.Directory]::CreateDirectory((Join-Path $PSScriptRoot "dist"))
+if ($dist.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Refusing a redirected dist folder." }
+$stageName = ".skyfold-build-" + [Guid]::NewGuid().ToString("N")
+$stage = Join-Path $dist.FullName $stageName
+New-Item -ItemType Directory -Path $stage | Out-Null
+if (Test-Path -LiteralPath (Join-Path $work "data-backup")) {
+    Write-Warning "An earlier build left data-backup in $work. It has been kept there."
 }
 
 # A program folder on PATH that ships its own ICU (e.g. Poppler's icuuc.dll) would be packaged
@@ -52,22 +59,20 @@ $exclude = @("PIL", "pytest", "setuptools", "pkg_resources", "_distutils_hack", 
 $excludeArgs = $exclude | ForEach-Object { "--exclude-module"; $_ }
 # --noupx: PyInstaller packs the DLLs with UPX by itself when it finds one on PATH, and packed files
 # are what antivirus programs distrust most. The files stay as their makers built them.
-& $py -m PyInstaller --noconfirm --clean --windowed --onedir --noupx --name Skyfold `
+try {
+    & $py -m PyInstaller --noconfirm --clean --windowed --onedir --noupx --name Skyfold `
     --icon "$PSScriptRoot\skyfold.ico" --version-file $verFile --collect-submodules pyicloud --collect-data pyicloud `
     --collect-data fido2 --collect-data certifi --collect-data tzdata `
     --add-data "$PSScriptRoot\skyfold\ui\sky-tokens.json;skyfold\ui" `
     @excludeArgs `
-    --distpath "$PSScriptRoot\dist" --workpath (Join-Path $work "build") --specpath $work "$PSScriptRoot\run.py"
-$ok = $LASTEXITCODE -eq 0
-$env:PATH = $savedPath
-if (Test-Path $parked) {
-    New-Item -ItemType Directory -Force "dist\Skyfold" | Out-Null
-    Move-Item $parked $data
+    --distpath $stage --workpath (Join-Path $work "build") --specpath $work "$PSScriptRoot\run.py"
+    if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed. The previous build is unchanged." }
+} finally {
+    $env:PATH = $savedPath
 }
-if (-not $ok) { throw "PyInstaller failed." }
 
 # Trim what the app never loads (checked against the DLLs a running Skyfold has loaded).
-$in = "dist\Skyfold\_internal"
+$in = Join-Path $stage "Skyfold\_internal"
 $drop = @(
     # Qt parts a tray app never uses. Qt6Pdf stays: notes render PDF pages to images.
     "PySide6\opengl32sw.dll", "PySide6\Qt6Quick.dll", "PySide6\Qt6Qml.dll", "PySide6\Qt6QmlModels.dll",
@@ -89,7 +94,16 @@ $drop = @(
     "ucrtbase.dll", "api-ms-win-*.dll"
 )
 foreach ($d in $drop) {
-    if (Test-Path "$in\$d") { Remove-Item -Recurse -Force "$in\$d" }
+    $parent = Split-Path (Join-Path $in $d) -Parent
+    $leaf = Split-Path $d -Leaf
+    if (-not (Test-Path -LiteralPath $parent)) { continue }
+    foreach ($item in (Get-ChildItem -LiteralPath $parent -Filter $leaf -Force)) {
+        if (-not $item.FullName.StartsWith("$in\", [StringComparison]::OrdinalIgnoreCase) -or
+            ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw "Unexpected build path." }
+        Remove-Item -LiteralPath $item.FullName -Recurse -Force
+    }
 }
-$mb = (Get-ChildItem dist\Skyfold -Recurse | Measure-Object Length -Sum).Sum / 1MB
+$mb = (Get-ChildItem -LiteralPath "$stage\Skyfold" -Recurse -File | Measure-Object Length -Sum).Sum / 1MB
+& $py tools_finish_build.py $stageName
+if ($LASTEXITCODE -ne 0) { throw "Could not install the completed build. Check $stage." }
 "Done: dist\Skyfold ({0:N0} MB)" -f $mb
