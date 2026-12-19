@@ -1792,7 +1792,10 @@ class DriveSyncer:
         if gone and new:
             sig_old = {g: _signature({p[len(g) + 1:]: base[p].size for p in under(base, g) if not base[p].is_dir})
                        for g in gone}
-            sig_new = {n: _signature({p[len(n) + 1:]: remote[p].size for p in under(remote, n) if not remote[p].is_dir})
+            # Compare only files Windows can hold. A cloud-only name such as
+            # "1:1 notes.txt" was never in the PC baseline, even before this move.
+            sig_new = {n: _signature({p[len(n) + 1:]: remote[p].size for p in under(remote, n)
+                                      if not remote[p].is_dir and not windows_name_problem(p, self.root)})
                        for n in new}
             for g, n in _pairs(sig_old, sig_new):
                 if touches_partial(g, n):

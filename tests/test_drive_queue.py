@@ -86,12 +86,14 @@ def test_cache_and_picker_counts_belong_to_the_session_that_read_them(env, tmp_p
     assert "Docs/one.txt" in same.cache and de.folder_sizes(cache, account="first")["Docs"] == (1, 3)
 
 
-def _legacy_cache(env, tmp_path):
+def _legacy_cache(env, tmp_path, cloud_only=None):
     sync, drive, root, _ = env
     cache = tmp_path / "cache.json"
     sync.cache_file, sync.account = cache, "first"
     for i in range(5):
         drive.put(f"Docs/{i}.txt", b"abc")
+    if cloud_only:
+        drive.put(f"Docs/{cloud_only}", b"kept only in iCloud")
     sync.run()
     data = json.loads(cache.read_text(encoding="utf-8"))
     del data["account"]  # format written by 1.5.x
@@ -99,15 +101,19 @@ def _legacy_cache(env, tmp_path):
     return cache
 
 
-def test_old_cache_preserves_a_folder_renamed_while_skyfold_was_off(env, tmp_path):
+@pytest.mark.parametrize("cloud_only", [None, "1:1 notes.txt", "Sub/Q:A.pages"])
+def test_old_cache_preserves_a_folder_renamed_while_skyfold_was_off(env, tmp_path, cloud_only):
     sync, drive, root, trashed = env
-    cache = _legacy_cache(env, tmp_path)
+    cache = _legacy_cache(env, tmp_path, cloud_only)
     drive._relocate("Docs", "Archive")
     again = de.DriveSyncer(sync.state, drive, root, 3, cache_file=cache, account="first")
     assert "Docs/0.txt" in again.cache
     result = again.run()
     assert not result.pending_to_pc and not result.downloaded and not trashed
     assert not (root / "Docs").exists() and (root / "Archive/4.txt").read_bytes() == b"abc"
+    if cloud_only:
+        assert f"Archive/{cloud_only}" in drive.items and not drive.trashed
+        assert f"Archive/{cloud_only}" not in again.state.all()
 
 
 def test_old_cache_is_stamped_on_the_first_unchanged_save(env, tmp_path):
