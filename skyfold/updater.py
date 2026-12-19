@@ -8,6 +8,7 @@ touched), puts the old version back if the swap fails, and starts Skyfold again.
 """
 from __future__ import annotations
 
+import atexit
 import hashlib
 import logging
 import os
@@ -16,10 +17,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import uuid
 import zipfile
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Callable
 
 from .config import APP_DIR, VERSION
@@ -91,7 +93,11 @@ def _rate_limited(r) -> RateLimited | None:
             wait = float(h["X-RateLimit-Reset"]) - _time.time()
     except (TypeError, ValueError):
         wait = None
-    if wait is None and getattr(r, "status_code", None) != 429             and "rate limit" not in str(getattr(r, "reason", "") or "").lower()             and "rate limit" not in _short_body(r).lower():  # (GitHub's secondary limit says so only there)
+    if wait is not None and not math.isfinite(wait):
+        wait = None
+    if (wait is None and getattr(r, "status_code", None) != 429
+            and "rate limit" not in str(getattr(r, "reason", "") or "").lower()
+            and "rate limit" not in _short_body(r).lower()):
         return None
     minutes = max(1, math.ceil((wait or 60) / 60))
     return RateLimited(t("GitHub is limiting update checks from your internet connection right now; try again "
@@ -135,11 +141,14 @@ def _get(url: str, *, stream: bool = False, timeout: float = 20, follow: bool = 
                 raise UpdateError(t("the update address isn't one of GitHub's"))
             url = urljoin(url, target)
             continue
-        limited = _rate_limited(r)
-        if limited is not None:
+        try:
+            limited = _rate_limited(r)
+            if limited is not None:
+                raise limited
+            r.raise_for_status()
+        except BaseException:
             _close(r)
-            raise limited
-        r.raise_for_status()
+            raise
         return r
     raise UpdateError(t("the update address isn't one of GitHub's"))
 
@@ -201,16 +210,22 @@ def _latest_from_page(get) -> Release | None:
 
 def _latest_from_api(get) -> Release | None:
     try:
-        data = get(API).json()
+        r = get(API)
+        try:
+            data = r.json()
+        finally:
+            _close(r)
         if not isinstance(data, dict):
             return None
         tag = str(data.get("tag_name") or "")
         version = tag[1:] if tag.startswith("v") else ""
-        if parse_version(version) is None or data.get("draft") or data.get("prerelease"):
+        if not re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,3}", version) or data.get("draft") or data.get("prerelease"):
             return None
         assets = {}
         for item in data.get("assets") or []:
             if not isinstance(item, dict) or not isinstance(item.get("name"), str):
+                return None
+            if item["name"] in assets:
                 return None
             assets[item["name"]] = item.get("browser_download_url")
         base = f"{DOWNLOADS}{tag}/"
@@ -239,7 +254,9 @@ def whats_new(notes: str) -> str:
 
 def can_install(app_dir: Path = APP_DIR) -> bool:
     """A packaged Skyfold in a folder it may write to (else: the release page is opened instead)."""
-    if not getattr(sys, "frozen", False) or not (app_dir / "Skyfold.exe").is_file():
+    internal = app_dir / "_internal"
+    if (not getattr(sys, "frozen", False) or not (app_dir / "Skyfold.exe").is_file()
+            or not internal.is_dir() or internal.is_symlink() or internal.is_junction()):
         return False
     try:
         fd, probe = tempfile.mkstemp(prefix=".skyfold-write-", dir=app_dir)
@@ -254,16 +271,68 @@ MAX_ZIP = 600 * 1024 * 1024  # a Skyfold zip is ~50 MB; anything far bigger isn'
 MAX_UNPACKED = 2 * 1024 * 1024 * 1024
 
 
+def _member_key(info: zipfile.ZipInfo) -> str:
+    """Windows must extract exactly the name we checked. Reject aliases before writing any files."""
+    name = info.filename.replace("\\", "/").removesuffix("/")
+    if ("\0" in info.orig_filename or (info.external_attr >> 16) & 0o170000 == 0o120000
+            or re.search(r'[\x00-\x1f:<>"|?*]', name)
+            or any(not part or part.endswith((" ", ".")) or PureWindowsPath(part).is_reserved()
+                   for part in name.split("/"))):
+        raise UpdateError(t("the download contains an unsafe path"))
+    return name.casefold()
+
+
+# Only the exact directory created by this process may be discarded. Never scan the app
+# directory for matching names. A new download and an earlier hand-over can overlap.
+_prepared: dict[Path, os.stat_result] = {}
+_lock = threading.Lock()
+
+
+def _same_stage(stage: Path, identity: os.stat_result) -> bool:
+    return (stage.name.startswith(STAGE + "-") and not stage.is_symlink() and not stage.is_junction()
+            and os.path.samestat(identity, stage.stat()))
+
+
+def _remove_stage(stage: Path, identity: os.stat_result) -> None:
+    try:
+        if _same_stage(stage, identity):
+            shutil.rmtree(stage)
+    except FileNotFoundError:
+        pass
+    except OSError:
+        log.warning("Update: couldn't remove this download's temporary files")
+
+
+def discard(new: Path) -> None:
+    """The installer won't run. Remove this download off the UI thread, just once."""
+    with _lock:
+        identity = _prepared.pop(new, None)
+    if identity is not None:
+        threading.Thread(target=_remove_stage, args=(new.parent.parent, identity),
+                         name="Skyfold-update-cleanup", daemon=False).start()
+
+
+@atexit.register
+def _discard_unclaimed() -> None:
+    # Quit may stop Qt before it delivers the final download signal.
+    with _lock:
+        pending = list(_prepared.items())
+        _prepared.clear()
+    for new, identity in pending:
+        _remove_stage(new.parent.parent, identity)
+
+
 def download(rel: Release, app_dir: Path = APP_DIR, progress: Callable[[int, int], None] | None = None,
              get=_get, cancelled: Callable[[], bool] = lambda: False,
              verify: Callable[[str, str, Callable], None] | None = None) -> Path:
-    if verify is None and getattr(sys, "frozen", False):
-        # the installed app never unpacks a release whose origin wasn't checked (build attestation)
-        raise UpdateError(t("This update can't be checked, so it wasn't installed."))
     """The release unpacked beside the app, after its checksum matched. Returns the new Skyfold folder.
     Each attempt gets a folder of its own (nothing already there is ever touched); on any failure or
     cancel it is removed again."""
+    if verify is None and getattr(sys, "frozen", False):
+        # the installed app never unpacks a release whose origin wasn't checked (build attestation)
+        raise UpdateError(t("This update can't be checked, so it wasn't installed."))
     stage: Path | None = None
+    identity = None
     try:
         r = get(rel.sha_url)
         try:
@@ -276,6 +345,7 @@ def download(rel: Release, app_dir: Path = APP_DIR, progress: Callable[[int, int
         if verify is not None:  # built by Skyfold's own release workflow? (before anything is fetched)
             verify(expected, rel.version, get)
         stage = Path(tempfile.mkdtemp(prefix=STAGE + "-", dir=app_dir))
+        identity = stage.stat()
         archive = stage / ZIP_NAME
         h = hashlib.sha256()
         r = get(rel.zip_url, stream=True, timeout=60)
@@ -307,16 +377,15 @@ def download(rel: Release, app_dir: Path = APP_DIR, progress: Callable[[int, int
         with zipfile.ZipFile(archive) as z:
             seen, size = set(), 0
             for info in z.infolist():
-                name = info.filename.replace("\\", "/")
-                low = name.lower()
-                mode = (info.external_attr >> 16) & 0o170000
-                if name.startswith("/") or re.match(r"^[A-Za-z]:", name) or ".." in name.split("/") \
-                        or low in seen or mode == 0o120000:
+                low = _member_key(info)
+                if low in seen:
                     raise UpdateError(t("the download contains an unsafe path"))
                 seen.add(low)
                 size += info.file_size
             if size > MAX_UNPACKED:
                 raise UpdateError(t("the download isn't a Skyfold build"))
+            if shutil.disk_usage(stage).free < size:
+                raise UpdateError(t("there isn't enough free disk space for the update"))
             for info in z.infolist():
                 if cancelled():
                     raise UpdateError(t("cancelled"))
@@ -325,10 +394,14 @@ def download(rel: Release, app_dir: Path = APP_DIR, progress: Callable[[int, int
         new = out / "Skyfold"
         if not (new / "Skyfold.exe").is_file() or not (new / "_internal").is_dir():
             raise UpdateError(t("the download isn't a Skyfold build"))
+        if cancelled():
+            raise UpdateError(t("cancelled"))
+        with _lock:
+            _prepared[new] = identity
         return new
     except BaseException:
-        if stage is not None:
-            shutil.rmtree(stage, ignore_errors=True)  # this attempt's own folder only
+        if stage is not None and identity is not None:
+            _remove_stage(stage, identity)
         raise
 
 
@@ -339,25 +412,46 @@ $ErrorActionPreference = 'Stop'
 $app = $args[0]; $new = $args[1]; $pid0 = [int]$args[2]; $tag = $args[3]; $log = $args[4]
 $stage = Split-Path (Split-Path $new -Parent) -Parent
 function Note($m) { try { Add-Content -LiteralPath $log -Encoding UTF8 -Value ("{0} INFO skyfold.update: {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss,fff'), $m) } catch {} }
+function Clear-Download {
+  try {
+    if ((Split-Path $stage -Parent) -eq $app -and (Split-Path $stage -Leaf) -like '.skyfold-update-*' -and
+        $new -eq (Join-Path $stage 'unpacked\Skyfold') -and (Split-Path $PSCommandPath -Parent) -eq $stage -and
+        -not ((Get-Item -LiteralPath $stage -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+      Remove-Item -LiteralPath $stage -Recurse -Force
+    } else {
+      Remove-Item -LiteralPath $PSCommandPath -Force
+    }
+  } catch { Note 'Could not remove this download' }
+}
 # 1) Skyfold must really have closed; if it hasn't, nothing is changed.
 try { Wait-Process -Id $pid0 -Timeout 120 -ErrorAction SilentlyContinue } catch {}
-if (Get-Process -Id $pid0 -ErrorAction SilentlyContinue) { Note 'Update not installed: Skyfold did not close'; exit 0 }
+if (Get-Process -Id $pid0 -ErrorAction SilentlyContinue) { Note 'Update not installed: Skyfold did not close'; Clear-Download; exit 0 }
 Start-Sleep -Milliseconds 500
 $exe = Join-Path $app 'Skyfold.exe'; $int = Join-Path $app '_internal'
 $oldExe = "$exe.old-$tag"; $oldInt = "$int.old-$tag"
 $moved = @()
 function Restore() {
   # Put the previous version back. Whatever can't be put back is kept as .old-*, never deleted.
-  try { if ($moved -contains 'exe') { if (Test-Path -LiteralPath $exe) { Remove-Item -LiteralPath $exe -Force }; Rename-Item -LiteralPath $oldExe -NewName 'Skyfold.exe' } } catch { Note ('Could not put the previous Skyfold.exe back: ' + $_.Exception.Message) }
-  try { if ($moved -contains 'int') { if (Test-Path -LiteralPath $int) { Remove-Item -LiteralPath $int -Recurse -Force }; Rename-Item -LiteralPath $oldInt -NewName '_internal' } } catch { Note ('Could not put the previous _internal back: ' + $_.Exception.Message) }
+  try {
+    if ($moved -contains 'exe') {
+      if ($moved -contains 'newExe' -and (Test-Path -LiteralPath $exe)) { [IO.File]::Move($exe, (Join-Path $new 'Skyfold.exe')) }
+      Rename-Item -LiteralPath $oldExe -NewName 'Skyfold.exe'
+    }
+  } catch { Note ('Could not put the previous Skyfold.exe back: ' + $_.Exception.Message) }
+  try {
+    if ($moved -contains 'int') {
+      if ($moved -contains 'newInt' -and (Test-Path -LiteralPath $int)) { [IO.Directory]::Move($int, (Join-Path $new '_internal')) }
+      Rename-Item -LiteralPath $oldInt -NewName '_internal'
+    }
+  } catch { Note ('Could not put the previous _internal back: ' + $_.Exception.Message) }
 }
 $ok = $false
 try {
   for ($i = 0; $i -lt 20; $i++) { try { Rename-Item -LiteralPath $exe -NewName (Split-Path $oldExe -Leaf); break } catch { Start-Sleep -Milliseconds 500; if ($i -eq 19) { throw } } }
   $moved += 'exe'
   Rename-Item -LiteralPath $int -NewName (Split-Path $oldInt -Leaf); $moved += 'int'
-  Move-Item -LiteralPath (Join-Path $new 'Skyfold.exe') -Destination $exe
-  Move-Item -LiteralPath (Join-Path $new '_internal') -Destination $int
+  [IO.File]::Move((Join-Path $new 'Skyfold.exe'), $exe); $moved += 'newExe'
+  [IO.Directory]::Move((Join-Path $new '_internal'), $int); $moved += 'newInt'
   $ok = $true
   Note 'Update installed'
 } catch {
@@ -380,7 +474,7 @@ if ($ok -and -not $started) {
   Remove-Item -LiteralPath $oldExe -Force -ErrorAction SilentlyContinue
   Remove-Item -LiteralPath $oldInt -Recurse -Force -ErrorAction SilentlyContinue
 }
-if ((Split-Path $stage -Leaf) -like '.skyfold-update-*') { Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue }
+Clear-Download
 exit 0
 """
 
@@ -389,11 +483,30 @@ def start_install(new: Path, app_dir: Path = APP_DIR, pid: int | None = None, po
     """Hand over to the swap script; the caller then quits Skyfold."""
     from .config import LOG_FILE
 
-    script = Path(tempfile.gettempdir()) / f"skyfold-update-{uuid.uuid4().hex[:8]}.ps1"
-    script.write_text(_SCRIPT, encoding="utf-8-sig")
+    stage = new.parent.parent
+    with _lock:
+        identity = _prepared.get(new)
+    in_app = (stage.parent == app_dir and stage.name.startswith(STAGE + "-")
+              and new == stage / "unpacked" / "Skyfold")
+    if identity is not None or getattr(sys, "frozen", False):
+        if (identity is None or not in_app or not _same_stage(stage, identity)
+                or new.resolve(strict=True) != stage.resolve(strict=True) / "unpacked" / "Skyfold"):
+            raise UpdateError(t("the download contains an unsafe path"))
+    # Keep the short-lived script inside this download so the same cleanup covers both.
+    folder = stage if in_app else Path(tempfile.gettempdir())
     shell = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
-    popen([str(shell), "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", str(script),
-           str(app_dir), str(new), str(pid or os.getpid()), uuid.uuid4().hex[:8], str(LOG_FILE)],
-          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
-          close_fds=True)
+    f = tempfile.NamedTemporaryFile(prefix="skyfold-update-", suffix=".ps1", dir=folder,
+                                    mode="w", encoding="utf-8-sig", delete=False)
+    try:
+        with f:
+            f.write(_SCRIPT)
+        popen([str(shell), "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", f.name,
+               str(app_dir), str(new), str(pid or os.getpid()), uuid.uuid4().hex[:8], str(LOG_FILE)],
+              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
+              close_fds=True)
+    except BaseException:
+        Path(f.name).unlink(missing_ok=True)
+        raise
+    with _lock:
+        _prepared.pop(new, None)  # from here the script owns it, including on timeout
     log.info("Update: handed over to the installer; Skyfold closes now")

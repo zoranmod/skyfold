@@ -3667,7 +3667,8 @@ class UpdateDialog(OwnTitleBar, _Dialog):
         self.status = _label(
             t("Skyfold downloads the new version, checks it, closes and starts again. Your settings and "
               "synced files stay as they are.") if can_install else
-            t("Download the new version from GitHub and replace your Skyfold folder with it (settings are kept)."),
+            t("Download the new version from GitHub. Close Skyfold and replace only Skyfold.exe and _internal. "
+              "Keep your data folder."),
             "Hint", True)
         lay.addWidget(self.status)
         fl = _footer_band(outer)
@@ -3690,18 +3691,24 @@ class UpdateDialog(OwnTitleBar, _Dialog):
             self.accept()
             return
         self.go.setEnabled(False)
+        self.status.setObjectName("Hint")
+        self.status.style().unpolish(self.status)
+        self.status.style().polish(self.status)
         self.status.setText(t("Downloading…"))
         progress = _Progress()
         progress.moved.connect(self._moved, Qt.QueuedConnection)
         self._progress = progress
 
         def done(new) -> None:
+            self._progress = None
             if self._cancel:
+                updater.discard(new)
                 return
             self.status.setText(t("Installing… Skyfold closes and starts again."))
             self.ready.emit(new)
 
         def fail(msg: str) -> None:
+            self._progress = None
             if self._cancel:
                 return
             log.warning("Update failed: %s", msg)
@@ -3728,7 +3735,7 @@ class UpdateDialog(OwnTitleBar, _Dialog):
         self.go.setEnabled(True)
 
     def _moved(self, done: int, total: int) -> None:
-        if total:
+        if total and not self._cancel and self.sender() is self._progress and not self.go.isEnabled():
             self.status.setText(t("Downloading… {pct}%", pct=round(100 * done / total)))
 
     def reject(self) -> None:

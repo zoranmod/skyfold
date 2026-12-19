@@ -29,7 +29,10 @@ def command(pid: int, family: str | None = None, exe: str | None = None, script:
     if family:
         return wait + f"Start-Process -FilePath 'explorer.exe' -ArgumentList {_quoted('shell:AppsFolder\\' + family + '!Skyfold')}"
     if script:  # (from the source: python run.py)
-        return wait + f"Start-Process -FilePath {_quoted(exe or sys.executable)} -ArgumentList {_quoted(script)}"
+        # Start-Process takes a command line, so a space inside the script path needs a second
+        # level of quoting in addition to PowerShell's string literal.
+        args = subprocess.list2cmdline([script])
+        return wait + f"Start-Process -FilePath {_quoted(exe or sys.executable)} -ArgumentList {_quoted(args)}"
     return wait + f"Start-Process -FilePath {_quoted(exe or sys.executable)} -ArgumentList '--tray'"
 
 

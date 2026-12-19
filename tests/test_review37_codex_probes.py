@@ -201,6 +201,7 @@ def test_installer_aborts_if_original_process_does_not_exit(tmp_path, monkeypatc
     launched[0].wait(timeout=20)
     assert (app / "Skyfold.exe").read_bytes() == b"old"
     assert (app / "_internal" / "old.dll").read_bytes() == b"old"
+    assert not new.parent.parent.exists()  # only this interrupted download was removed
 
 
 def test_asset_download_does_not_use_ambient_netrc_credentials(monkeypatch):

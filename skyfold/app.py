@@ -659,7 +659,10 @@ class Controller(QObject):
         from .ui.dialogs import run_async
 
         def done(rel) -> None:
-            if rel is None or not updater.is_newer(rel.version):
+            if rel is None:
+                fail(t("GitHub didn't return a usable Skyfold release. Try again later."))
+                return
+            if not updater.is_newer(rel.version):
                 self._release = None
                 self.flyout.set_update(None)
                 if manual:
@@ -705,10 +708,11 @@ class Controller(QObject):
         worker = getattr(self, "worker", None)  # (none for a test double of the controller)
 
         def at_rest() -> bool:
-            return worker is None or not worker.working()
+            return getattr(dlg, "_cancel", False) or worker is None or not worker.working()
 
         def hand_over() -> None:
             if getattr(dlg, "_cancel", False):
+                updater.discard(new)
                 log.info("Update: the window was closed while waiting; not installed")
                 return
             if worker is not None:
@@ -723,6 +727,7 @@ class Controller(QObject):
 
                 if worker is not None:
                     worker._closing = False  # this version keeps running: it syncs on
+                updater.discard(new)
                 log.error("Update couldn't be started: %s", describe(exc))
                 dlg.install_failed(t("The update couldn't be done: {error}", error=brief(exc)))
                 warn(dlg, APP_NAME, t("The update couldn't be done: {error}", error=brief(exc)))
@@ -730,6 +735,9 @@ class Controller(QObject):
             self.quit()
 
         def put_off() -> None:
+            updater.discard(new)
+            if getattr(dlg, "_cancel", False):
+                return
             log.warning("Update put off: the sync worker was still busy after %d s", UPDATE_WAIT)
             dlg.install_failed(t("Skyfold is still finishing a transfer, so the update isn't installed yet. "
                                  "Try again in a moment."))
@@ -737,7 +745,7 @@ class Controller(QObject):
             if req is not None:
                 req.syncNow.emit(False)  # the round stopped for the update is taken up again
 
-        if worker is not None:
+        if worker is not None and not getattr(dlg, "_cancel", False):
             worker.cancel()
         _when(at_rest, UPDATE_WAIT, hand_over, put_off)
 

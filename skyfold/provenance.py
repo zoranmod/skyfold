@@ -18,6 +18,7 @@ from __future__ import annotations
 import base64
 import json
 from typing import Callable
+from urllib.parse import urlsplit
 
 from .i18n import t
 
@@ -25,6 +26,7 @@ REPO = "zoranmod/skyfold"
 WORKFLOW = ".github/workflows/build.yml"
 ATTESTATIONS = f"https://api.github.com/repos/{REPO}/attestations/sha256:"
 BUNDLE_HOSTS = {"tmaproduction.blob.core.windows.net"}  # where GitHub serves attestation bundles
+MAX_BUNDLE = 8 * 1024 * 1024
 
 # Sigstore's public-good Fulcio CA (https://fulcio.sigstore.dev/api/v1/rootCert), valid until 2031.
 FULCIO_CHAIN = b"""-----BEGIN CERTIFICATE-----
@@ -69,14 +71,20 @@ class ProvenanceError(Exception):
 
 def snappy_decompress(data: bytes) -> bytes:
     """Raw Snappy block format (how GitHub stores attestation bundles)."""
+    if len(data) > MAX_BUNDLE:
+        raise ProvenanceError("oversized bundle")
     pos, length, shift = 0, 0, 0
     while True:
+        if pos >= min(5, len(data)):
+            raise ProvenanceError("bad snappy header")
         b = data[pos]
         pos += 1
         length |= (b & 0x7F) << shift
         if b < 0x80:
             break
         shift += 7
+    if length > MAX_BUNDLE:
+        raise ProvenanceError("oversized bundle")
     out = bytearray()
     while pos < len(data):
         tag = data[pos]
@@ -86,12 +94,18 @@ def snappy_decompress(data: bytes) -> bytes:
             n = tag >> 2
             if n >= 60:
                 extra = n - 59
+                if pos + extra > len(data):
+                    raise ProvenanceError("bad snappy data")
                 n = int.from_bytes(data[pos:pos + extra], "little")
                 pos += extra
             n += 1
+            if pos + n > len(data) or len(out) + n > length:
+                raise ProvenanceError("bad snappy data")
             out += data[pos:pos + n]
             pos += n
             continue
+        if pos + (1 << (kind - 1)) > len(data):
+            raise ProvenanceError("bad snappy data")
         if kind == 1:
             n = ((tag >> 2) & 7) + 4
             off = ((tag >> 5) << 8) | data[pos]
@@ -104,7 +118,7 @@ def snappy_decompress(data: bytes) -> bytes:
             n = (tag >> 2) + 1
             off = int.from_bytes(data[pos:pos + 4], "little")
             pos += 4
-        if off == 0 or off > len(out):
+        if off == 0 or off > len(out) or len(out) + n > length:
             raise ProvenanceError("bad snappy data")
         for _ in range(n):
             out.append(out[-off])
@@ -184,17 +198,19 @@ def check_bundle(bundle: dict, digest: str, workflow_uri: str, repo_uri: str, re
 def verify(digest: str, version: str, get: Callable) -> None:
     """The zip with this SHA-256 was built by Skyfold's release workflow for tag v<version>. Raises
     UpdateError (with a short reason) otherwise. get(url) as in updater._get (bundle host allowed)."""
-    from .updater import UpdateError
+    from .updater import RateLimited, UpdateError, _close
 
     tag = f"refs/tags/v{version}"
     workflow_uri = f"https://github.com/{REPO}/{WORKFLOW}@{tag}"
     repo_uri = f"https://github.com/{REPO}"
-    reasons = []
-    from .updater import RateLimited
-
     try:
         r = get(ATTESTATIONS + digest.lower())
-        items = (r.json() or {}).get("attestations") or []
+        try:
+            items = (r.json() or {}).get("attestations") or []
+            if not isinstance(items, list):
+                raise ProvenanceError("invalid attestation list")
+        finally:
+            _close(r)
     except RateLimited:
         raise  # GitHub's limit: "try again in N min", not "can't be confirmed"
     except Exception as exc:  # noqa: BLE001 - no attestation = not proven
@@ -203,10 +219,23 @@ def verify(digest: str, version: str, get: Callable) -> None:
         try:
             bundle = item.get("bundle") if isinstance(item, dict) else None
             if not bundle and isinstance(item, dict) and isinstance(item.get("bundle_url"), str):
-                raw = get(item["bundle_url"]).content
+                parts = urlsplit(item["bundle_url"])
+                if parts.scheme != "https" or parts.hostname not in BUNDLE_HOSTS:
+                    continue
+                r = get(item["bundle_url"], stream=True)
+                try:
+                    raw = bytearray()
+                    for chunk in r.iter_content(1 << 16):
+                        if len(raw) + len(chunk) > MAX_BUNDLE:
+                            raise ProvenanceError("oversized bundle")
+                        raw.extend(chunk)
+                finally:
+                    _close(r)
                 bundle = json.loads(snappy_decompress(raw) if not raw.lstrip().startswith(b"{") else raw)
             check_bundle(bundle, digest, workflow_uri, repo_uri, tag)
             return
-        except Exception as exc:  # noqa: BLE001 - try the next one
-            reasons.append(str(exc)[:80])
+        except RateLimited:
+            raise
+        except Exception:  # noqa: BLE001 - try the next one
+            continue
     raise UpdateError(t("the update's build origin can't be confirmed"))
