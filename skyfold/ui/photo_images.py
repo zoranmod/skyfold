@@ -24,19 +24,6 @@ QT_FORMATS = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".tif", ".tiff"}
 SHELL_FIRST = {".jpg", ".jpeg"}  # Windows' stored preview first (no transparency to lose)
 FULL_SIZE = 2560  # a HEIC photo in the viewer: sharp on a 1440p screen, quick to make
 
-_com = threading.local()
-
-
-def _com_init() -> None:
-    if getattr(_com, "ready", False):
-        return
-    try:
-        ctypes.OleDLL("ole32").CoInitializeEx(None, 2)  # apartment-threaded, as the Shell wants
-    except OSError:
-        pass  # already initialised differently on this thread: Shell calls still work
-    _com.ready = True
-
-
 if sys.platform == "win32":
     from ctypes import wintypes
 
@@ -64,6 +51,47 @@ if sys.platform == "win32":
     _GetImage = ctypes.WINFUNCTYPE(ctypes.HRESULT, ctypes.c_void_p, _SIZE, ctypes.c_int,
                                    ctypes.POINTER(wintypes.HBITMAP))
     _Release = ctypes.WINFUNCTYPE(ctypes.c_ulong, ctypes.c_void_p)
+    _ole = ctypes.WinDLL("ole32")
+    _ole.CoInitializeEx.argtypes = [ctypes.c_void_p, wintypes.DWORD]
+    _ole.CoInitializeEx.restype = ctypes.c_long
+    _ole.CoUninitialize.argtypes = []
+    _ole.CoUninitialize.restype = None
+    _create_item = ctypes.OleDLL("shell32").SHCreateItemFromParsingName
+    _create_item.argtypes = [wintypes.LPCWSTR, ctypes.c_void_p, ctypes.POINTER(_GUID),
+                              ctypes.POINTER(ctypes.c_void_p)]
+    _gdi, _user = ctypes.WinDLL("gdi32"), ctypes.WinDLL("user32")
+    _user.GetDC.argtypes = [wintypes.HWND]
+    _user.GetDC.restype = wintypes.HDC  # pointers, not ctypes' default 32-bit int
+    _user.ReleaseDC.argtypes = [wintypes.HWND, wintypes.HDC]
+    _gdi.GetObjectW.argtypes = [wintypes.HBITMAP, ctypes.c_int, ctypes.c_void_p]
+    _gdi.GetDIBits.argtypes = [wintypes.HDC, wintypes.HBITMAP, wintypes.UINT, wintypes.UINT,
+                                ctypes.c_void_p, ctypes.c_void_p, wintypes.UINT]
+    _gdi.DeleteObject.argtypes = [wintypes.HBITMAP]
+
+
+def _copy_bitmap(hbmp) -> QImage:
+    bm = _BITMAP()
+    if _gdi.GetObjectW(hbmp, ctypes.sizeof(bm), ctypes.byref(bm)) != ctypes.sizeof(bm):
+        return QImage()
+    w, h = bm.bmWidth, bm.bmHeight
+    if w <= 0 or h <= 0 or w * h > FULL_SIZE * FULL_SIZE:
+        return QImage()
+    bi = _BITMAPINFOHEADER(ctypes.sizeof(_BITMAPINFOHEADER), w, -h, 1, 32, 0, 0, 0, 0, 0, 0)
+    # Let GDI write straight into Qt's owned image. Avoid two more copies of
+    # a full-size uncompressed bitmap in every active decoder thread.
+    image = QImage(w, h, QImage.Format_RGB32)
+    if image.isNull():
+        return QImage()
+    bits = (ctypes.c_ubyte * image.sizeInBytes()).from_buffer(image.bits())
+    hdc = _user.GetDC(None)
+    if not hdc:
+        return QImage()
+    try:
+        if _gdi.GetDIBits(hdc, hbmp, 0, h, bits, ctypes.byref(bi), 0) != h:
+            return QImage()
+        return image
+    finally:
+        _user.ReleaseDC(None, hdc)
 
 
 def shell_image(path: Path, size: int, thumbnail: bool = True) -> QImage:
@@ -71,40 +99,31 @@ def shell_image(path: Path, size: int, thumbnail: bool = True) -> QImage:
     decode the file itself instead of using a cached preview (for a sharp photo in the viewer)."""
     if sys.platform != "win32":
         return QImage()
-    _com_init()
-    gdi32, user32 = ctypes.windll.gdi32, ctypes.windll.user32
+    # Scope COM to this call. A QRunnable need not keep Python thread-local
+    # state across jobs, and pool shutdown must never wait on a Python callback.
+    hr = _ole.CoInitializeEx(None, 2)
+    if hr < 0 and hr != -2147417850:  # RPC_E_CHANGED_MODE: already initialised differently
+        return QImage()
     factory = ctypes.c_void_p()
-    try:
-        ctypes.OleDLL("shell32").SHCreateItemFromParsingName(
-            ctypes.c_wchar_p(str(path)), None, ctypes.byref(_IID_FACTORY), ctypes.byref(factory))
-    except OSError:
-        return QImage()
-    vtbl = ctypes.cast(factory, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p)))[0]
     hbmp = wintypes.HBITMAP()
-    flags = 0x1 | (0x8 if thumbnail else 0)  # BIGGERSIZEOK | THUMBNAILONLY
     try:
-        _GetImage(vtbl[3])(factory, _SIZE(size, size), flags, ctypes.byref(hbmp))
+        _create_item(str(path), None, ctypes.byref(_IID_FACTORY), ctypes.byref(factory))
+        if not factory:
+            return QImage()
+        vtbl = ctypes.cast(factory, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p)))[0]
+        try:
+            flags = 0x9 if thumbnail else 0  # BIGGERSIZEOK | THUMBNAILONLY, or fit the viewer
+            _GetImage(vtbl[3])(factory, _SIZE(size, size), flags, ctypes.byref(hbmp))
+        finally:
+            _Release(vtbl[2])(factory)
+        return _copy_bitmap(hbmp) if hbmp else QImage()
     except OSError:
         return QImage()
     finally:
-        _Release(vtbl[2])(factory)
-    try:
-        bm = _BITMAP()
-        gdi32.GetObjectW(hbmp, ctypes.sizeof(bm), ctypes.byref(bm))
-        w, h = bm.bmWidth, bm.bmHeight
-        if w <= 0 or h <= 0:
-            return QImage()
-        bi = _BITMAPINFOHEADER(ctypes.sizeof(_BITMAPINFOHEADER), w, -h, 1, 32, 0, 0, 0, 0, 0, 0)
-        buf = ctypes.create_string_buffer(w * h * 4)
-        hdc = user32.GetDC(None)
-        try:
-            if not gdi32.GetDIBits(hdc, hbmp, 0, h, buf, ctypes.byref(bi), 0):
-                return QImage()
-        finally:
-            user32.ReleaseDC(None, hdc)
-        return QImage(buf.raw, w, h, w * 4, QImage.Format_RGB32).copy()
-    finally:
-        gdi32.DeleteObject(hbmp)
+        if hbmp:
+            _gdi.DeleteObject(hbmp)
+        if hr >= 0:
+            _ole.CoUninitialize()
 
 
 def load_image(path: Path, size: int, full: bool = False) -> QImage:
@@ -175,7 +194,7 @@ class ImageLoader(QObject):
         super().__init__(parent)
         self._pool = QThreadPool(self)
         self._pool.setMaxThreadCount(threads)
-        self._pool.setExpiryTimeout(-1)  # threads live as long as the window: COM is set up once per thread
+        self._pool.setExpiryTimeout(-1)  # threads live as long as the window
         self._lock = threading.Lock()
         self._queued: dict[tuple[str, int, bool], bool] = {}  # job -> asked only ahead of the screen
         self._claimed: set[tuple[str, int, bool]] = set()  # being made right now
@@ -245,6 +264,8 @@ class ImageLoader(QObject):
         still being made (a big one can take seconds): this loader stays until its threads are
         done, then goes by itself."""
         with self._lock:
+            if self._stopped:
+                return
             self._stopped = True
             self._wanted = set()
             self._full_key = None
