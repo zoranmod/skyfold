@@ -2,9 +2,11 @@
 
 import json
 import os
+from pathlib import Path
 
 import pytest
 
+from skyfold import notes_engine as ne
 from tests.test_notes import env  # noqa: F401
 
 
@@ -93,3 +95,70 @@ def test_old_attachment_records_are_still_confined_to_their_own_note(env):
     r.put("A", "Plan", locked=True)
     s.run()
     assert not mine.exists() and other.is_file() and outside.is_file()
+
+
+@pytest.mark.parametrize("failure", ["listing", "stat"])
+def test_failed_inventory_does_not_make_pre_existing_files_look_new(env, monkeypatch, failure):
+    s, r, root, _ = env
+    r.put("A", "Plan")
+    s.run()
+    r.put("A", "Plan")
+    p = picture(root, "A/manual.jpg")
+    iterdir, lstat = Path.iterdir, os.lstat
+    failed = False
+
+    def unreliable(path, *args, **kw):
+        nonlocal failed
+        if not failed and Path(path) == (p.parent if failure == "listing" else p):
+            failed = True
+            raise PermissionError("not available for the initial inventory")
+        return (iterdir if failure == "listing" else lstat)(path, *args, **kw)
+
+    with monkeypatch.context() as m:
+        m.setattr(Path if failure == "listing" else os, "iterdir" if failure == "listing" else "lstat", unreliable)
+        m.setattr(r, "export", lambda *a: (_ for _ in ()).throw(OSError("failed download")))
+        assert s.run().errors == 1
+    assert failed
+    r.put("A", "Plan", locked=True)
+    s.run()
+    assert p.read_bytes() == b"photo"
+
+
+def test_temporarily_unavailable_asset_directory_does_not_lose_cleanup_on_lock(env, monkeypatch):
+    s, r, root, _ = env
+    p = picture(root)
+    r.put("A", "Plan", body='<img src="../_assets/A/photo.jpg">')
+    s.run()
+    r.put("A", "Plan", locked=True)
+    with monkeypatch.context() as m:
+        original = ne._is_junction
+        m.setattr(ne, "_is_junction", lambda q: q == p.parent or original(q))
+        s.run()
+        assert p.exists() and s.state.all()["A"][5]
+    s.run()
+    assert not p.exists()
+
+
+@pytest.mark.parametrize("ref", ["../_assets/B/scan.pdf", "../../other/_assets/A/scan.pdf"])
+def test_pdf_preview_stays_in_this_notes_folder(env, monkeypatch, ref):
+    s, r, root, _ = env
+    other = (root / "Notes" / ref).resolve()
+    other.parent.mkdir(parents=True)
+    other.write_bytes(b"not this note")
+    rendered = []
+    monkeypatch.setattr(ne, "render_pdf_pages", lambda p: rendered.append(p) or [])
+    r.put("A", "Plan", body=f'<object data="{ref}"></object>')
+    assert s.run().exported == 1
+    assert not rendered
+
+
+def test_conversion_cannot_follow_a_relative_path_with_another_folder_called_assets(tmp_path):
+    page = tmp_path / "Notes" / "page.html"
+    page.parent.mkdir()
+    other = tmp_path / "other" / "_assets" / "pic.heic"
+    other.parent.mkdir(parents=True)
+    other.write_bytes(b"file")
+    page.write_text('<img data-uti="public.heic" src="../other/_assets/pic.heic">', encoding="utf-8")
+    converted = []
+    ne.upgrade_heic(page, {}, None, convert=lambda p, _: converted.append(p))
+    assert not converted

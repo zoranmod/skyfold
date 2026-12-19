@@ -184,7 +184,8 @@ def test_export_records_only_its_own_downloads(notes_env, monkeypatch):
 
     raw = Raw()
 
-    def fake_upgrade(page, fallbacks, download, made=None, dirs=None):
+    def fake_upgrade(page, fallbacks, download, made=None, dirs=None, *, media=None):
+        assert media == root / "n1"
         seen["made"], seen["assets"] = set(made), set(dirs)
         return 0
 

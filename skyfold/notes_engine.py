@@ -208,7 +208,8 @@ class ICloudNotes:
             record_id = str(getattr(record, "recordName", "") or note_id)
             if not _valid_asset_id(record_id) or record_id != note_id:
                 raise SyncError(t("iCloud returned an incomplete Notes list. Skyfold will check again."))
-            _check_assets_dir(Path(assets_dir) / record_id)
+            media = Path(assets_dir) / record_id
+            _check_assets_dir(media)
             raw = self.svc._raw
             made: set[tuple[int, int]] = set()  # the files this export downloaded, by file identity
             dirs: set[Path] = set()  # and the folders it downloaded them into (the note's own)
@@ -256,11 +257,11 @@ class ICloudNotes:
             page = out_dir / (filename if filename.lower().endswith(".html") else filename + ".html")
             fetch = lambda url, folder: raw.download_asset_to(url, str(folder))  # noqa: E731
             if _SKETCH_FALLBACKS and page.exists():
-                upgrade_sketches(page, dict(_SKETCH_FALLBACKS), fetch, made=made, dirs=dirs)
+                upgrade_sketches(page, dict(_SKETCH_FALLBACKS), fetch, made=made, dirs=dirs, media=media)
             if page.exists() and "public.hei" in page.read_text(encoding="utf-8", errors="replace"):
-                upgrade_heic(page, dict(_HEIC_FULL), fetch, made=made, dirs=dirs)
+                upgrade_heic(page, dict(_HEIC_FULL), fetch, made=made, dirs=dirs, media=media)
             if page.exists():
-                browser_images(page, made=made, dirs=dirs)
+                browser_images(page, made=made, dirs=dirs, media=media)
         self._call(run)
 
 
@@ -941,7 +942,7 @@ def heic_to_jpeg(src: Path, folder: Path) -> Path | None:
 
 
 def upgrade_heic(page: Path, fulls: dict[str, str], download, made: set | None = None,
-                 dirs: set | None = None, convert=None) -> int:
+                 dirs: set | None = None, convert=None, *, media: Path | None = None) -> int:
     """Show iPhone (HEIC) photos at full size: the original is downloaded and turned into a JPEG,
     which replaces the small preview in the page. On any problem the preview stays. Files are only
     ever written as new ones; the downloaded original and a preview this export made are removed."""
@@ -965,8 +966,8 @@ def upgrade_heic(page: Path, fulls: dict[str, str], download, made: set | None =
         uti = re.search(r'\sdata-uti="([^"]+)"', tag)
         if not uti or uti.group(1).lower() not in HEIC_UTIS or src.startswith(("http:", "https:", "data:")):
             return tag
-        current = (note_dir / urllib.parse.unquote(src).replace("\\", "/")).resolve()
-        if ASSETS not in current.parts:
+        current = _export_asset(page, src, media)
+        if current is None:
             return tag
         original: Path | None = None
         fetched = False
@@ -1004,7 +1005,7 @@ def upgrade_heic(page: Path, fulls: dict[str, str], download, made: set | None =
 
 
 def upgrade_sketches(page: Path, fallbacks: dict[str, str], download, made: set | None = None,
-                     dirs: set | None = None) -> int:
+                     dirs: set | None = None, *, media: Path | None = None) -> int:
     """Swap each pen drawing's small preview for its full-size bitmap, when that one is bigger and a
     browser can show it. download(url, folder) saves the file and returns its path. Returns the
     number of drawings upgraded; on any problem the preview simply stays. The replaced preview is
@@ -1025,8 +1026,8 @@ def upgrade_sketches(page: Path, fallbacks: dict[str, str], download, made: set 
         url = fallbacks.get(ident.group(1)) if ident and 'com.apple.paper' in tag else None
         if not url or src.startswith(("http:", "https:", "data:")):
             return tag
-        current = (note_dir / urllib.parse.unquote(src).replace("\\", "/")).resolve()
-        if ASSETS not in current.parts:
+        current = _export_asset(page, src, media)
+        if current is None:
             return tag  # only our own attachment files are ever replaced
         new: Path | None = None
         try:
@@ -1146,7 +1147,19 @@ def resolve_asset(root: Path, page: Path, ref: str) -> Path | None:
 BROWSER_IMAGES = ("png", "jpeg", "jpg", "gif", "webp", "bmp", "svg")
 
 
-def browser_images(page: Path, made: set | None = None, dirs: set | None = None) -> int:
+def _export_asset(page: Path, ref: str, media: Path | None) -> Path | None:
+    """Converters write next to their input. Restrict that input to this note's folder.
+    Standalone conversions have an _assets directory beside the page."""
+    root = media.parent.parent if media is not None else page.parent
+    p = resolve_asset(root, page, ref)
+    if p is not None and media is not None:
+        if _is_link(media) or _is_junction(media) or p.parent != root.resolve() / ASSETS / media.name:
+            return None
+    return p
+
+
+def browser_images(page: Path, made: set | None = None, dirs: set | None = None, *,
+                   media: Path | None = None) -> int:
     """An attachment image a browser can't show (TIFF) is converted to PNG, losslessly; the page then
     shows the PNG. The original is removed only when this export downloaded it (as for drawings).
     When it can't be converted, the page stays as it is."""
@@ -1163,8 +1176,8 @@ def browser_images(page: Path, made: set | None = None, dirs: set | None = None)
         tag, src = m.group(0), m.group(1)
         if src.startswith(("http:", "https:", "data:")):
             return tag
-        f = (note_dir / urllib.parse.unquote(src).replace("\\", "/")).resolve()
-        if ASSETS not in f.parts or not f.is_file():
+        f = _export_asset(page, src, media)
+        if f is None or not f.is_file():
             return tag
         reader = QImageReader(str(f))
         fmt = bytes(reader.format().data()).decode().lower()
@@ -1192,8 +1205,8 @@ def browser_images(page: Path, made: set | None = None, dirs: set | None = None)
         src = m.group(1)
         if src.lower().endswith(".pdf") or src.startswith(("http:", "https:", "data:")):
             return m.group(0)
-        f = (note_dir / urllib.parse.unquote(src).replace(chr(92), "/")).resolve()
-        if ASSETS not in f.parts or not f.is_file() or not QImageReader(str(f)).canRead():
+        f = _export_asset(page, src, media)
+        if f is None or not f.is_file() or not QImageReader(str(f)).canRead():
             return m.group(0)
         count += 1
         return f'<img src="{src}" alt="">'
@@ -1208,15 +1221,15 @@ def browser_images(page: Path, made: set | None = None, dirs: set | None = None)
 OBJECT_TAG = re.compile(r'<object\b[^>]*?\sdata="([^"#]+)"[^>]*>.*?</object>', re.IGNORECASE | re.DOTALL)
 
 
-def pdfs_to_images(page: str, note_dir: Path, open_text: str) -> str:
+def pdfs_to_images(page: str, note_dir: Path, open_text: str, *, media: Path | None = None) -> str:
     """Replace embedded PDF viewers with the pages as images (plain, sharp, nothing to click),
     plus a small link to the original PDF."""
     import urllib.parse
 
     def swap(m: re.Match) -> str:
         src = m.group(1) or m.group(2)
-        pdf = (note_dir / urllib.parse.unquote(src)).resolve()
-        if ASSETS not in pdf.parts or not pdf.exists():
+        pdf = _export_asset(note_dir / INDEX, src, media)
+        if pdf is None or not pdf.is_file():
             return m.group(0)
         images = render_pdf_pages(pdf)
         if not images:
@@ -1554,10 +1567,13 @@ class NotesSyncer:
         for rel, mark in files.items():
             if rel in keep:
                 continue
-            if (folder is None or not isinstance(mark, list) or len(mark) not in (2, 3)
+            if (not isinstance(mark, list) or len(mark) not in (2, 3)
                     or Path(rel).parts[:2] != (ASSETS, nid) or len(Path(rel).parts) != 3
                     or not _valid_asset_id(Path(rel).name)):
                 continue  # even old metadata cannot admit a different note or a user's file
+            if folder is None:
+                left[rel] = mark  # the original directory may become available again
+                continue
             size, mtime_ns = mark[:2]
             p = self.root / rel
             try:
@@ -1590,20 +1606,24 @@ class NotesSyncer:
         mine = {**left, **keep}
         self.state.set(f"assets:{nid}", json.dumps(mine) if mine else None)
 
-    def _asset_files(self, nid: str) -> _Assets:
+    def _asset_files(self, nid: str, *, required: bool = False) -> _Assets:
         """Files in a note's own picture folder: path under the notes folder -> [size, mtime_ns]."""
         folder = self._asset_folder(nid)
-        if folder is None:
+        if folder is None or known_missing(folder):
             return {}
         out: _Assets = {}
         try:
-            entries = list(folder.iterdir()) if folder.is_dir() and not _is_link(folder) else []
+            entries = list(folder.iterdir())
         except OSError:
+            if required:
+                raise
             return out
         for p in entries:
             try:
                 st = os.lstat(p)
             except OSError:
+                if required:
+                    raise
                 continue
             if stat.S_ISREG(st.st_mode):
                 out[p.relative_to(self.root).as_posix()] = [st.st_size, st.st_mtime_ns]
@@ -1940,8 +1960,11 @@ class NotesSyncer:
             self.cb.progress(i, len(notes), t("Downloading note {i} of {n}", i=i, n=len(notes)))
             rel = self._path_for(n, folder, old, taken)
             before = self._known_assets(n.id, old[1] if old else None)
-            present = self._asset_files(n.id)  # what is in the note's picture folder before this export
+            present = None
             try:
+                # A failed inventory cannot be treated as an empty directory. Otherwise a failed
+                # export could claim an existing user file and remove it on the next lock.
+                present = self._asset_files(n.id, required=True)
                 out_dir = (self.root / rel).parent
                 if not inside_root(self.root, out_dir):
                     raise SyncError(t("{name} leads outside the notes folder; left alone", name=out_dir))
@@ -1976,7 +1999,7 @@ class NotesSyncer:
             except Exception as exc:  # noqa: BLE001
                 # the pictures this attempt already downloaded belong to the note: written down, so a lock,
                 # a deletion or the next successful export takes them away again
-                fresh = {r: v for r, v in self._asset_files(n.id).items() if r not in present}
+                fresh = {} if present is None else {r: v for r, v in self._asset_files(n.id).items() if r not in present}
                 if fresh:
                     for asset, mark in fresh.items():
                         try:
@@ -2097,7 +2120,7 @@ class NotesSyncer:
         back = "../" * depth + INDEX
         updated = local_datetime(n.modified)
         page = p.read_text(encoding="utf-8", errors="replace")
-        page = pdfs_to_images(page, p.parent, t("Open the original PDF"))
+        page = pdfs_to_images(page, p.parent, t("Open the original PDF"), media=self.root / ASSETS / n.id)
         p.write_text(polish_note_html(page, back, t("All notes"), updated, t("Light / dark / OLED"), self.theme), encoding="utf-8")
 
     def _accept_page(self, nid: str, entry: dict, before: _Assets) -> None:
