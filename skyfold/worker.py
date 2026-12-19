@@ -1191,17 +1191,22 @@ class SyncWorker(QObject):
         from . import avatar
 
         api, who = self.api, self.settings.apple_id
+        generation = getattr(self, "account_gen", 0)
+
+        def current() -> bool:
+            return (self.api is api and self.settings.apple_id == who and auth.is_current(api)
+                    and getattr(self, "account_gen", 0) == generation and not auth.signed_out())
+
         try:
             data = extras.account_photo(api)
+            if not current():
+                return
+            if data is None:
+                avatar.forget(who)
+            elif not avatar.save(who, data, current=current):
+                log.info("Account picture unreadable")
         except Exception as exc:  # noqa: BLE001 - purely cosmetic
             log.info("Account picture unavailable: %s", describe(exc))
-            return
-        if self.api is not api or self.settings.apple_id != who or auth.signed_out():
-            return  # signed out (or another Apple ID) while the picture was on its way: never kept
-        if data is None:
-            avatar.forget(who)  # (taken off the card: the letter again)
-        elif not avatar.save(who, data):
-            log.info("Account picture unreadable")
 
     def _run_bookmarks(self, problems: list[str]) -> bool:
         """Safari bookmarks → "Safari Bookmarks.html" (read-only in iCloud)."""

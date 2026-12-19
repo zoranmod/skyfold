@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import logging
+from copy import copy
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
+from . import auth
 from .auth import _describe
 from .i18n import t
 from .remote import AuthRequired, RemoteUnavailable, _translate
+from .safelog import code as safe_code
 
 log = logging.getLogger(__name__)
 
@@ -59,9 +62,9 @@ def account_photo(api: Any) -> bytes | None:
             r = api.session.get(url, params=params, timeout=30)
         except Exception as exc:  # noqa: BLE001 - pyicloud raises on Apple's error answers
             code = getattr(exc, "code", None) or getattr(getattr(exc, "response", None), "status_code", None)
-            tried.append(str(code or exc.__class__.__name__))
+            tried.append(safe_code(code) if code else type(exc).__name__)
             return None
-        tried.append(str(r.status_code))
+        tried.append(safe_code(r.status_code))
         if r.status_code != 200:
             return None
         try:
@@ -86,18 +89,23 @@ def account_photo(api: Any) -> bytes | None:
         if url is None:
             return None  # a card without a photo
         r = api.session.get(url, timeout=30, stream=True)
-        if r.status_code != 200:
-            log.info("Account picture: photo not downloaded (%s)", r.status_code)
-            return None
-        kind = str(getattr(r, "headers", {}).get("Content-Type", "image/")).lower()
-        if not kind.startswith("image/"):
-            return None  # (only a picture is ever kept)
-        data = bytearray()
-        for chunk in r.iter_content(64 * 1024):  # read at most PHOTO_MAX: a huge answer is never held
-            data += chunk
-            if len(data) > PHOTO_MAX:
+        try:
+            if r.status_code != 200:
+                log.info("Account picture: photo not downloaded (%s)", safe_code(r.status_code))
                 return None
-        return bytes(data) or None
+            kind = str(getattr(r, "headers", {}).get("Content-Type", "image/")).lower()
+            if not kind.startswith("image/"):
+                return None
+            data = bytearray()
+            for chunk in r.iter_content(64 * 1024):
+                if len(data) + len(chunk) > PHOTO_MAX:
+                    return None
+                data += chunk
+            return bytes(data) or None
+        finally:
+            close = getattr(r, "close", None)
+            if close is not None:
+                close()
 
     tried: list[str] = []
     return _call(run)
@@ -128,6 +136,17 @@ def sign_in_again_text() -> str:
              "Photos, Drive and Notes keep syncing without it, and the password still isn't stored.")
 
 
+def _check_session(api: Any) -> None:
+    if not auth.is_current(api) or auth.signed_out():
+        raise FindMyNeedsSignIn(sign_in_again_text())
+
+
+def _number(value: Any, limit: int) -> float | None:
+    if type(value) in (int, float) and -limit <= value <= limit:
+        return float(value)
+    return None
+
+
 def devices(api: Any, refresh: bool = False) -> list[Device]:
     """Devices on the account (and family, if shared) with their last reported location.
 
@@ -136,24 +155,36 @@ def devices(api: Any, refresh: bool = False) -> list[Device]:
     their location regularly on their own, so the last known one is usually minutes old.
     """
     def run() -> list[Device]:
+        _check_session(api)
         try:
-            mgr = api.devices
+            # The pinned manager merges responses without removing absent devices, and
+            # with the monitor disabled a second window sees its initial result forever.
+            # Fetch a new snapshot without disturbing an in-flight Play sound request.
+            if getattr(api, "_devices", None) is not None:
+                snapshot = copy(api)
+                snapshot._devices = None
+                mgr = snapshot.devices
+                _check_session(api)
+                api._devices = mgr
+            else:
+                mgr = api.devices
+                if refresh and getattr(api, "_devices", None) is not mgr:
+                    mgr.refresh(locate=False)
         except Exception as exc:  # noqa: BLE001
-            from pyicloud.exceptions import PyiCloudAuthRequiredException, PyiCloudFailedLoginException
+            from pyicloud.exceptions import (PyiCloudAuthRequiredException, PyiCloudFailedLoginException,
+                                              PyiCloudNoDevicesException)
 
+            if isinstance(exc, PyiCloudNoDevicesException):
+                api._devices = None
+                return []
             chain = [exc, exc.__cause__, exc.__context__]
             if any(isinstance(e, (PyiCloudFailedLoginException, PyiCloudAuthRequiredException))
-                   or getattr(e, "code", None) in (401, 421, 450) for e in chain):
-                cause = exc.__cause__ or exc.__context__
+                   or safe_code(getattr(e, "code", None)) in ("401", "421", "450") for e in chain):
                 log.info("Find My wants a fresh sign-in: %s", _describe(exc))
                 api._devices = None
                 raise FindMyNeedsSignIn(sign_in_again_text()) from exc
-            raise
-        if refresh:
-            try:
-                mgr.refresh(locate=False)
-            except Exception as exc:  # noqa: BLE001 - the previous data is still useful
-                log.info("Find My refresh failed: %s", _describe(exc))
+            log.info("Find My refresh failed: %s", _describe(exc))
+            raise  # the window keeps the previous list and labels it with its actual time
         out: list[Device] = []
         for dev_id, dev in mgr.devices.items():
             data = dev.data
@@ -162,19 +193,27 @@ def devices(api: Any, refresh: bool = False) -> list[Device]:
                 loc = dev.location
             except Exception:  # noqa: BLE001
                 loc = None
+            loc = loc if isinstance(loc, dict) else {}
+            lat, lon = _number(loc.get("latitude"), 90), _number(loc.get("longitude"), 180)
+            if lat is None or lon is None:
+                lat = lon = None
             ts = None
-            if loc and loc.get("timeStamp"):
-                ts = datetime.fromtimestamp(loc["timeStamp"] / 1000, timezone.utc).isoformat()
-            battery = data.get("batteryLevel")
+            stamp = _number(loc.get("timeStamp"), 253402300799999)
+            if stamp and stamp > 0:
+                try:
+                    ts = datetime.fromtimestamp(stamp / 1000, timezone.utc).isoformat()
+                except (OSError, ValueError, OverflowError):
+                    pass
+            battery = _number(data.get("batteryLevel"), 1)
             out.append(Device(
                 id=str(dev_id),
                 name=str(data.get("name") or dev.name),
                 model=str(data.get("deviceDisplayName") or getattr(dev, "model_name", "")),
-                battery=float(battery) if isinstance(battery, (int, float)) and battery > 0 else None,
+                battery=battery if battery is not None and battery >= 0 else None,
                 charging=str(data.get("batteryStatus", "")).lower() == "charging",
                 online=str(data.get("deviceStatus")) == "200",
-                lat=loc.get("latitude") if loc else None,
-                lon=loc.get("longitude") if loc else None,
+                lat=lat,
+                lon=lon,
                 located_at=ts,
                 can_sound=bool(getattr(dev, "sound_available", True)),
             ))
@@ -184,6 +223,10 @@ def devices(api: Any, refresh: bool = False) -> list[Device]:
 
 def play_sound(api: Any, device_id: str) -> None:
     def run() -> None:
+        from .drive_remote import _before_send
+
+        _check_session(api)
         dev = api.devices.devices[device_id]
-        dev.play_sound(subject="Skyfold")
+        with _before_send(getattr(api, "session", None), lambda: _check_session(api)):
+            dev.play_sound(subject="Skyfold")
     _call(run)

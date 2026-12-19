@@ -988,6 +988,9 @@ class Controller(QObject):
             if changed:
                 _close_stale_settings(self)
             if switching:
+                from . import avatar
+
+                avatar.forget(previous.apple_id)
                 Controller._drop_bookmarks_copy(self)  # the other account's bookmarks: never this one's
                 notices = getattr(self, "notices", None)
                 if notices is not None:

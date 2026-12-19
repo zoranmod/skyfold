@@ -122,7 +122,10 @@ def test_findmy_refresh_does_not_log_raw_auth_html(tmp_path, monkeypatch):
     holder = SimpleNamespace(devices=SimpleNamespace(refresh=refresh, devices={}))
     stream = io.StringIO(); handler = logging.StreamHandler(stream); handler.addFilter(_RedactEmails())
     original_level = extras.log.level; extras.log.setLevel(logging.INFO); extras.log.addHandler(handler)
-    try: extras.devices(holder, refresh=True)
+    try:
+        from pyicloud.exceptions import PyiCloudException
+        with pytest.raises((PyiCloudException, extras.RemoteUnavailable, extras.AuthRequired)):
+            extras.devices(holder, refresh=True)
     finally: extras.log.removeHandler(handler); extras.log.setLevel(original_level)
     output = stream.getvalue()
     assert 'Synthetic Private Person' not in output and 'synthetic-secret-nonce' not in output and 'review&#64;' not in output, output

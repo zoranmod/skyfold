@@ -3475,7 +3475,7 @@ class DeviceRow(SoftCard):
         self.map_btn = QPushButton(t("Map"))
         self.map_btn.setToolTip(t("Opens Google Maps in your browser with the device's last location."))
         self.map_btn.setAccessibleName(f"{t('Map')}: {dev.name}")
-        self.map_btn.setEnabled(dev.lat is not None)
+        self.map_btn.setEnabled(dev.lat is not None and dev.lon is not None)
         self.map_btn.clicked.connect(self._map)
         self.sound_btn = QPushButton(t("Play sound"))
         self.sound_btn.setAccessibleName(f"{t('Play sound')}: {dev.name}")
