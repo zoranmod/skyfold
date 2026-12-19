@@ -16,11 +16,13 @@ from html.parser import HTMLParser
 import json
 import logging
 import os
+import posixpath
 import stat
 import tempfile
 import re
 import sqlite3
 import threading
+import urllib.parse
 import uuid
 from collections.abc import MutableMapping
 from dataclasses import dataclass
@@ -119,6 +121,10 @@ class _NowLocked(Exception):
     """The individual lookup is newer than the change feed."""
 
 
+def _valid_asset_id(nid: str) -> bool:
+    return bool(nid and not UNSAFE.search(nid) and nid.rstrip(" .") == nid)
+
+
 class _CheckedNotesClient:
     """One reader's view of the pinned client. No changes to the shared service."""
 
@@ -199,7 +205,10 @@ class ICloudNotes:
             record = self.svc._lookup_note_record(note_id)
             if str(getattr(record, "recordType", "")).lower() == "passwordprotectednote":
                 raise _NowLocked()
-            _check_assets_dir(Path(assets_dir) / str(getattr(record, "recordName", "") or note_id))
+            record_id = str(getattr(record, "recordName", "") or note_id)
+            if not _valid_asset_id(record_id) or record_id != note_id:
+                raise SyncError(t("iCloud returned an incomplete Notes list. Skyfold will check again."))
+            _check_assets_dir(Path(assets_dir) / record_id)
             raw = self.svc._raw
             made: set[tuple[int, int]] = set()  # the files this export downloaded, by file identity
             dirs: set[Path] = set()  # and the folders it downloaded them into (the note's own)
@@ -1098,6 +1107,42 @@ def _is_junction(p: Path) -> bool:
         return False
 
 
+def resolve_asset(root: Path, page: Path, ref: str) -> Path | None:
+    """A relative link or picture of a note page as a file in the Notes folder's _assets, or None.
+
+    The reference is decoded once, then everything that isn't a plain relative path is refused
+    before the disk is looked at (web addresses, drive letters, network and device paths, NUL).
+    Relative "../" parts are normal for notes in subfolders; where the path ends up must be inside
+    <Notes folder>/_assets, first by its text and then once more after following links/junctions."""
+    if not ref:
+        return None
+    ref = ref.split("#", 1)[0].split("?", 1)[0]
+    ref = urllib.parse.unquote(ref).replace("\\", "/")
+    if not ref or ref.startswith("/") or ":" in ref or "\x00" in ref:
+        return None
+    try:
+        root_r = root.resolve()
+        page_dir = page.parent.resolve().relative_to(root_r).as_posix()
+    except (OSError, ValueError, RuntimeError):
+        return None
+    rel = posixpath.normpath(posixpath.join("" if page_dir == "." else page_dir, ref))
+    parts = rel.split("/")
+    if len(parts) < 2 or parts[0] != ASSETS or ".." in parts:
+        return None
+    try:
+        top = root_r / ASSETS
+        # _assets itself must be a real folder in the Notes folder, not a link or junction to
+        # somewhere else (it is the boundary everything below is checked against)
+        if os.path.islink(top) or _is_junction(top) or os.path.normcase(top.resolve()) != os.path.normcase(top):
+            return None
+        target = (root_r / rel).resolve()
+        target.relative_to(top)
+        target.relative_to(root_r)
+    except (OSError, ValueError, RuntimeError):
+        return None
+    return target
+
+
 BROWSER_IMAGES = ("png", "jpeg", "jpg", "gif", "webp", "bmp", "svg")
 
 
@@ -1346,6 +1391,34 @@ def _is_our_page(p: Path, strict: bool = False) -> bool:
         return False
 
 
+class _AttachmentRefs(HTMLParser):
+    """Only file-bearing elements of the export count. A path in the note text is just text."""
+
+    def __init__(self):
+        super().__init__()
+        self.refs: set[str] = set()
+
+    def handle_starttag(self, tag, attrs):
+        values = dict(attrs)
+        if tag == "a":
+            classes = (values.get("class") or "").split()
+            if "attachment" not in classes and "sf-open" not in classes:
+                return
+            keys = ("href",)
+        elif tag == "object":
+            keys = ("data",)
+        elif tag in ("img", "video", "audio", "source", "embed"):
+            keys = ("src", "poster")
+        else:
+            return
+        for key in keys:
+            if ref := values.get(key):
+                self.refs.add(ref)
+
+
+_Assets = dict[str, list[int | str]]  # relative path -> size, mtime_ns, SHA-256 (older rows: first two)
+
+
 class NotesSyncer:
     MAX_PER_RUN = 15  # exports take ~10 s each; keep runs short so photo syncing isn't held up
 
@@ -1413,36 +1486,38 @@ class NotesSyncer:
         return bool(recorded) and not _is_link(p) and stat.S_ISREG(os.lstat(p).st_mode) and _digest(p) == recorded
 
     # attachments ----------------------------------------------------------------------
-    _ASSET_REF = re.compile(r"""[^"'\s()<>]*_assets[\\/][^"'\s()<>]*""")
+    def _asset_folder(self, nid: str) -> Path | None:
+        if not _valid_asset_id(nid):
+            return None
+        folder = self.root / ASSETS / nid
+        if _is_link(folder.parent) or _is_junction(folder.parent) or _is_link(folder) or _is_junction(folder):
+            return None
+        return folder
 
-    def _page_assets(self, rel: str | None) -> dict[str, list[int]]:
-        """The attachment files a page of ours shows: path under the notes folder -> [size, mtime_ns]."""
-        from urllib.parse import unquote
-
-        out: dict[str, list[int]] = {}
-        if not rel:
-            return out
+    def _page_assets(self, nid: str, rel: str) -> _Assets:
+        """Record files referenced by the published HTML in this note's own directory."""
+        folder = self._asset_folder(nid)
+        if folder is None or not folder.is_dir():
+            return {}
         page = self.root / rel
-        try:
-            text = page.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            return out
-        top = (self.root / ASSETS).resolve()
-        for ref in set(self._ASSET_REF.findall(text)):
-            ref = unquote(ref.split("#", 1)[0].split("?", 1)[0]).replace("\\", "/")
-            if ref.startswith(("http:", "https:", "data:")):
+        refs = _AttachmentRefs()
+        refs.feed(page.read_text(encoding="utf-8", errors="replace"))
+        refs.close()
+        out: _Assets = {}
+        base, here = self.root.resolve(), folder.resolve()
+        for ref in refs.refs:
+            f = resolve_asset(self.root, page, ref)
+            if f is None or f.parent != here:
                 continue
             try:
-                f = (page.parent / ref.removeprefix("file:///")).resolve()
-                f.relative_to(top)
                 st = os.lstat(f)
-            except (OSError, ValueError):
+                if stat.S_ISREG(st.st_mode):
+                    out[f.relative_to(base).as_posix()] = [st.st_size, st.st_mtime_ns, _digest(f)]
+            except FileNotFoundError:
                 continue
-            if stat.S_ISREG(st.st_mode):
-                out[f.relative_to(self.root.resolve()).as_posix()] = [st.st_size, st.st_mtime_ns]
         return out
 
-    def _known_assets(self, nid: str, rel: str | None) -> dict[str, list[int]]:
+    def _known_assets(self, nid: str, rel: str | None) -> _Assets:
         """What an earlier export of this note put in _assets: written down since 1.0.18, else read
         from its own page (which has to be ours, checked before it is removed or replaced)."""
         try:
@@ -1453,28 +1528,35 @@ class NotesSyncer:
             return got
         if rel and (self.root / rel).suffix.lower() == ".html":
             try:
-                if _is_our_page(self.root / rel, strict=True):
-                    return self._page_assets(rel)
+                page = self.root / rel
+                if inside_root(self.root, page) and self._still_our_export(page, nid):
+                    return self._page_assets(nid, rel)
             except OSError:
                 pass
         return {}
 
-    def _retire_assets(self, nid: str, files: dict[str, list[int]], keep: dict[str, list[int]],
+    def _retire_assets(self, nid: str, files: _Assets, keep: _Assets,
                        forever: bool = False) -> None:
         """Attachments an export of ours made and nothing shows any more (the note was locked,
         deleted, or exported again with fresh copies) go to the Recycle Bin, like its page. Only
         files exactly as the export left them: one changed or added by you stays where it is."""
-        left: dict[str, list[int]] = {}
-        for rel, (size, mtime_ns) in files.items():
+        left: _Assets = {}
+        folder = self._asset_folder(nid) if files else None
+        for rel, mark in files.items():
             if rel in keep:
                 continue
+            if (folder is None or not isinstance(mark, list) or len(mark) not in (2, 3)
+                    or Path(rel).parts[:2] != (ASSETS, nid) or len(Path(rel).parts) != 3
+                    or not _valid_asset_id(Path(rel).name)):
+                continue  # even old metadata cannot admit a different note or a user's file
+            size, mtime_ns = mark[:2]
             p = self.root / rel
             try:
                 st = os.lstat(p)
             except FileNotFoundError:
                 continue
             except OSError:
-                left[rel] = [size, mtime_ns]  # can't be looked at now: tried again next time
+                left[rel] = mark  # can't be looked at now: tried again next time
                 continue
             if not stat.S_ISREG(st.st_mode) or (st.st_size, st.st_mtime_ns) != (size, mtime_ns):
                 if forever:  # of a note that is locked now: it stays readable, so it is at least written down
@@ -1484,10 +1566,13 @@ class NotesSyncer:
                 log.warning("Notes: %s leads outside the notes folder; not removed", rel)
                 continue
             try:
+                if len(mark) == 3 and _digest(p) != mark[2]:
+                    log.warning("Notes: attachment contents changed on this PC; left alone")
+                    continue
                 self._drop(p, forever)
             except OSError as exc:
                 log.info("Notes: an old attachment couldn't be removed now: %s", brief(exc))
-                left[rel] = [size, mtime_ns]
+                left[rel] = mark
                 continue
             try:
                 p.parent.rmdir()  # the note's own folder, when nothing else is in it
@@ -1496,10 +1581,12 @@ class NotesSyncer:
         mine = {**left, **keep}
         self.state.set(f"assets:{nid}", json.dumps(mine) if mine else None)
 
-    def _asset_files(self, nid: str) -> dict[str, list[int]]:
+    def _asset_files(self, nid: str) -> _Assets:
         """Files in a note's own picture folder: path under the notes folder -> [size, mtime_ns]."""
-        folder = self.root / ASSETS / nid
-        out: dict[str, list[int]] = {}
+        folder = self._asset_folder(nid)
+        if folder is None:
+            return {}
+        out: _Assets = {}
         try:
             entries = list(folder.iterdir()) if folder.is_dir() and not _is_link(folder) else []
         except OSError:
@@ -1804,8 +1891,6 @@ class NotesSyncer:
             log.info("Notes: the change token expired; reading all notes once")
             res.full = True
             notes = self.remote.changes(None)
-        if res.full:
-            self.state.set("full_pending", "1")
         # The paged feed is oldest first. Export only the last event for each ID: an earlier
         # version has no separate owner in the database, and could stay readable after a lock.
         notes = list({note.id: note for note in notes}.values())
@@ -1861,6 +1946,7 @@ class NotesSyncer:
                                                                                      errors="replace")):
                         raise SyncError(t("an attachment couldn't be downloaded; tried again next time"))
                     self._polish(staged_rel, n)
+                    attached = self._page_assets(n.id, staged_rel)
                     if n.modified:
                         ts = n.modified.timestamp()
                         os.utime(self.root / staged_rel, (ts, ts))
@@ -1882,6 +1968,11 @@ class NotesSyncer:
                 # a deletion or the next successful export takes them away again
                 fresh = {r: v for r, v in self._asset_files(n.id).items() if r not in present}
                 if fresh:
+                    for asset, mark in fresh.items():
+                        try:
+                            mark.append(_digest(self.root / asset))
+                        except OSError:
+                            pass  # may still be open, keep its size and time for retry
                     self.state.set(f"assets:{n.id}", json.dumps({**self._known_assets(n.id, old[1] if old else None),
                                                                  **fresh}))
                 if isinstance(exc, (Cancelled, AuthRequired, RemoteUnavailable)):
@@ -1899,7 +1990,7 @@ class NotesSyncer:
                 if known_missing(self.root / old[1]) or self._remove(old, res, count=False):
                     self.state.set(f"obsolete:{old[1]}", None)  # renamed or moved: the old file is gone
             self.state.put(n.id, rel, n.title, folder, modified, False)
-            self._retire_assets(n.id, before, self._page_assets(rel))  # copies the new page doesn't show
+            self._retire_assets(n.id, before, attached)  # copies the new page doesn't show
             taken.add(rel.lower())
             res.exported += 1
             if old and not old[5] and old[3] != folder:

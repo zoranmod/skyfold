@@ -517,7 +517,7 @@ def test_assets_folder_that_is_a_link_is_refused(tmp_path, monkeypatch):
     (root / "_assets" / "n1" / "p.png").write_bytes(b"x")
     pg = root / "a.html"
     assert nv.resolve_asset(root, pg, "_assets/n1/p.png") is not None
-    monkeypatch.setattr(nv, "_is_junction", lambda p: p.name == "_assets")  # _assets is a junction
+    monkeypatch.setattr("skyfold.notes_engine._is_junction", lambda p: p.name == "_assets")
     assert nv.resolve_asset(root, pg, "_assets/n1/p.png") is None
 
 

@@ -12,8 +12,6 @@ pictures get generated ids, mapped to files that were checked first.
 from __future__ import annotations
 
 import html
-import os
-import posixpath
 import re
 import unicodedata
 import urllib.parse
@@ -22,7 +20,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 from .i18n import t
-from .notes_engine import ASSETS, _is_junction
+from .notes_engine import resolve_asset as resolve_asset
 
 # checklist boxes as text (read out by screen readers, found by search), in Segoe UI Symbol so the
 # ticked one isn't drawn as a colour emoji
@@ -67,42 +65,6 @@ def page_path(root: Path, row: Row) -> Path | None:
 
 
 _SCHEME = re.compile(r"^[a-z][a-z0-9+.\-]*:", re.IGNORECASE)
-
-
-def resolve_asset(root: Path, page: Path, ref: str) -> Path | None:
-    """A relative link or picture of a note page as a file in the Notes folder's _assets, or None.
-
-    The reference is decoded once, then everything that isn't a plain relative path is refused
-    before the disk is looked at (web addresses, drive letters, network and device paths, NUL).
-    Relative "../" parts are normal for notes in subfolders; where the path ends up must be inside
-    <Notes folder>/_assets, first by its text and then once more after following links/junctions."""
-    if not ref:
-        return None
-    ref = ref.split("#", 1)[0].split("?", 1)[0]
-    ref = urllib.parse.unquote(ref).replace("\\", "/")
-    if not ref or ref.startswith("/") or ":" in ref or "\x00" in ref:
-        return None
-    try:
-        root_r = root.resolve()
-        page_dir = page.parent.resolve().relative_to(root_r).as_posix()
-    except (OSError, ValueError, RuntimeError):
-        return None
-    rel = posixpath.normpath(posixpath.join("" if page_dir == "." else page_dir, ref))
-    parts = rel.split("/")
-    if len(parts) < 2 or parts[0] != ASSETS or ".." in parts:
-        return None
-    try:
-        top = root_r / ASSETS
-        # _assets itself must be a real folder in the Notes folder, not a link or junction to
-        # somewhere else (it is the boundary everything below is checked against)
-        if os.path.islink(top) or _is_junction(top) or os.path.normcase(top.resolve()) != os.path.normcase(top):
-            return None
-        target = (root_r / rel).resolve()
-        target.relative_to(top)
-        target.relative_to(root_r)
-    except (OSError, ValueError, RuntimeError):
-        return None
-    return target
 
 
 # --- cleaning a page for the viewer ------------------------------------------------------------
