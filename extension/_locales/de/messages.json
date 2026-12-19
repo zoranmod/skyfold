@@ -1,0 +1,104 @@
+{
+  "popupTitle": {
+    "message": "Safari-Lesezeichen"
+  },
+  "route": {
+    "message": "Safari → Dieser Browser"
+  },
+  "badgeOneWay": {
+    "message": "Einweg"
+  },
+  "statusReading": {
+    "message": "Status wird gelesen …"
+  },
+  "warningTitle": {
+    "message": "Speichere eigene Lesezeichen woanders."
+  },
+  "warningBody": {
+    "message": "Wenn sich Lesezeichen in Safari ändern, wird alles in $FOLDER$ ersetzt.",
+    "placeholders": {
+      "folder": {
+        "content": "$1",
+        "example": "Safari Bookmarks"
+      }
+    }
+  },
+  "folderQuoted": {
+    "message": "„Safari Bookmarks“"
+  },
+  "updateNow": {
+    "message": "Jetzt aktualisieren"
+  },
+  "updating": {
+    "message": "Wird aktualisiert …"
+  },
+  "sourceNote": {
+    "message": "Nutzt die Kopie auf diesem PC. Für die neuesten Änderungen wähle zuerst $SYNC$ in Skyfold.",
+    "placeholders": {
+      "sync": {
+        "content": "$1",
+        "example": "Sync now"
+      }
+    }
+  },
+  "syncNowLabel": {
+    "message": "Synchronisieren"
+  },
+  "noCopy": {
+    "message": "Noch keine Kopie. Wähle „Jetzt aktualisieren“, um bei Skyfold nachzusehen."
+  },
+  "countOne": {
+    "message": "$COUNT$ Lesezeichen",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "12"
+      }
+    }
+  },
+  "countMany": {
+    "message": "$COUNT$ Lesezeichen",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "12"
+      }
+    }
+  },
+  "readFromIcloud": {
+    "message": "Aus iCloud gelesen"
+  },
+  "folderChecked": {
+    "message": "Ordner geprüft"
+  },
+  "timeUnavailable": {
+    "message": "Nicht verfügbar"
+  },
+  "timeNever": {
+    "message": "Nie"
+  },
+  "errorStatus": {
+    "message": "Der letzte Status konnte nicht gelesen werden. Versuche „Jetzt aktualisieren“."
+  },
+  "errorUpdate": {
+    "message": "Aktualisierung fehlgeschlagen."
+  },
+  "errorReach": {
+    "message": "Die Erweiterung antwortet nicht. Bitte versuche es noch einmal."
+  },
+  "errorNoBookmarks": {
+    "message": "Skyfold hat deine Safari-Lesezeichen noch nicht gelesen. Schalte in den Skyfold-Einstellungen „Safari-Lesezeichen“ ein und wähle dann „Synchronisieren“."
+  },
+  "errorNoHost": {
+    "message": "Dieser Browser erreicht Skyfold nicht. Für die direkte Verbindung brauchen Edge, Chrome und Firefox das portable Skyfold von GitHub. Mit der Version aus dem Microsoft Store importierst du stattdessen die HTML-Datei aus Skyfold unter Einstellungen, Lesezeichen."
+  },
+  "errorTooMany": {
+    "message": "Zu viele Safari-Lesezeichen für die Browserverbindung. Importiere stattdessen die HTML-Datei."
+  },
+  "errorUnreadable": {
+    "message": "Die Lesezeichen-Kopie ist unvollständig. Wähle in Skyfold „Synchronisieren“ und versuche es noch einmal."
+  },
+  "errorGeneric": {
+    "message": "Safari-Lesezeichen konnten nicht aktualisiert werden. Bitte versuche es noch einmal."
+  }
+}

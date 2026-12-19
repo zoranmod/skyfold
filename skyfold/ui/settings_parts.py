@@ -393,7 +393,12 @@ class SettingsTabs(QWidget):
                 p.setBrush(QColor(0, 0, 0, 14) if light else QColor(255, 255, 255, 22))
                 p.drawRoundedRect(r, radius, radius)
             ink = QColor(c["accent_text"] if chosen else c["text"])
-            icon = glyph(glyph_name, ink.name() if chosen else c["muted"], 17)
+            # a service's tab carries its colour, as in the tray menu and the panel (the chosen tab keeps
+            # its own contrast pair; design review, finding 33)
+            from .theme import service_color
+
+            rest = service_color(c, glyph_name) or c["muted"]
+            icon = glyph(glyph_name, ink.name() if chosen else rest, 17)
             icon.paint(p, int(r.left() + 12), int(r.center().y() - 8.5), 17, 17)
             p.setFont(body)
             p.setPen(ink)

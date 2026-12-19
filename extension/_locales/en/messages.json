@@ -1,0 +1,113 @@
+{
+  "popupTitle": {
+    "message": "Safari Bookmarks",
+    "description": "Popup heading"
+  },
+  "route": {
+    "message": "Safari → This browser",
+    "description": "Direction of the copy"
+  },
+  "badgeOneWay": {
+    "message": "One-way",
+    "description": "Badge: bookmarks only go from Safari to the browser"
+  },
+  "statusReading": {
+    "message": "Reading status…"
+  },
+  "warningTitle": {
+    "message": "Keep personal bookmarks elsewhere."
+  },
+  "warningBody": {
+    "message": "When bookmarks change in Safari, everything inside $FOLDER$ is replaced.",
+    "description": "FOLDER is the quoted folder name",
+    "placeholders": {
+      "folder": {
+        "content": "$1",
+        "example": "Safari Bookmarks"
+      }
+    }
+  },
+  "folderQuoted": {
+    "message": "“Safari Bookmarks”",
+    "description": "The extension's folder name, not translated, in quotes"
+  },
+  "updateNow": {
+    "message": "Update now",
+    "description": "Button"
+  },
+  "updating": {
+    "message": "Updating…",
+    "description": "Button while busy"
+  },
+  "sourceNote": {
+    "message": "Uses the copy on this PC. For the latest changes, choose $SYNC$ in Skyfold first.",
+    "description": "SYNC is the app's button name",
+    "placeholders": {
+      "sync": {
+        "content": "$1",
+        "example": "Sync now"
+      }
+    }
+  },
+  "syncNowLabel": {
+    "message": "Sync now",
+    "description": "The Skyfold app's own button label"
+  },
+  "noCopy": {
+    "message": "No copy yet. Choose Update now to check Skyfold."
+  },
+  "countOne": {
+    "message": "$COUNT$ bookmark",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "12"
+      }
+    }
+  },
+  "countMany": {
+    "message": "$COUNT$ bookmarks",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "12"
+      }
+    }
+  },
+  "readFromIcloud": {
+    "message": "Read from iCloud"
+  },
+  "folderChecked": {
+    "message": "Folder checked"
+  },
+  "timeUnavailable": {
+    "message": "Unavailable"
+  },
+  "timeNever": {
+    "message": "Never"
+  },
+  "errorStatus": {
+    "message": "Couldn't read the last status. Try Update now."
+  },
+  "errorUpdate": {
+    "message": "Couldn't update."
+  },
+  "errorReach": {
+    "message": "Couldn't reach the extension. Please try again."
+  },
+  "errorNoBookmarks": {
+    "message": "Skyfold hasn't read your Safari bookmarks yet. In Skyfold Settings, turn on Safari bookmarks, then Sync now."
+  },
+  "errorNoHost": {
+    "message": "This browser can't reach Skyfold. The live connection in Edge, Chrome and Firefox needs the portable Skyfold from GitHub. With the Microsoft Store edition, import the bookmarks HTML file from Skyfold Settings, Bookmarks, instead."
+  },
+  "errorTooMany": {
+    "message": "Too many Safari bookmarks for the browser connection. Import the HTML file instead."
+  },
+  "errorUnreadable": {
+    "message": "The bookmarks copy is incomplete. Choose Sync now in Skyfold and try again."
+  },
+  "errorGeneric": {
+    "message": "Couldn't update Safari bookmarks. Please try again."
+  }
+}

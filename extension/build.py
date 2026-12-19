@@ -12,7 +12,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 OUT = HERE.parent / "dist" / "extension"
 FILES = ["background.js", "popup.html", "popup.js", "icons/16.png", "icons/32.png", "icons/48.png",
-         "icons/128.png"]
+         "icons/128.png", "_locales/en/messages.json", "_locales/de/messages.json"]
 
 
 def popup_tokens() -> str:
@@ -46,8 +46,8 @@ def popup_tokens() -> str:
 def build(browser: str, manifest: str, drop: tuple = ()) -> Path:
     folder = OUT / browser
     shutil.rmtree(folder, ignore_errors=True)
-    (folder / "icons").mkdir(parents=True)
     for f in FILES:
+        (folder / f).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(HERE / f, folder / f)
     (folder / "tokens.css").write_text(popup_tokens(), encoding="utf-8")
     data = json.loads((HERE / manifest).read_text(encoding="utf-8"))

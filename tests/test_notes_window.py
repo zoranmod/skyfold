@@ -1059,3 +1059,18 @@ def test_an_unchanged_database_is_not_read_again(qapp, library, monkeypatch):
         assert len(reads) == 7
     finally:
         w.close()
+
+
+def test_a_narrow_list_keeps_the_whole_result_count(qapp, library):
+    """Design review, finding 28: the sort menu gives way; "2 gefunden" is never cut."""
+    from skyfold import i18n
+
+    i18n.set_language("de")
+    w = window(qapp, library)
+    try:
+        w.status.setText(i18n.t("{n} found", n=2))
+        assert w.status.minimumWidth() >= w.status.fontMetrics().horizontalAdvance(w.status.text())
+        assert w.sorter.minimumWidth() < w.sorter.sizeHint().width()
+    finally:
+        w.close()
+        i18n.set_language("en")

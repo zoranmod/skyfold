@@ -299,3 +299,44 @@ def test_notifications_off_is_named_for_what_it_still_shows(qapp, tmp_path, monk
         assert d.notif.itemText(d.notif.findData("off")) == t("Important only")
     finally:
         d.close()
+
+
+# --- 8. the large mark steps aside on a short screen ------------------------------------------------------
+
+def test_the_sign_in_top_is_compact_on_a_short_screen(qapp, monkeypatch):  # noqa: F811
+    from skyfold.ui import dialogs, theme
+
+    monkeypatch.setattr(dialogs.Hero, "_short_screen", classmethod(lambda cls: True))
+    hero = dialogs.Hero(theme.DARK, 0)
+    hero.set_text("Sign in to iCloud", "Your password is only used to sign in.", 0)
+    assert hero.compact and not hero.logo.isVisibleTo(hero)
+    tall = dialogs.Hero(theme.DARK, 0)
+    tall.set_compact(False)
+    assert tall.logo.isVisibleTo(tall)
+    assert hero.sizeHint().height() < tall.sizeHint().height() - 60
+
+
+# --- 21. the Drive chooser reads the top folders again in place -------------------------------------------
+
+def test_the_drive_chooser_offers_try_again(qapp, monkeypatch):  # noqa: F811
+    from skyfold.ui import dialogs, theme
+
+    calls = []
+
+    def fake_run(fetch, done, fail):
+        calls.append(1)
+        if len(calls) == 1:
+            fail("no connection")
+        else:
+            done(([], False))
+        return SimpleNamespace(cancel=lambda: None)
+
+    monkeypatch.setattr(dialogs, "run_async", fake_run)
+    d = dialogs.DriveFoldersDialog(None, theme.DARK, lambda: object())
+    try:
+        d.show()
+        assert d.retry.isVisibleTo(d) and "no connection" in d.info.text()
+        d.retry.click()
+        assert len(calls) == 2 and not d.retry.isVisibleTo(d)
+    finally:
+        d.close()

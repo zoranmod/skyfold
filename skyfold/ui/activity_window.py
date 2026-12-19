@@ -488,7 +488,14 @@ class ActivityDialog(LibraryDialog):
 
     # reading -------------------------------------------------------------------------------------
     def _show_state(self, text: str, retry: bool = False) -> None:
+        """retry: a failure, in the error colour with Try again; else a quiet empty or loading line
+        (both looked the same; design review, finding 36)."""
         self.state.setText(text)
+        name = "ErrorText" if retry else "Muted"
+        if self.state.objectName() != name:
+            self.state.setObjectName(name)
+            self.state.style().unpolish(self.state)
+            self.state.style().polish(self.state)
         self.retry.setVisible(retry)
         self.stack.setCurrentIndex(1)
 

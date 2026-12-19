@@ -48,6 +48,7 @@ from ..safelog import brief, describe
 from .icons import app_icon, draw_logo, glyph
 from .panel_parts import SoftCard
 from .safe_text import plain_tip
+from . import tokens
 from .tokens import TOKENS
 from .window_chrome import TITLE_HEIGHT, OwnTitleBar
 
@@ -134,6 +135,16 @@ def run_async(fn: Callable[[], Any], on_done: Callable[[Any], None], on_fail: Ca
         log.error("Background request could not start: %s", describe(exc))
         task.relay.failed(brief(exc))
     return task
+
+
+def _open_folder(path) -> None:
+    """A folder in File Explorer (never a file in it)."""
+    from PySide6.QtCore import QUrl
+    from PySide6.QtGui import QDesktopServices
+
+    folder = Path(path)
+    if folder.is_dir():
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
 
 
 def _open_url(url: str) -> None:
@@ -2130,12 +2141,15 @@ class SettingsDialog(_Dialog):
         def breakable(path) -> str:  # a long path wraps at its folders instead of widening the page
             return str(path).replace("\\", "\\" + chr(0x200B))  # (a zero-width space after each "\")
 
-        lines = [t("Settings: {path}", path=breakable(config.DATA_DIR)),
-                 t("Sign-in and sync database: {path}", path=breakable(PRIVATE_DIR))]
+        # each folder a row of its own that opens it in File Explorer, the real path under its name
+        # (two wrapped lines before, right above rows that could be clicked; design review, finding 38)
+        self._link_card(where, "folder", t("Settings"), breakable(config.DATA_DIR),
+                        lambda: _open_folder(config.DATA_DIR))
+        self._link_card(where, "folder", t("Sign-in and sync database"), breakable(PRIVATE_DIR),
+                        lambda: _open_folder(PRIVATE_DIR))
         if APP_IN_CLOUD:
-            lines.append(t("The app is in {service}, so the sign-in and database are kept only on this PC.",
-                           service=APP_IN_CLOUD))
-        self._info(where, lines, icon="device")
+            self._info(where, [t("The app is in {service}, so the sign-in and database are kept only on this PC.",
+                                 service=APP_IN_CLOUD)], icon="device")
 
         links = self._group(lay, t("Help"))
         self._link_card(links, "globe", t("Source code and bug reports (GitHub)"), "github.com/zoranmod/skyfold",
@@ -2608,8 +2622,17 @@ class DriveFoldersDialog(OwnTitleBar, _Dialog):
         cl.addWidget(self.tree)
         lay.addWidget(card, 1)
         lay.addSpacing(6)
+        info_row = QHBoxLayout()
         self.info = _label(t("Reading your iCloud Drive folders…"), "Muted", True)
-        lay.addWidget(self.info)
+        info_row.addWidget(self.info, 1)
+        # the top folders couldn't be read: read them again here, not by closing and opening again
+        # (design review, finding 21)
+        self.retry = QPushButton(t("Try again"))
+        self.retry.setCursor(Qt.PointingHandCursor)
+        self.retry.clicked.connect(self._retry_top)
+        self.retry.hide()
+        info_row.addWidget(self.retry, 0, Qt.AlignVCenter)
+        lay.addLayout(info_row)
         fl = _footer_band(outer)
         cancel = _quiet_button(t("Cancel"))
         cancel.clicked.connect(self.reject)
@@ -2662,10 +2685,23 @@ class DriveFoldersDialog(OwnTitleBar, _Dialog):
                 return
             if parent is None:
                 self.info.setText(t("Couldn't read iCloud Drive: {error}", error=msg))
+                self.info.setObjectName("ErrorText")
+                self.info.style().unpolish(self.info)
+                self.info.style().polish(self.info)
+                self.retry.show()
+                self.retry.setFocus()
             else:
                 self.load_failed(parent, msg)
 
         self._tasks.append(run_async(fetch, done, fail))
+
+    def _retry_top(self) -> None:
+        self.retry.hide()
+        self.info.setObjectName("Muted")
+        self.info.style().unpolish(self.info)
+        self.info.style().polish(self.info)
+        self.info.setText(t("Reading your iCloud Drive folders…"))
+        self._load(None)
 
     def load_failed(self, parent, msg: str) -> None:
         """A folder inside couldn't be read: say so in it, and read it again when it is opened again."""
@@ -3315,20 +3351,26 @@ class StepDots(QWidget):
 
 class Hero(QWidget):
     """The top of first run and signing in: the app's mark, a large title, one line about it and the
-    step bars, over a soft glow of the accent."""
+    step bars, over a soft glow of the accent. On a short screen the large mark steps aside (the title
+    bar already shows it) and the gaps shrink, so the title and the form keep their room (design review,
+    finding 8: at 1366x768 and 200 % the mark covered the title)."""
+
+    SHORT = 560  # a work area lower than this (logical px): the compact top
 
     def __init__(self, palette: dict[str, str], step: int) -> None:
         super().__init__()
         self.c = palette
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(36, 30, 36, 14)
         lay.setSpacing(0)
         logo = _logo(50)
         logo.setFixedSize(60, 60)
         logo.setAlignment(Qt.AlignCenter)
         logo.setObjectName("HeroLogo")
+        self.logo = logo
         lay.addWidget(logo, 0, Qt.AlignHCenter)
-        lay.addSpacing(16)
+        self._logo_gap = QWidget()
+        self._logo_gap.setFixedHeight(tokens.SPACE["l"])
+        lay.addWidget(self._logo_gap)
         self.title = _label("", "HeroBig", True)
         self.title.setAlignment(Qt.AlignCenter)
         lay.addWidget(self.title)
@@ -3340,6 +3382,24 @@ class Hero(QWidget):
         lay.addSpacing(16)
         self.dots = StepDots(palette, 3, step)
         lay.addWidget(self.dots, 0, Qt.AlignHCenter)
+        self.set_compact(self._short_screen())
+
+    @classmethod
+    def _short_screen(cls) -> bool:
+        from PySide6.QtGui import QGuiApplication
+
+        screen = QGuiApplication.primaryScreen()
+        return screen is not None and screen.availableGeometry().height() < cls.SHORT
+
+    def set_compact(self, on: bool) -> None:
+        self.compact = on
+        self.logo.setVisible(not on)
+        self._logo_gap.setVisible(not on)
+        sp = tokens.SPACE
+        if on:
+            self.layout().setContentsMargins(sp["xl"], sp["m"], sp["xl"], sp["s"])
+        else:
+            self.layout().setContentsMargins(36, 30, 36, 14)
 
     def set_text(self, title: str, text: str, step: int) -> None:
         self.title.setText(title)
@@ -3705,6 +3765,10 @@ class DeviceRow(SoftCard):
         def done(_r) -> None:
             if isValid(self) and self.isVisible():
                 self.sound_btn.setText(t("Sound sent ✓"))
+                self.sound_btn.setAccessibleName(t("Sound request sent: {device}", device=self.dev.name))
+                # after a short pause it can be sent again (a lost phone may need a second ring;
+                # design review, finding 30)
+                QTimer.singleShot(self.SOUND_PAUSE_MS, self, self._sound_again)
 
         def fail(msg: str) -> None:
             if not isValid(self) or not self.isVisible():
@@ -3715,6 +3779,13 @@ class DeviceRow(SoftCard):
 
         device_id = self.dev.id
         self._task = run_async(lambda: extras.play_sound(api, device_id), done, fail)
+
+    SOUND_PAUSE_MS = 8000
+
+    def _sound_again(self) -> None:
+        self.sound_btn.setEnabled(True)
+        self.sound_btn.setText(t("Play sound"))
+        self.sound_btn.setAccessibleName(f"{t('Play sound')}: {self.dev.name}")
 
 
 class _Progress(QObject):
@@ -4030,13 +4101,19 @@ class FindMyDialog(OwnTitleBar, _Dialog):
             self.refresh_btn.setEnabled(True)
             text = msg
             if self._devices_scroll.isVisibleTo(self) and getattr(self, "_shown_at", None):
-                # the devices below are still the earlier answer: their battery and "online" may be old
-                text = t("Couldn't refresh: {error}", error=msg) + "\n" + \
-                    t("Shown as of the last refresh at {time}.", time=self._shown_at)
+                # the devices below are still the earlier answer: how old first, then why (design
+                # review, finding 16)
+                text = t("Last known at {time}", time=self._shown_at) + "\n" + \
+                    t("Couldn't refresh: {error}", error=msg)
             self.info.setText(text)
             self.info.show()
             if msg == extras.sign_in_again_text():
                 self.signin_btn.show()
+            # as tall as the new text needs, never taller than the screen (the label was squeezed)
+            self.adjustSize()
+            room = _room_for(self)
+            if self.height() > room:
+                self.resize(self.width(), room)
 
         first, self._loaded = not getattr(self, "_loaded", False), True
         self._task = run_async(lambda: extras.devices(api, refresh=not first), done, fail)

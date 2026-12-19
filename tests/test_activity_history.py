@@ -218,6 +218,7 @@ def test_the_activity_window_without_a_database(qapp, tmp_path):  # noqa: F811
     try:
         _settle(qapp, d)
         assert d.stack.currentIndex() == 1 and not d.retry.isVisible()
+        assert d.state.objectName() == "Muted"
     finally:
         d.close()
 
@@ -229,6 +230,7 @@ def test_an_unreadable_history_says_so(qapp, tmp_path):  # noqa: F811
     try:
         _settle(qapp, d)
         assert d.stack.currentIndex() == 1 and not d.retry.isHidden()
+        assert d.state.objectName() == "ErrorText"  # a failure, never the quiet empty line
     finally:
         d.close()
 

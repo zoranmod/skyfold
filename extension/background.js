@@ -85,19 +85,37 @@ async function removeChildren(b, parentId, ids) {
   }
 }
 
+// English fallbacks; the browser shows the _locales text for its language (English or German).
 const MESSAGES = {
-  "no-bookmarks": "Skyfold hasn't read your Safari bookmarks yet. In Skyfold Settings, turn on Safari bookmarks, then Sync now.",
-  "no-host": "Skyfold isn't set up for this browser yet. Install Skyfold on this PC, turn on Safari bookmarks in its Settings and let it sync once.",
+  errorNoBookmarks: "Skyfold hasn't read your Safari bookmarks yet. In Skyfold Settings, turn on Safari bookmarks, then Sync now.",
+  // Only portable Skyfold registers the native messaging host; the Microsoft Store edition can't.
+  errorNoHost: "This browser can't reach Skyfold. The live connection in Edge, Chrome and Firefox needs the portable " +
+    "Skyfold from GitHub. With the Microsoft Store edition, import the bookmarks HTML file from Skyfold Settings, " +
+    "Bookmarks, instead.",
+  errorTooMany: "Too many Safari bookmarks for the browser connection. Import the HTML file instead.",
+  errorUnreadable: "The bookmarks copy is incomplete. Choose Sync now in Skyfold and try again.",
+  errorGeneric: "Couldn't update Safari bookmarks. Please try again.",
 };
+
+function message(key) {
+  try {
+    const b = api();
+    const text = b && b.i18n && b.i18n.getMessage(key);
+    if (text) return text;
+  } catch {
+    // no i18n here (tests): use English
+  }
+  return MESSAGES[key];
+}
 
 function explain(err) {
   const text = String((err && err.message) || err || "");
-  if (/no-bookmarks/.test(text)) return MESSAGES["no-bookmarks"];
-  if (/native|host|not found|disconnected|No such/i.test(text)) return MESSAGES["no-host"];
-  if (text === "too-many") return "Too many Safari bookmarks for the browser connection. Import the HTML file instead.";
-  if (text === "unreadable") return "The bookmarks copy is incomplete. Choose Sync now in Skyfold and try again.";
+  if (/no-bookmarks/.test(text)) return message("errorNoBookmarks");
+  if (/native|host|not found|disconnected|No such/i.test(text)) return message("errorNoHost");
+  if (text === "too-many") return message("errorTooMany");
+  if (text === "unreadable") return message("errorUnreadable");
   // Browser exceptions can include private URLs and titles. Neither display nor store them.
-  return "Couldn't update Safari bookmarks. Please try again.";
+  return message("errorGeneric");
 }
 
 let running = null;

@@ -37,6 +37,7 @@ from ..i18n import t
 from ..notes_engine import local_datetime
 from .. import notes_view as nv
 from .dialogs import Combo
+from . import tokens
 from .library_frame import LibraryDialog, PaneCorners, SearchField, count_font
 from .panel_parts import SoftCard
 from .pills import PILL_SHEET, ZoomPill, _tokens
@@ -1039,7 +1040,14 @@ class _QuietCombo(Combo):
 
 
 class _StatusLabel(ElidedLabel):
-    """How many notes were found, quiet at the right of the list's foot."""
+    """How many notes were found, quiet at the right of the list's foot. It keeps the room for its
+    whole count; the sort menu beside it gives way first (German "2 gefunden" was cut; design review,
+    finding 28)."""
+
+    def setText(self, text: str) -> None:  # noqa: N802
+        super().setText(text)
+        self.setMinimumWidth(self.fontMetrics().horizontalAdvance(text) + 4 if text else 0)
+        self.setAccessibleName(text)
 
     def paintEvent(self, _e) -> None:  # noqa: N802
         p = QPainter(self)
@@ -1160,7 +1168,9 @@ class NotesWindow(LibraryDialog):
         foot = QHBoxLayout()  # quiet: the order of the list, and how many were found
         foot.setContentsMargins(0, 0, 2, 0)
         foot.setSpacing(8)
-        foot.addWidget(self.sorter)
+        self.sorter.setMinimumWidth(tokens.SPACE["xxl"] + tokens.SPACE["l"])  # (its text ends in "…" when narrow)
+        self.sorter.setSizePolicy(QSizePolicy.Preferred, self.sorter.sizePolicy().verticalPolicy())
+        foot.addWidget(self.sorter, 0)
         foot.addWidget(self.status, 1)
         ml.addLayout(foot)
 

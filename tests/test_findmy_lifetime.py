@@ -67,3 +67,25 @@ def test_account_close_drops_devices_and_ignores_late_replies(findmy, monkeypatc
     sound_failed("Old sound error")
     assert not warnings
     assert new.rows.count() == 0 and new.info.text() != "Old lookup error"
+
+
+def test_play_sound_can_be_sent_again_after_a_pause(findmy, monkeypatch):
+    """Design review, finding 30: "Sound sent" no longer stays disabled until the rows are built again."""
+    host, requests = findmy
+    Controller.open_find_my(host)
+    d = host._dialogs["findmy"]
+    done, _ = requests.pop()
+    done([Device("one", "Garden phone", "Phone", .8, False, True, None, None, None, True)])
+    row = d.rows.itemAt(0).widget()
+    row.SOUND_PAUSE_MS = 10
+    row.sound_btn.click()
+    sound_done, _failed = requests.pop()
+    sound_done(None)
+    assert not row.sound_btn.isEnabled() and "Garden phone" in row.sound_btn.accessibleName()
+    import time
+
+    end = time.monotonic() + 1
+    while time.monotonic() < end and not row.sound_btn.isEnabled():
+        app = __import__("PySide6.QtWidgets", fromlist=["QApplication"]).QApplication.instance()
+        app.processEvents()
+    assert row.sound_btn.isEnabled() and row.sound_btn.text() == dialogs.t("Play sound")

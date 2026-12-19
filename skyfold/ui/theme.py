@@ -246,9 +246,9 @@ QLabel#Brand {{ background: {c['accent_soft']}; border-radius: 10px; }}
 QLabel#SvcTile {{ background: {c['tile']}; border-radius: 9px; }}
 QFrame#BottomBar {{ background: {c['bg']}; border: none; border-top: 1px solid {c['border']};
     border-bottom-left-radius: 12px; border-bottom-right-radius: 12px; }}
-QToolButton#Bar {{ background: {c['surface']}; border: 1px solid {c['border']}; border-radius: 8px; padding: 0;
+QToolButton#Bar {{ background: transparent; border: 1px solid transparent; border-radius: 8px; padding: 0;
     min-width: 32px; max-width: 32px; min-height: 32px; max-height: 32px; color: {c['muted']}; }}
-QToolButton#Bar:hover {{ background: {c['hover']}; color: {c['text']}; }}
+QToolButton#Bar:hover {{ background: {c['hover']}; border-color: {c['border']}; color: {c['text']}; }}
 QToolButton#Bar:pressed {{ background: {c['surface2']}; color: {c['muted']}; }}
 QToolButton#Bar:disabled {{ color: {c['disabled']}; }}
 QToolButton#Bar:focus {{ border: 2px solid {c['focus_ring']}; }}

@@ -1,11 +1,12 @@
-/* Skyfold site. Dark like the app; no external fonts, scripts or trackers. */
+/* Skyfold site. Dark like the app; no external fonts. The only external script is GoatCounter's cookieless page-view counter. */
 :root {
   color-scheme: dark;
-  --bg: #0d1016;
-  --bg-2: #131823;
-  --card: #171c25;
-  --card-2: #1c2230;
-  --line: #262e3d;
+  /* Canvas, cards and lines copy the app's Dark theme (skyfold/ui/sky-tokens.json, themes.dark). */
+  --bg: #1e2127; /* themes.dark.bg */
+  --bg-2: #262a30; /* themes.dark.surface2 */
+  --card: #272b31; /* themes.dark.group */
+  --card-2: #2a2e35; /* themes.dark.surface */
+  --line: #33383f; /* themes.dark.border */
   --line-2: #323c4f;
   --ink: #edf1f7;
   --muted: #9ba7b9;
@@ -51,7 +52,7 @@ code, .path { font-family: var(--mono); font-size: .88em }
 /* Header */
 .top {
   position: sticky; top: 0; z-index: 10;
-  background: rgba(13, 16, 22, .82);
+  background: rgba(30, 33, 39, .82); /* themes.dark.bg, translucent */
   backdrop-filter: saturate(140%) blur(14px);
   -webkit-backdrop-filter: saturate(140%) blur(14px);
   border-bottom: 1px solid transparent;
@@ -127,9 +128,9 @@ h2 { margin-top: 10px; font: 700 clamp(32px, 4vw, 48px)/1.08 var(--display); let
   --c: 143, 184, 255;
   flex: none; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 14px;
   color: rgb(var(--c));
-  background: linear-gradient(145deg, rgba(var(--c), .24), rgba(var(--c), .06));
-  border: 1px solid rgba(var(--c), .32);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .07), 0 6px 18px -10px rgba(var(--c), .6);
+  /* Bare glyph in its service colour, as in the app; a faint tile only on hover. */
+  background: transparent;
+  border: 1px solid transparent;
 }
 .ico svg { width: 24px; height: 24px }
 .ico.pink { --c: 246, 128, 158 }
@@ -207,10 +208,11 @@ h2 { margin-top: 10px; font: 700 clamp(32px, 4vw, 48px)/1.08 var(--display); let
 .fit .no ul { color: var(--muted) }
 
 /* Privacy */
-.privacy { margin-top: 44px; display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px }
-.privacy > div { padding: 24px; border-radius: var(--radius); background: var(--card); border: 1px solid var(--line) }
+.privacy { margin-top: 44px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px }
+.privacy > div { min-width: 0; padding: 24px; border-radius: var(--radius); background: var(--card); border: 1px solid var(--line) }
 .privacy h3 { font-size: 17px; font-weight: 650 }
 .privacy p { margin-top: 8px; font-size: 15px; color: var(--muted) }
+.privacy code { overflow-wrap: anywhere }
 
 /* Install */
 .steps { margin-top: 44px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; counter-reset: s; list-style: none; padding: 0 }
@@ -284,14 +286,14 @@ footer { border-top: 1px solid var(--line); padding: 36px 0 48px; font-size: 14p
 .extra, .privacy > div, .steps li, .route, .card, .fit > div, .faq details {
   transition: transform .25s ease, border-color .25s ease, box-shadow .25s ease;
 }
-.ico { transition: color .25s ease, border-color .25s ease, box-shadow .25s ease }
+.ico { transition: color .25s ease, background-color .25s ease, border-color .25s ease }
 .extra:hover, .privacy > div:hover, .steps li:hover, .route:hover, .card:hover {
   border-color: rgba(143, 184, 255, .32);
   box-shadow: 0 14px 34px -18px rgba(79, 141, 255, .45);
 }
 .extra:hover .ico, .route:hover .ico {
-  border-color: rgba(var(--c), .6);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .07), 0 0 22px -2px rgba(var(--c), .6);
+  background-color: rgba(var(--c), .1);
+  border-color: rgba(var(--c), .22);
 }
 .btn-primary { position: relative; overflow: hidden; transition: transform .15s ease, background .15s ease, box-shadow .25s ease }
 .btn-primary:hover { box-shadow: 0 10px 30px -8px rgba(143, 184, 255, .6) }

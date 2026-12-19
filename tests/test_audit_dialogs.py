@@ -384,7 +384,7 @@ def test_find_my_marks_the_devices_as_from_the_last_refresh_when_one_fails(app, 
         assert d.info.isVisibleTo(d)
         text = d.info.text()
         assert dialogs.t("Couldn't refresh: {error}", error="No internet connection") in text
-        assert dialogs.t("Shown as of the last refresh at {time}.", time=d._shown_at) in text  # …but marked as old
+        assert text.startswith(dialogs.t("Last known at {time}", time=d._shown_at))  # …marked as old, first
     finally:
         d.close()
 
