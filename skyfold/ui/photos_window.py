@@ -21,7 +21,7 @@ from PySide6.QtCore import (QAbstractListModel, QMargins, QEasingCurve, QEvent, 
                             QMimeData, QModelIndex, QPoint, QRect, QRectF, QSize, Qt, QTimer, QUrl, QVariantAnimation,
                             Signal)
 from PySide6.QtGui import (QColor, QDesktopServices, QFont, QFontMetricsF, QGuiApplication, QIcon, QImage, QKeySequence,
-                           QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QShortcut)
+                           QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QRegion, QShortcut)
 from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QAbstractScrollArea, QApplication, QFrame, QGridLayout,
                                QHBoxLayout, QLabel, QLineEdit, QListView, QListWidget, QListWidgetItem, QMenu,
                                QPushButton, QScrollArea, QScrollBar, QSizePolicy, QStackedWidget, QStyle,
@@ -886,6 +886,13 @@ class Grid(QListView):
         self.setAccessibleName(t("Photos"))
         self._wheel = 0
         self.smooth = SmoothScroll(self)
+
+    def visualRegionForSelection(self, selection: QItemSelection) -> QRegion:  # noqa: N802
+        # For Select All a single viewport repaint suffices. Let Qt still deliver
+        # the selection change, without calculating a rectangle for every photo.
+        if len(selection) == 1 and selection[0].isValid() and selection[0].height() == self.model().rowCount():
+            return QRegion(self.viewport().rect())
+        return super().visualRegionForSelection(selection)
 
     def updateGeometries(self) -> None:  # noqa: N802
         """The photos start below the title band and scroll on under it: the scroll range begins
@@ -2059,7 +2066,7 @@ class PhotosWindow(LibraryDialog):
         else:
             got = items
         if self.query:
-            got = [i for i in got if lib.matches(i, self.query)]
+            got = lib.search(got, self.query)
         return got
 
     def _set_name(self) -> str:
@@ -2158,7 +2165,7 @@ class PhotosWindow(LibraryDialog):
             self.inner.setCurrentWidget(self.empty)
             self.model.set_items([])
             self.subtitle.setText("")
-            self._place_overlays()
+            self.set_selecting(False)  # a model reset does not emit selectionChanged
             return
         if view == "all":
             anchor = self._anchor() if keep else None
@@ -2587,7 +2594,9 @@ class PhotosWindow(LibraryDialog):
         self._selection_changed()
 
     def _selection_changed(self) -> None:
-        n = len(self.grid.selectionModel().selectedIndexes())
+        # One model column, one item per row. Avoid allocating a QModelIndex for
+        # each selected photo to show a count or to keep the selection on reload.
+        n = sum(r.height() for r in self.grid.selectionModel().selection() if r.isValid())
         if n and not self.selecting:
             self.selecting = True
             self.select_btn.setText(t("Done"))
@@ -2601,8 +2610,11 @@ class PhotosWindow(LibraryDialog):
         self.grid.viewport().update()
 
     def chosen_items(self) -> list[lib.PhotoItem]:
-        rows = sorted(i.row() for i in self.grid.selectionModel().selectedIndexes())
-        return [self.model.items[r] for r in rows if r < len(self.model.items)]
+        ranges = sorted((r.top(), r.bottom() + 1) for r in self.grid.selectionModel().selection() if r.isValid())
+        items = []
+        for start, end in ranges:
+            items.extend(self.model.items[start:end])
+        return items
 
     def select_all(self) -> None:
         if self.pages.currentWidget() is self.viewer or self.inner.currentWidget() is not self.grid:

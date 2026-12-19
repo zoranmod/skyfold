@@ -173,24 +173,40 @@ MONTHS = ("january", "february", "march", "april", "may", "june", "july", "augus
           "october", "november", "december")
 
 
-def matches(it: PhotoItem, query: str) -> bool:
-    """Search: file name, year, "2025-03", month name, album, or a kind (video, live, screenshot,
-    favourite)."""
-    q = query.strip().lower()
-    if not q:
-        return True
-    d = it.date
+def search(items: list[PhotoItem], query: str) -> list[PhotoItem]:
+    """Translate the fixed search terms once, without retaining another copy of the library."""
+    terms = query.lower().split()
+    if not terms:
+        return list(items)
     from .i18n import t
 
-    month = MONTHS[d.month - 1]
-    words = [it.name.lower(), str(d.year), f"{d.year}-{d.month:02d}", month, t(month.capitalize()).lower()]
-    words += [a.lower() for a in it.albums]
-    if it.is_video:
-        words += ["video", t("Video").lower()]
-    if it.live:
-        words += ["live", t("Live Photo").lower()]
-    if it.screenshot:
-        words += ["screenshot", t("Screenshot").lower()]
-    if it.favorite:
-        words += ["favourite", "favorite", t("Favourite").lower(), t("Favourites").lower()]
-    return all(any(part in w for w in words) for part in q.split())
+    months = [m + " " + t(m.capitalize()) for m in MONTHS]
+    video = " video " + t("Video")
+    live = " live " + t("Live Photo")
+    shot = " screenshot " + t("Screenshot")
+    favorite = " favourite favorite " + t("Favourite") + " " + t("Favourites")
+    first, *rest = terms
+    result = []
+    for it in items:
+        d = it.date
+        # A term never includes whitespace, so it cannot match across two fields.
+        text = f"{it.name} {d.year}-{d.month:02d} {months[d.month - 1]}"
+        if it.albums:
+            text += " " + " ".join(it.albums)
+        if it.is_video:
+            text += video
+        if it.live:
+            text += live
+        if it.screenshot:
+            text += shot
+        if it.favorite:
+            text += favorite
+        text = text.lower()
+        if first in text and (not rest or all(word in text for word in rest)):
+            result.append(it)
+    return result
+
+
+def matches(it: PhotoItem, query: str) -> bool:
+    """Single-photo check. Use search() when filtering an entire list."""
+    return bool(search([it], query))

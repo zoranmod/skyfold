@@ -16,6 +16,7 @@ All notable changes to Skyfold are listed here. The format follows [Keep a Chang
 - **Updates.** Skyfold reports an incomplete release and checks the package before unpacking. Cancelling an update removes the temporary copy for that attempt. A failed local build keeps the previous settings in place.
 
 ### Changed
+- **Photos window.** Searching and selecting large groups takes less time. If a sync empties the current view, the old selection count disappears.
 - Large libraries need less work to check folder selections and pending deletions. Skyfold limits queued Drive uploads and the number of full iCloud records kept in memory for Photos. Closing a notification or confirmation no longer waits for a slow thumbnail.
 
 ## [1.5.1] - 2026-12-16
