@@ -1015,6 +1015,8 @@ class Controller(QObject):
                 self.flyout.show_at(self.tray.geometry())
 
         def logged_in(api, apple_id: str) -> None:
+            if dlg._cancelled or self._dialogs.get("login") is not dlg:
+                return
             try:
                 commit(api, apple_id)
             except Exception as exc:
@@ -1026,6 +1028,7 @@ class Controller(QObject):
         def finished(_result) -> None:
             if self._dialogs.get("login") is dlg:
                 self._dialogs.pop("login", None)
+                self._find_my_after_login = False
 
         dlg.loggedIn.connect(logged_in)
         dlg.finished.connect(finished)
@@ -1165,6 +1168,12 @@ class Controller(QObject):
         self._login_api = None
 
     def sign_out(self) -> None:
+        from shiboken6 import isValid
+
+        self._find_my_after_login = False
+        login = getattr(self, "_dialogs", {}).pop("login", None)
+        if login is not None and isValid(login):
+            login._cancel_sign_in()  # even a hidden code entry belongs to the old session
         _close_stale_settings(self)
         self._close_notes()
         self._close_photos()

@@ -466,10 +466,9 @@ class SyncWorker(QObject):
 
     @Slot(object)
     def set_api(self, api: Any) -> None:
-        if not self._storage_ready():
+        if self._closing_now() or not auth.is_current(api) or not self._storage_ready():
             return
         self._serialize_requests(api)
-        auth.make_current(api)
         try:
             self._check_account()
             self._prepare_services(api)
@@ -518,7 +517,8 @@ class SyncWorker(QObject):
             # portable settings file can still have them on. Remember this BEFORE
             # the new owner is recorded, even if Windows exits before the UI saves.
             s = self.settings
-            self.needs_folder_choice = s.photos_dir_confirmed or s.photos_upload or s.drive_enabled or s.notes_enabled
+            self.needs_folder_choice = (s.photos_dir_confirmed or s.photos_upload or s.drive_enabled
+                                        or s.notes_enabled or s.bookmarks_enabled)
             s.disconnect_folders()
             if self.drive_state is not None:
                 self.drive_state.reset()
@@ -962,7 +962,7 @@ class SyncWorker(QObject):
         self.notify.emit(t("Sign-in required"), t("Your iCloud session has expired. Click to sign in again."))
 
     def _request(self, full: bool, manual: bool, force_drive: bool = False, everything: bool = False) -> None:
-        if self._closing_now():
+        if self._closing_now() or (self.api is not None and not auth.is_current(self.api)):
             return
         if not self._storage_ready():
             return

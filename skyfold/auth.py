@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
-import shutil
+import re
 import threading
 import time
 from dataclasses import dataclass
@@ -17,6 +17,7 @@ SIGNED_OUT = PRIVATE_DIR / "signed-out"  # set by Sign out; a session left behin
 from .i18n import t
 from .netpolicy import NetworkPolicyBlocked
 from .safelog import value
+from .state import account_key
 
 log = logging.getLogger(__name__)
 
@@ -31,7 +32,44 @@ class Offline(Exception):
 
 _SAVE_LOCK = threading.RLock()  # also guards _CURRENT: checked and saved in one step
 _CURRENT: Any = None  # the PyiCloudSession whose state belongs on disk (None: any)
+_OWNER = "_skyfold_owner"  # private metadata, read and removed before any requests
+_JAR_MARK = b"# Skyfold owner: "
 TIMEOUT = (20, 300)  # connect, read (per chunk): a stalled connection must not hang a thread forever
+
+
+def _prepare_session(api: Any, apple_id: str) -> bool:
+    """Hold writes until validation or explicit acceptance. pyicloud's filenames ignore
+    punctuation, so two different addresses can otherwise load each other's tokens."""
+    from pyicloud.session import PyiCloudSession
+
+    session = getattr(api, "session", None)
+    if not isinstance(session, PyiCloudSession):
+        return True
+    session._skyfold_managed = True
+    owner = account_key(apple_id)
+    saved = session.data.pop(_OWNER, None)
+    cookie_owner = None
+    try:
+        with open(session.cookiejar_path, "rb") as jar:
+            jar.seek(max(0, jar.seek(0, os.SEEK_END) - 64))
+            line = jar.read().rstrip().rpartition(b"\n")[2]
+            if line.startswith(_JAR_MARK):
+                cookie_owner = line[len(_JAR_MARK):].decode("ascii", "replace")
+    except FileNotFoundError:
+        pass
+    except OSError:
+        return False
+    # Older Skyfold versions had neither mark. Adopt those only after successful validation.
+    return not signed_out() and saved in (None, owner) and cookie_owner in (None, owner)
+
+
+def is_current(api: Any) -> bool:
+    """A queued login/restore must never republish a session retired in the meantime."""
+    session = getattr(api, "session", None)
+    if not getattr(session, "_skyfold_managed", False):
+        return True
+    with _SAVE_LOCK:
+        return session is _CURRENT and not _SIGNED_OUT_NOW
 
 
 def make_current(api: Any) -> None:
@@ -103,7 +141,10 @@ def _verification_page(method: str, url: str, exc: BaseException) -> Any:
 def _replace_file(target: str, write: Any) -> None:
     """Write a new version next to `target`, then swap it in: a crash or power loss mid-write
     leaves the previous file whole instead of a cut-off one (which would mean signing in again)."""
-    tmp = f"{target}.{os.getpid()}.{threading.get_ident()}.tmp"
+    import tempfile
+
+    fd, tmp = tempfile.mkstemp(prefix="skyfold-", suffix=".tmp", dir=os.path.dirname(target) or ".")
+    os.close(fd)
     try:
         write(tmp)
         for attempt in range(5):
@@ -137,6 +178,10 @@ def _save_atomically(session: Any) -> bool:
     folder = os.path.dirname(session_path)
     if folder:
         os.makedirs(folder, exist_ok=True)
+    name = getattr(getattr(session, "service", None), "account_name", None)
+    owner = account_key(name) if isinstance(name, str) and name else ""
+    if owner:
+        data[_OWNER] = owner
 
     def write_session(tmp: str) -> None:
         with open(tmp, "w", encoding="utf-8") as f:
@@ -147,7 +192,7 @@ def _save_atomically(session: Any) -> bool:
     try:
         _replace_file(session_path, write_session)
     except OSError as exc:
-        log.warning("Couldn't save the session: %s", exc)
+        log.warning("Couldn't save the session: %s", _describe(exc))
         return True
     if not jar_path:
         return True
@@ -156,12 +201,17 @@ def _save_atomically(session: Any) -> bool:
 
         def write_jar(tmp: str) -> None:
             LWPCookieJar.save(jar, filename=tmp, ignore_discard=True, ignore_expires=False)
-            with open(tmp, "rb+") as f:
+            with open(tmp, "ab") as f:
+                if owner:
+                    # LWP cookie files permit comments. Keep each half self-identifying
+                    # if Windows exits between the two independent file replacements.
+                    f.write(_JAR_MARK + owner.encode("ascii") + b"\n")
+                    f.flush()
                 os.fsync(f.fileno())
 
         _replace_file(jar_path, write_jar)
     except (OSError, ValueError, RuntimeError) as exc:
-        log.warning("Couldn't save the session cookies: %s", exc)
+        log.warning("Couldn't save the session cookies: %s", _describe(exc))
     return True
 
 
@@ -181,7 +231,7 @@ def _serialize_session_saves() -> None:
         import os
 
         with _SAVE_LOCK:  # checked under the same lock that sign-in and sign-out change it with
-            if _CURRENT is not None and self is not _CURRENT:
+            if self is not _CURRENT and (_CURRENT is not None or getattr(self, "_skyfold_managed", False)):
                 return  # a replaced sign-in: never write its old token over the new one
             folder = getattr(self, "_cookie_directory", None)
             if folder and not os.path.isdir(folder):
@@ -251,8 +301,10 @@ def restore(apple_id: str) -> Any | None:
     """Reuse the saved session. Returns None when the user has to sign in again."""
     from pyicloud import PyiCloudService
 
-    if not apple_id or not SESSION_DIR.exists() or signed_out():
-        return None  # (a sign-out mark that can't be looked at counts as there: never restored past it)
+    with _SAVE_LOCK:
+        if not apple_id or not SESSION_DIR.exists() or signed_out():
+            return None  # a sign-out mark that can't be looked at counts as there
+        previous = _CURRENT
     from pyicloud.exceptions import PyiCloudConnectionException
     from requests.exceptions import ConnectionError as RequestsConnectionError, Timeout
 
@@ -263,6 +315,8 @@ def restore(apple_id: str) -> Any | None:
         _serialize_session_saves()
         api = PyiCloudService(apple_id, None, cookie_directory=str(SESSION_DIR), authenticate=False,
                               refresh_interval=None)  # no background Find My polling
+        if not _prepare_session(api, apple_id):
+            return None
         api.authenticate()
     except (PyiCloudConnectionException, RequestsConnectionError, Timeout) as exc:
         raise Offline(_describe(exc)) from exc
@@ -284,7 +338,10 @@ def restore(apple_id: str) -> Any | None:
         log.warning("Session restore: Apple asks for two-factor authentication again (trusted=%s)",
                     value(getattr(api, "is_trusted_session", None)))
         return None
-    make_current(api)
+    with _SAVE_LOCK:
+        if _CURRENT is not previous or signed_out():
+            return None  # Sign out or a different sign-in won while Apple was answering
+        make_current(api)
     return api
 
 
@@ -316,12 +373,26 @@ def start_login(apple_id: str, password: str) -> LoginStep:
         _serialize_session_saves()
         api = PyiCloudService(apple_id, password, cookie_directory=str(SESSION_DIR), authenticate=False,
                               refresh_interval=None)
+        if not _prepare_session(api, apple_id):
+            # A different account owns the files. Keep them until this sign-in is accepted.
+            import uuid
+
+            new_id = str(uuid.uuid4())
+            api.session.data.clear()
+            api.session.cookies.clear()
+            api._client_id = api.params["clientId"] = api.session.data["client_id"] = new_id
         # Always check the password with Apple. pyicloud would otherwise reuse the saved session
         # token (even with force_refresh) and never look at the password: a wrong one "succeeded",
         # and services that want a fresh sign-in (Find My after a restart) kept refusing. The trust
         # token stays, so a trusted PC isn't asked for a 2FA code again.
         api.session.data.pop("session_token", None)
-        api.authenticate(force_refresh=True)
+        try:
+            api.authenticate(force_refresh=True)
+        finally:
+            # The pinned client otherwise retains the password for a possible later
+            # re-authentication for as long as the tray process lives.
+            if hasattr(api, "_password_raw"):
+                api._password_raw = None
     except NetworkPolicyBlocked as exc:
         log.warning("Sign-in: a request to an unknown address was blocked")
         raise LoginError(str(exc)) from exc
@@ -421,12 +492,20 @@ def _remove_other_sessions(api: Any) -> None:
             keep.add(Path(value).name.lower())
     if not keep or not SESSION_DIR.exists():
         return
-    for p in SESSION_DIR.iterdir():
-        if p.is_file() and p.name.lower() not in keep:
+    for p in _session_files():
+        if p.name.lower() not in keep:
             try:
                 p.unlink()
             except OSError as exc:
-                log.warning("Couldn't remove an old session file: %s", exc)
+                log.warning("Couldn't remove an old session file: %s", _describe(exc))
+
+
+def _session_files() -> list[Path]:
+    """Only pyicloud's two files and our interrupted writes. Do not follow a moved folder."""
+    if SESSION_DIR.is_symlink() or SESSION_DIR.is_junction():
+        raise OSError("session directory is a link")
+    names = re.compile(r"(?:\w+\.(?:session|cookiejar)(?:\.\d+\.\d+\.tmp)?|skyfold-[a-z0-9_]+\.tmp)", re.I)
+    return [p for p in SESSION_DIR.iterdir() if names.fullmatch(p.name) and not p.is_dir()]
 
 
 def logout() -> None:
@@ -438,12 +517,26 @@ def logout() -> None:
             SIGNED_OUT.parent.mkdir(parents=True, exist_ok=True)
             SIGNED_OUT.write_text("", encoding="utf-8")  # even if a session file can't be deleted, it's never used
         except OSError as exc:
-            log.warning("Sign-out: couldn't record it: %s", exc)
-    for _ in range(3):
-        shutil.rmtree(SESSION_DIR, ignore_errors=True)
-        if not SESSION_DIR.exists():
+            log.warning("Sign-out: couldn't record it: %s", _describe(exc))
+    for attempt in range(3):
+        try:
+            files = _session_files()
+        except FileNotFoundError:
             return
-        import time
-
-        time.sleep(0.5)  # a file was still open (e.g. a request finishing): try again
-    log.warning("Sign-out: couldn't delete all session files in %s", SESSION_DIR)
+        except OSError:
+            break
+        failed = False
+        for p in files:
+            try:
+                p.unlink(missing_ok=True)
+            except OSError:
+                failed = True
+        if not failed:
+            try:
+                SESSION_DIR.rmdir()  # only if empty
+            except OSError:
+                pass
+            return
+        if attempt < 2:
+            time.sleep(0.1)
+    log.warning("Sign-out: couldn't delete all session files")

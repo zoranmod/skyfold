@@ -1150,6 +1150,7 @@ class LoginDialog(OwnTitleBar, _Dialog):
             self.hide()
             return
         self._cancelled = True
+        self.api = None
         self.password.clear()
         self.code.clear()
         log.info("Sign-in cancelled by user")
@@ -1163,6 +1164,7 @@ class LoginDialog(OwnTitleBar, _Dialog):
         self.loggedIn.emit(self.api, self.email.text().strip())
         if not self._completion_failed:
             self._completed = True
+            self.api = None
             self.code.clear()
             self.accept()
 

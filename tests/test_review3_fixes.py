@@ -246,7 +246,17 @@ def test_a_session_left_behind_after_sign_out_is_never_used(tmp_path, monkeypatc
     monkeypatch.setattr(auth, "SESSION_DIR", tmp_path / "session")
     monkeypatch.setattr(auth, "SIGNED_OUT", tmp_path / "signed-out")
     (tmp_path / "session").mkdir()
-    monkeypatch.setattr(auth.shutil, "rmtree", lambda *a, **k: None)  # a file stays locked
+    locked = auth.SESSION_DIR / "youexamplecom.session"
+    locked.write_bytes(b"test")
+    unlink = type(locked).unlink
+
+    def refuse(self, *args, **kwargs):
+        if self == locked:
+            raise PermissionError("simulated lock")
+        return unlink(self, *args, **kwargs)
+
+    monkeypatch.setattr(type(locked), "unlink", refuse)
     monkeypatch.setattr("time.sleep", lambda s: None)
     auth.logout()
+    assert locked.exists()
     assert auth.restore("you@example.com") is None
