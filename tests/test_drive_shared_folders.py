@@ -441,3 +441,75 @@ def test_unusable_temporary_document_never_costs_the_shared_original(tmp_path, d
     with pytest.raises(RuntimeError):
         adapter(web).upload(PLANS, f, before_register=lambda: deleted.append(f.name))
     assert not deleted
+
+
+@pytest.mark.parametrize("source,dest", [("Team", "Mine"), ("Mine", "Team")])
+@pytest.mark.parametrize("folder", [False, True])
+def test_failed_copy_never_deletes_the_source_of_a_move(shared_env, monkeypatch, source, dest, folder):
+    s, d, root, _ = shared_env
+    s.shared_changes = True
+    part = "Plans/a.txt" if folder else "a.txt"
+    old, new = f"{source}/{part}", f"{dest}/{part}"
+    d.put(old, b"one")
+    d.put(f"{dest}/keep.txt", b"k")
+    s.run()
+    moved = "Plans" if folder else part
+    (root / source / moved).rename(root / dest / moved)
+
+    def denied(*args):
+        raise PermissionError("view only")
+
+    with monkeypatch.context() as m:
+        m.setattr(d, "upload", denied)
+        assert s.run().errors == 1
+        assert not d.trashed and d.items[old]["data"] == b"one"
+        assert (root / new).read_bytes() == b"one"
+    s.run()
+    assert d.items[new]["data"] == b"one" and old not in d.items
+
+
+def test_move_to_read_only_share_keeps_the_personal_cloud_file(shared_env):
+    s, d, root, _ = shared_env
+    d.put("Mine/a.txt", b"one")
+    d.put("Team/keep.txt", b"k")
+    s.run()
+    (root / "Mine/a.txt").rename(root / "Team/a.txt")
+    s.run()
+    s.run()
+    assert not d.trashed and not d.uploads and not d.renamed
+    assert d.items["Mine/a.txt"]["data"] == b"one"
+    assert (root / "Team/a.txt").read_bytes() == b"one"
+
+
+def test_stop_during_a_move_leaves_the_shared_source_for_a_retry(shared_env, monkeypatch):
+    s, d, root, _ = shared_env
+    s.shared_changes = True
+    d.put("Team/a.txt", b"one")
+    d.put("Mine/keep.txt", b"k")
+    s.run()
+    (root / "Team/a.txt").rename(root / "Mine/a.txt")
+
+    def cancel(*args):
+        raise de.Cancelled()
+
+    with monkeypatch.context() as m, pytest.raises(de.Cancelled):
+        m.setattr(d, "upload", cancel)
+        s.run()
+    assert not d.trashed and "Team/a.txt" in d.items
+    s.run()
+    assert d.trashed == ["Team/a.txt"] and d.items["Mine/a.txt"]["data"] == b"one"
+
+
+def test_refused_move_does_not_dodge_confirmation_for_the_remaining_deletion(shared_env, monkeypatch):
+    s, d, root, _ = shared_env
+    s.delete_threshold = 1
+    s.shared_changes = True
+    d.put("Team/a.txt", b"one")
+    d.put("Team/b.txt", b"two2")
+    d.put("Mine/keep.txt", b"k")
+    s.run()
+    (root / "Team/a.txt").rename(root / "Mine/a.txt")
+    (root / "Team/b.txt").unlink()
+    monkeypatch.setattr(d, "upload", lambda *a: (_ for _ in ()).throw(PermissionError("view only")))
+    result = s.run()
+    assert not d.trashed and result.pending_to_cloud == ["Team/b.txt"]

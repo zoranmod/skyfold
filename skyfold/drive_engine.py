@@ -1044,10 +1044,10 @@ class DriveSyncer:
             log.info("Drive: something was removed or renamed; doing a full read instead of a quick one")
             return self.run(_prev=prev_before)
         self._partial = partial
+        # A rename or move looks like "one deleted + one new": do it as a rename instead.
+        copies = self._moves(remote, local, base, downloads, uploads, mkdir_remote, mkdir_local, to_cloud, to_pc, res)
         if not self.shared_changes:
             self._keep_shared_on_pc(remote, base, uploads, mkdir_remote, to_cloud, res)
-        # A rename or move looks like "one deleted + one new": do it as a rename instead.
-        self._moves(remote, local, base, downloads, uploads, mkdir_remote, mkdir_local, to_cloud, to_pc, res)
         deferred = getattr(self, "_deferred", set())
         if deferred:  # a rename that touches a partly listed folder waits as a whole: nothing half-done
             def held(p: str) -> bool:
@@ -1090,7 +1090,34 @@ class DriveSyncer:
         to_pc = _collapse(to_pc)
         to_pc = self._keep_unsynced_local(to_pc, base)
         to_cloud = self._keep_unsynced_remote(to_cloud, remote, base)
-        self._deletions(to_cloud, to_pc, remote, base, res)
+        original_cloud = to_cloud
+        if copies and to_cloud and self.delete_pc_to_cloud:
+            # A move between shares is a copy followed by a delete. A refused or
+            # interrupted copy must never cost the cloud source (possibly everyone's).
+            targets = set(copies.values())
+            first = [p for p in uploads if p in targets]
+            if first:
+                self._create_cloud_folders(mkdir_remote, remote, res)
+                mkdir_remote.clear()
+                self._uploads(first, remote, base, local, res)
+                uploads = [p for p in uploads if p not in targets]
+            sent = set(res.up_files)
+            held = set()
+            for old, new in copies.items():
+                if new in sent:
+                    continue
+                # A deletion of an ancestor would also remove the source file.
+                q = old
+                while q:
+                    held.add(q)
+                    q = _parent(q)
+                if not self.shared_changes and self._in_share(new, remote) and old in base:
+                    # The destination is download-only. Restore the personal copy as
+                    # well as keeping the local file where the user moved it.
+                    self.state.drop_one(old)
+                    res.followup = True
+            to_cloud = [p for p in to_cloud if p not in held]
+        self._deletions(to_cloud, to_pc, remote, base, res, candidates=original_cloud)
         known_now = self.state.all() if res.pending_to_cloud else {}
         ordered = sorted(remote) if res.pending_to_cloud else []
         shapes = {p: self._cloud_shape(p, remote, known_now, ordered=ordered) for p in res.pending_to_cloud}
@@ -1119,7 +1146,20 @@ class DriveSyncer:
         elif still_asked:  # the question shown stays as it was (nothing about it was decided here)
             res.pending_to_cloud, res.pending_to_pc = list(self._asked_cloud), list(self._asked_pc)
 
-        # Folders first, then files.
+        self._create_cloud_folders(mkdir_remote, remote, res)
+        downloads = self._without_case_twins(downloads, local)
+        self._downloads(downloads, base, res)
+        self.apply_approved_deletions()
+        self._uploads(uploads, remote, base, local, res)
+
+        if res.uploaded:
+            res.followup = True
+        self._save_cache()
+        self._report_transfers(res)
+        self.state_set_last_sync()
+        return res
+
+    def _create_cloud_folders(self, mkdir_remote: list[str], remote: dict[str, DriveItem], res: DriveResult) -> None:
         for path in mkdir_remote:
             parent = remote.get(str(PurePosixPath(path).parent) if "/" in path else "")
             if parent is None:
@@ -1144,14 +1184,7 @@ class DriveSyncer:
                 res.errors += 1
                 self.cb.activity("error", t("Couldn't create folder in iCloud ({name}): {error}", name=path, error=brief(exc)))
 
-        downloads = self._without_case_twins(downloads, local)
-        self._downloads(downloads, base, res)
-        self.apply_approved_deletions()
-        self._uploads(uploads, remote, base, local, res)
-
-        if res.uploaded:
-            res.followup = True
-        self._save_cache()
+    def _report_transfers(self, res: DriveResult) -> None:
         few = len(res.down_files) + len(res.up_files) <= 8
         if res.downloaded and few:  # a few files in this pass: one entry each
             for p in res.down_files:
@@ -1165,8 +1198,6 @@ class DriveSyncer:
                 self.cb.activity("upload", t("Drive: uploaded: {name}", name=p), str(self._abs(p)))
         elif res.uploaded:
             report_many(self.cb, "upload", t("Drive: uploaded {n} files", n=res.uploaded), str(self.root), res.uploaded)
-        self.state_set_last_sync()
-        return res
 
     def _in_share(self, path: str, remote: dict[str, DriveItem]) -> bool:
         """In (or the top of) a folder another Apple ID shared with you."""
@@ -1553,10 +1584,11 @@ class DriveSyncer:
     # renames and moves -------------------------------------------------------------------
     def _moves(self, remote: dict[str, DriveItem], local: dict[str, Local], base: dict[str, Base],
                downloads: list[DriveItem], uploads: list[str], mkdir_remote: list[str],
-               mkdir_local: list[DriveItem], to_cloud: list[str], to_pc: list[str], res: DriveResult) -> None:
+               mkdir_local: list[DriveItem], to_cloud: list[str], to_pc: list[str], res: DriveResult) -> dict[str, str]:
         """Pair "gone here" with "new there" by content (folders: same files and sizes inside;
         files: same size and time) and rename/move instead of uploading or downloading again and
-        deleting. Only unambiguous one-to-one pairs are used; anything else syncs as before."""
+        deleting. Return the verified pairs that need a copy because a move isn't supported."""
+        copies: dict[str, str] = {}
 
         def under(paths, top):
             return [p for p in paths if p.startswith(top + "/")]
@@ -1594,6 +1626,9 @@ class DriveSyncer:
                     drop_under(downloads, g, key=lambda r: r.path)
                     continue
                 if not moved:
+                    for p in under(base, g):
+                        if not base[p].is_dir:
+                            copies[p] = n + p[len(g):]
                     continue
                 with self.state.transaction():  # rows and the move's record together
                     self._rebase(base, g, n, keep_etags=False)
@@ -1641,6 +1676,7 @@ class DriveSyncer:
                     uploads.remove(n)
                     continue
                 if not moved:
+                    copies[g] = n
                     continue
                 lo = local[n]
                 with self.state.transaction():  # rows and the move's record together
@@ -1671,6 +1707,7 @@ class DriveSyncer:
                     self._journal_put(self._pc_key, None)
                 to_pc.remove(g)
                 downloads[:] = [d for d in downloads if d.path != n]
+        return copies
 
     def _same_content_moved(self, base: dict[str, Base], old: str, new: str,
                             remote: dict[str, DriveItem] | None = None) -> bool:
@@ -1719,7 +1756,7 @@ class DriveSyncer:
         parent = remote.get(_parent(new))
         if item is None or parent is None or not parent.is_dir:
             return False  # the new place doesn't exist in iCloud yet: sync as add + delete
-        if item.share_root or ((item.shared or parent.shared) and not self.shared_changes):
+        if item.share_root or (not self.shared_changes and (self._in_share(old, remote) or self._in_share(new, remote))):
             return False  # also applies when resuming a journal entry after Settings changed
         if (item.shared or parent.shared) and _parent(old) != _parent(new):
             return False  # iCloud moves nothing in or out of (or within) someone else's share: add + delete
@@ -2334,7 +2371,7 @@ class DriveSyncer:
         self.remote.trash(item)
 
     def _deletions(self, to_cloud: list[str], to_pc: list[str], remote: dict[str, DriveItem],
-                   base: dict[str, Base], res: DriveResult) -> None:
+                   base: dict[str, Base], res: DriveResult, *, candidates: list[str] | None = None) -> None:
         threshold = max(1, self.delete_threshold)
 
         # a quick pass only holds a slice: a deleted folder's files are elsewhere
@@ -2349,7 +2386,7 @@ class DriveSyncer:
             if not self.delete_pc_to_cloud:
                 for p in to_cloud:  # keep in iCloud: download it again
                     self.state.drop(p)
-            elif self._needs_answer(to_cloud, "cloud", over_threshold(to_cloud), remote, everything):
+            elif self._needs_answer(to_cloud, "cloud", over_threshold(candidates or to_cloud), remote, everything):
                 res.pending_to_cloud = to_cloud
             else:
                 for p in to_cloud:
