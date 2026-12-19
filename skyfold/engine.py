@@ -185,8 +185,17 @@ def _regular_file(p: Path) -> bool:
         return False
 
 
+FileVersion = tuple[int, int, int, int]
+
+
+def file_version(st: os.stat_result) -> FileVersion:
+    return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns
+
+
 def delete_on_pc(state: State, root: Path, asset_ids: list[str],
-                 progress: Callable[[int, int], None] | None = None) -> tuple[list[str], list[tuple[str, str]]]:
+                 progress: Callable[[int, int], None] | None = None, *,
+                 expected: dict[str, dict[Path, FileVersion]] | None = None,
+                 cancelled: Callable[[], bool] | None = None) -> tuple[list[str], list[tuple[str, str]]]:
     """The Photos window's Delete: each photo's files to the Recycle Bin, exactly as deleting them in the
     folder would (the sync then does what it always does with a deleted photo). A file goes only while it
     is still the one Skyfold synced for that photo: inside the photos folder, an ordinary file, with the
@@ -202,8 +211,11 @@ def delete_on_pc(state: State, root: Path, asset_ids: list[str],
     done: list[str] = []
     failed: list[tuple[str, str]] = []
     for n, aid in enumerate(asset_ids, 1):
+        if cancelled and cancelled():
+            break  # signed out: finish a Live Photo together but never start another one
         try:
             targets: list[tuple[FileRow, Path]] = []
+            shown = expected.get(aid, {}) if expected is not None else None
             for r in by_asset.get(aid, []):
                 p = root / Path(r.rel_path)
                 if known_missing(p):
@@ -211,10 +223,16 @@ def delete_on_pc(state: State, root: Path, asset_ids: list[str],
                 fid = state.get(f"fid:{aid}#{r.resource_key}")
                 st = os.lstat(p)  # (can't be looked at: an error, and nothing of this photo is touched)
                 if (not _regular_file(p) or not inside_root(root, p)
+                        or shown is not None and shown.get(p) != file_version(st)
                         or fid and st.st_ino and fid != f"{st.st_dev}:{st.st_ino}"):
                     raise OSError(t("{name} was moved or replaced since it was synced; it was left alone",
                                     name=p.name))
                 targets.append((r, p))
+            if shown is not None and (not targets or set(shown) != {p for _, p in targets}):
+                # A missing or replaced part must never turn the confirmation of a
+                # Live Photo into the deletion of a different set of files.
+                raise OSError(t("{name} was moved or replaced since it was synced; it was left alone",
+                                name=next((p.name for p in shown), aid)))
             targets.sort(key=lambda x: x[0].resource_key == "original")  # the photo itself last
             video_gone: FileRow | None = None
             for r, p in targets:

@@ -1393,7 +1393,7 @@ def drop_warm() -> None:
 class _Bridge(QObject):
     """Results of work done off the window's thread, delivered on it."""
 
-    library = Signal(object, object)  # fingerprint, items (None: couldn't be read)
+    library = Signal(object, object, object)  # fingerprint, items (None: no new list), completed delete checks
     deleted = Signal(object, object)  # deleted asset ids, [(asset id, why not)]
 
 
@@ -1435,6 +1435,7 @@ class PhotosWindow(LibraryDialog):
         self._fav_waiting: dict[str, int] = {}  # the worker replies in request order, even for True/False/True
         self._fav_confirmed: dict[str, bool] = {}  # meanwhile: what iCloud has (a failure goes back to it)
         self._deleting = False
+        self._cancel_deletes = threading.Event()
         self._gone: set[str] = set()  # deleted here: kept out of a list read before the delete finished
         self._gone_paths: dict[str, list] = {}  # their files (put back from the Recycle Bin: shown again)
         self._deleted_at = 0.0
@@ -1958,52 +1959,71 @@ class PhotosWindow(LibraryDialog):
             return
         src = self.source()
         if src is None:
+            if self._root is not None:
+                self.clear()  # the viewer and its pictures must go, too
+                return
             self.items, self.by_id = [], {}
             self._fingerprint = None
             self._show_set()
             return
         state, root = src
+        if self._root is not None and self._root != str(root):
+            self.clear()  # never mix two libraries or keep their thumbnails together
+            return
+        self._root = str(root)
         try:
             fp = (str(root), lib.fingerprint(state))
         except Exception:  # noqa: BLE001
             log.warning("The Photos window couldn't read the photo list", exc_info=True)
             return
-        if self._gone_paths and not self._loading:  # deleted here, then put back from the Recycle Bin?
-            back = {aid for aid, paths in self._gone_paths.items() if any(p.exists() for p in paths)}
-            if back:
-                for aid in back:
-                    self._gone_paths.pop(aid, None)
-                    self._gone.discard(aid)
-                self._fingerprint = (self._fingerprint or (None, None))[:1] + ("restored",)
-        if fp == self._fingerprint or self._loading:
+        changed = fp != self._fingerprint
+        if self._loading or (not changed and not self._gone_paths):
             return
         if self._fingerprint is not None and not now and time.monotonic() - self._loaded_at < self.RELOAD_GAP:
             return  # (the poll comes back)
         self._loading = True
         self._load_started = time.monotonic()
         bridge = self._bridge
+        gone = self._gone_paths.copy()
 
         def work() -> None:
+            settled = set()
             try:
-                items = lib.load(state, root)
+                restored = False
+                if gone:
+                    # Never stat thousands of deleted paths on the UI thread. Once
+                    # sync retires a row, there is nothing left to watch here.
+                    tracked = state.asset_ids()
+                    settled = gone.keys() - tracked
+                    restored = any(aid in tracked and paths and lib.media_version(root, paths[0])
+                                   for aid, paths in gone.items())
+                items = lib.load(state, root) if changed or restored else None
+                if items is not None and gone:
+                    settled.update(it.asset_id for it in items if it.asset_id in gone)
             except Exception:  # noqa: BLE001
                 log.warning("The Photos window couldn't read the photo list", exc_info=True)
                 items = None
             try:
-                bridge.library.emit(fp, items)
+                bridge.library.emit(fp, items, settled)
             except RuntimeError:
                 pass  # the window is gone
 
         threading.Thread(target=work, name="photos-library", daemon=True).start()
 
-    def _library_loaded(self, fp, items) -> None:
+    def _library_loaded(self, fp, items, settled=()) -> None:
         self._loading = False
-        self._loaded_at = time.monotonic()
-        if self.closed or items is None:
+        if self.closed:
             return
         src = self.source()
         if src is None or str(src[1]) != fp[0]:
             return  # signed out or another folder meanwhile
+        if self._load_started >= self._deleted_at:
+            for aid in settled:
+                self._gone_paths.pop(aid, None)
+                self._gone.discard(aid)
+        if items is None:
+            return
+        self._loaded_at = time.monotonic()
         if self._load_started < self._deleted_at and self._gone:
             items = [it for it in items if it.asset_id not in self._gone]  # read before they went
         first = self._fingerprint is None
@@ -2711,11 +2731,16 @@ class PhotosWindow(LibraryDialog):
         self._update_viewer_bar()
 
     def delete_items(self, items: list[lib.PhotoItem]) -> None:
+        if self.closed:
+            return
         if not items:
             self.message(t("Select some photos first"))
             return
         if self._deleting:
             self.message(t("Still deleting the previous photos"))
+            return
+        src = self.source()
+        if src is None or str(src[1]) != self._root:
             return
         s = self.settings()
         to_cloud = bool(getattr(s, "delete_pc_to_cloud", True))
@@ -2738,11 +2763,13 @@ class PhotosWindow(LibraryDialog):
         if choose(self, t("Delete"), text, [("cancel", t("Cancel"), "cancel"), ("delete", t("Delete"), "danger")],
                   heading=heading, detail=items[0].name if n == 1 else "", kind="delete") != "delete":
             return
-        src = self.source()
-        if src is None:
+        if (self.closed or self.source() != src
+                or to_cloud != bool(getattr(self.settings(), "delete_pc_to_cloud", True))):
             return
         state, root = src
         ids = [it.asset_id for it in items]
+        expected = {it.asset_id: it.shown_files() for it in items}
+        cancelled = self._cancel_deletes.is_set
         self._deleting = True
         if n > 20:
             self.message(t("Deleting {n} items…", n=n))
@@ -2752,7 +2779,7 @@ class PhotosWindow(LibraryDialog):
             from ..engine import delete_on_pc
 
             try:
-                done, failed = delete_on_pc(state, root, ids)
+                done, failed = delete_on_pc(state, root, ids, expected=expected, cancelled=cancelled)
             except Exception as exc:  # noqa: BLE001
                 log.warning("The Photos window couldn't delete", exc_info=True)
                 done, failed = [], [(ids[0], str(exc))]
@@ -3007,6 +3034,7 @@ class PhotosWindow(LibraryDialog):
     def clear(self) -> None:
         """Signed out or another Apple ID: nothing of the old library stays on screen or in memory."""
         self._signed_out = True
+        self._cancel_deletes.set()
         drop_warm()
         self._forget()
         self.close()
@@ -3018,17 +3046,28 @@ class PhotosWindow(LibraryDialog):
         self._mouse.stop()
         self._forward.clear()
         self._poll.stop()
-        self.loader.keep_only(set())
+        self._repaint.stop()
+        self._search_timer.stop()
+        self._toast_timer.stop()
+        self.loader.stop()  # also for reject()/Esc, which need not call closeEvent
         if self._root and not self._signed_out:
             _keep_warm(self._root, self.thumbs)  # back at once if opened again soon
         self.thumbs.clear()
         self._full.clear()
+        self.picture.set_picture(None, False)
+        self.v_date.clear()
+        self.v_time.clear()
+        self.info.clear()
+        self._pending_fav.clear()
+        self._fav_waiting.clear()
+        self._fav_confirmed.clear()
+        self._gone.clear()
+        self._gone_paths.clear()
         self.items, self.by_id, self.current, self.viewer_items = [], {}, [], []
         self.model.set_items([])
 
     def closeEvent(self, e) -> None:  # noqa: N802
         self._forget()
-        self.loader.stop()
         super().closeEvent(e)
 
     def done(self, r: int) -> None:

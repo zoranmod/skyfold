@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
 
-from .engine import ALBUMS_DIR
+from .engine import ALBUMS_DIR, FileVersion, file_version, inside_root
 
 RECENT_DAYS = 30
 
@@ -30,7 +30,8 @@ class PhotoItem:
     duration: float | None = None
     screenshot: bool = False
     albums: list[str] = field(default_factory=list)
-    version: int = 0  # the file's time and size: a file changed in place is another picture
+    version: FileVersion | None = None
+    live_version: FileVersion | None = None
 
     @property
     def key(self) -> str:
@@ -48,6 +49,12 @@ class PhotoItem:
     @property
     def files(self) -> list[Path]:
         return [self.path] + ([self.live_video] if self.live_video else [])
+
+    def shown_files(self) -> dict[Path, FileVersion]:
+        files = {self.path: self.version} if self.version is not None else {}
+        if self.live_video is not None and self.live_version is not None:
+            files[self.live_video] = self.live_version
+        return files
 
 
 def _local(iso: str | None) -> datetime | None:
@@ -75,6 +82,28 @@ _LOCAL = datetime.now(timezone.utc).astimezone().tzinfo
 _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc).astimezone(_LOCAL)
 
 
+def media_version(root: Path, path: Path, parents: dict[Path, bool] | None = None) -> FileVersion | None:
+    """Read only ordinary files under this library. Check junctions once per folder per listing."""
+    try:
+        rel = path.relative_to(root)
+        if not rel.parts or ".." in rel.parts or any(":" in part for part in rel.parts):
+            return None
+        parent = path.parent
+        if parents is None:
+            allowed = inside_root(root, parent)
+        else:
+            if parent not in parents:
+                parents[parent] = inside_root(root, parent)
+            allowed = parents[parent]
+        if allowed:
+            st = os.lstat(path)
+            if stat.S_ISREG(st.st_mode):
+                return file_version(st)
+    except (OSError, ValueError):
+        pass
+    return None
+
+
 def load(state, root: Path) -> list[PhotoItem]:
     """Every synced photo and video, oldest first. Files that are no longer on this PC are left out."""
     items: dict[str, PhotoItem] = {}
@@ -92,9 +121,13 @@ def load(state, root: Path) -> list[PhotoItem]:
             favorite=bool(fav), added=_local(added), width=w, height=h, duration=dur,
             screenshot=bool(shot),
         )
+    parents: dict[Path, bool] = {}
     for aid, (path, size) in videos.items():
         it = items.get(aid)
         if it is not None and not it.is_video:
+            it.live_version = media_version(root, path, parents)
+            if it.live_version is None:
+                continue
             it.live_video = path
             it.size += size
     for rel, aid in state.album_links().items():
@@ -106,13 +139,9 @@ def load(state, root: Path) -> list[PhotoItem]:
                 it.albums.append(album)
     out = []
     for it in items.values():
-        try:
-            st = os.stat(it.path)
-        except OSError:
-            continue  # no longer on this PC
-        if not stat.S_ISREG(st.st_mode):
-            continue
-        it.version = st.st_mtime_ns ^ (st.st_size << 20)
+        it.version = media_version(root, it.path, parents)
+        if it.version is None:
+            continue  # missing or no longer inside this library
         out.append(it)
     out.sort(key=lambda it: (it.date, it.asset_id))
     return out
