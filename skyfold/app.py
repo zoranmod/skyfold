@@ -367,14 +367,44 @@ def _fit_to_screen(win) -> None:
         win.resize(max(w, win.minimumWidth()), max(h, win.minimumHeight()))
 
 
+def _startup_settings() -> Settings | None:
+    """Never start the worker or the update timer with defaults after a failed read."""
+    from . import config
+
+    while True:
+        try:
+            try:
+                return Settings.load(strict=True)
+            except config.DamagedSettings as damaged:
+                if ask(None, APP_NAME,
+                       t("The settings file is damaged. Keep a copy in the same folder and start with new "
+                         "settings? You will need to choose your folders again. Close to leave the file as it is."),
+                       detail=str(config.SETTINGS_FILE), yes=t("Back up and reset"), no=t("Close"),
+                       danger=True) != QMessageBox.Yes:
+                    return None
+                backup = damaged.back_up()
+                if backup is None:
+                    continue  # repaired while the question was open
+                fresh = Settings()
+                fresh.save()
+                inform(None, APP_NAME, t("Your previous settings file is saved at {path}.", path=backup))
+                return fresh
+        except OSError:
+            if ask(None, APP_NAME,
+                   t("Skyfold could not open or save its settings. Sync has not started. Check access to the "
+                     "file and free disk space, then try again."),
+                   detail=str(config.SETTINGS_FILE), yes=t("Try again"), no=t("Close")) != QMessageBox.Yes:
+                return None
+
+
 class Controller(QObject):
     """Lives on the UI thread. Being a QObject matters: worker signals connected to its
     methods are queued onto the UI thread instead of running inside the worker thread."""
 
-    def __init__(self, app: QApplication) -> None:
+    def __init__(self, app: QApplication, settings: Settings | None = None) -> None:
         super().__init__()
         self.app = app
-        self.settings = Settings.load()
+        self.settings = settings if settings is not None else Settings.load()
         self.c = theme.palette(self.settings.theme)
         app.setStyleSheet(theme.use_app_theme(self.c))
         app.setPalette(theme.qpalette(self.c))
@@ -1609,9 +1639,12 @@ def main() -> int:
 
     from .ui.tooltips import ToolTips
 
+    settings = _startup_settings()
+    if settings is None:
+        return 0
     tooltips = ToolTips(app)
     app.aboutToQuit.connect(tooltips.dismiss)
-    ctl = Controller(app)
+    ctl = Controller(app, settings)
     ctl.server = server
 
     def on_conn() -> None:

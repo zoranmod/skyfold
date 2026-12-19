@@ -104,8 +104,8 @@ def _load_language() -> None:
     for a new copy. (pytest runs in English whatever Windows speaks.)"""
     default = "en" if os.environ.get("_SKYFOLD_TEST_DATA_DIR") else "system"
     try:
-        code = json.loads(SETTINGS_FILE.read_text(encoding="utf-8")).get("language", default)
-    except (OSError, ValueError, AttributeError, TypeError):
+        code = json.loads(SETTINGS_FILE.read_text(encoding="utf-8-sig")).get("language", default)
+    except (OSError, ValueError, AttributeError, TypeError, RecursionError):
         code = default
     set_language(code if isinstance(code, str) else default)
 
@@ -436,6 +436,25 @@ def default_photos_dir() -> str:
     return str(Path.home() / "Pictures" / "iCloud Photos")
 
 
+class DamagedSettings(ValueError):
+    """Keep the exact file that prompted the recovery question out of exception messages."""
+
+    def __init__(self, data: bytes) -> None:
+        super().__init__("Invalid settings file")
+        self.data = data
+
+    def back_up(self) -> Path | None:
+        """After explicit consent. If it was repaired in the meantime, read it again."""
+        from uuid import uuid4
+
+        if _missing(SETTINGS_FILE) or SETTINGS_FILE.read_bytes() != self.data:
+            return None
+        backup = SETTINGS_FILE.with_name(f"settings-unreadable-{uuid4().hex}.json")
+        if not _copy_new(SETTINGS_FILE, backup) or backup.read_bytes() != self.data:
+            raise OSError("Could not preserve settings")
+        return backup
+
+
 @dataclass
 class Settings:
     apple_id: str = ""
@@ -476,15 +495,27 @@ class Settings:
     paused: bool = False
 
     @classmethod
-    def load(cls) -> "Settings":
+    def load(cls, *, strict: bool = False) -> "Settings":
+        """The controller must distinguish a first launch from a locked or damaged file.
+        Read-only callers can use defaults without starting sync or ever saving them."""
         DATA_DIR.mkdir(parents=True, exist_ok=True)
-        if not SETTINGS_FILE.exists():
+        try:
+            data = SETTINGS_FILE.read_bytes()
+        except FileNotFoundError:
+            if strict and not _missing(SETTINGS_FILE):
+                raise  # e.g. a link to an unavailable target
+            return cls()
+        except OSError:
+            if strict:
+                raise
             return cls()
         try:
-            raw = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return cls()
-        if not isinstance(raw, dict):
+            raw = json.loads(data.decode("utf-8-sig"))
+            if not isinstance(raw, dict):
+                raise ValueError("Expected a settings object")
+        except (ValueError, RecursionError) as exc:
+            if strict:
+                raise DamagedSettings(data) from exc
             return cls()
         default = cls()
         clean: dict = {}
