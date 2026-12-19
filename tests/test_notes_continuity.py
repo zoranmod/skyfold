@@ -95,6 +95,94 @@ def test_interrupted_full_repair_continues_even_when_the_cloud_is_quiet(env):
     assert s.run().exported == 1 and path.exists()
 
 
+@pytest.mark.parametrize("trigger", ["first", "daily", "rename", "expired"])
+def test_held_export_does_not_pin_full_reads_or_lose_the_retry(env, trigger):
+    s, r, root, _ = env
+    if trigger != "first":
+        r.put("A", "Plan")
+        s.run()
+        s.run()  # one-time quality update
+    if trigger == "rename":
+        r.dirs["F1"] = ("Work", None)
+        r.v += 1  # the note itself has no change in the incremental feed
+    else:
+        r.put("A", "Plan", body="new page")
+    r.put("B", "Other")
+    reads, errors = [], []
+    changes, export = r.changes, r.export
+    expired = s.state.get("cursor") if trigger == "expired" else None
+
+    def read(since):
+        reads.append(since)
+        if since and since == expired:
+            raise RuntimeError("CHANGE_TOKEN_EXPIRED")
+        return changes(since)
+
+    def fail_one(nid, *args):
+        if nid == "A":
+            raise OSError("attachment unavailable")
+        export(nid, *args)
+
+    r.changes, r.export = read, fail_one
+    s.cb.activity = lambda kind, text, *a, **kw: errors.append(text) if kind == "error" else None
+    first = s.run(full=trigger == "daily")
+    assert first.full and first.errors == 1 and first.exported == 1
+    second = s.run()
+    assert not second.errors and second.held and len(errors) == 1
+    assert not s.state.get("full_pending")
+    again = ne.NotesSyncer(s.state, r, root, s.cb)
+    assert again.run(full=True).held and len(errors) == 1
+    reads.clear()
+    r.put("C", "Later")
+    result = again.run()
+    assert not result.full and result.held and result.exported == 1
+    assert reads and None not in reads and len(errors) == 1
+    index = root / "Notes.html"
+    mtime = index.stat().st_mtime_ns
+    assert not again.run().full and len(errors) == 1
+    assert index.stat().st_mtime_ns == mtime
+    r.export = export  # same note version, no new change event
+    fixed = again.run()
+    assert not fixed.full and not fixed.held and fixed.exported == 1
+    assert not s.state.get("failed:A") and None not in reads
+    assert (root / ("Work" if trigger == "rename" else "Notes") / "Plan.html").exists()
+
+
+@pytest.mark.parametrize("change", ["lock", "delete", "edit"])
+def test_fresh_changes_win_over_a_held_export_even_after_restart(env, change):
+    s, r, root, _ = env
+    r.put("A", "Test")
+    export = r.export
+    r.export = lambda *a: (_ for _ in ()).throw(OSError("offline attachment"))
+    assert s.run().errors == 1 and s.run().held
+    if change == "delete":
+        r.delete("A")
+    else:
+        r.put("A", "New title", locked=change == "lock")
+    r.export = export
+    again = ne.NotesSyncer(s.state, r, root)
+    again.run()
+    again.run()
+    assert not s.state.get("failed:A") and not (root / "Notes/Test.html").exists()
+    assert (root / "Notes/New title.html").exists() == (change == "edit")
+    assert r.exports == (1 if change == "edit" else 0)
+
+
+def test_a_legacy_failure_is_upgraded_quietly_and_survives_a_short_listing(env):
+    s, r, root, _ = env
+    r.put("A", "Plan")
+    s.state.set("failed:A", r.notes["A"].modified.isoformat())
+    export, changes = r.export, r.changes
+    r.export = lambda *a: (_ for _ in ()).throw(OSError("still unavailable"))
+    result = s.run()
+    assert result.held and not result.errors and not s.state.get("full_pending")
+    r.changes = lambda since: []
+    s.run(full=True)
+    r.export, r.changes = export, changes
+    assert s.run().exported == 1
+    assert (root / "Notes/Plan.html").exists() and not s.state.get("failed:A")
+
+
 def test_locks_are_applied_before_slow_or_failed_exports_regardless_of_feed_order(env):
     s, r, root, _ = env
     r.put("private", "Plan", body="only the synthetic note")

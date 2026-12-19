@@ -1346,7 +1346,7 @@ class NotesResult:
     errors: int = 0
     full: bool = False
     more: bool = False  # stopped at the per-run limit; the next run continues
-    held: bool = False  # a note failed again (reported before): the cursor waits so it is tried again
+    held: bool = False  # still waiting for work already reported to the user
 
 
 def _token_expired(exc: BaseException) -> bool:
@@ -1829,6 +1829,18 @@ class NotesSyncer:
         if row != old:
             self.state.put(*row)
 
+    @staticmethod
+    def _retry_note(nid: str, raw: str) -> NoteInfo:
+        """Only the metadata needed to retry an export when the change token has moved on."""
+        record = json.loads(raw)
+        if not isinstance(record, list) or len(record) != 3:
+            raise ValueError
+        title, folder_id, modified = record
+        if (not isinstance(title, str) or (folder_id is not None and not isinstance(folder_id, str))
+                or (modified is not None and not isinstance(modified, str))):
+            raise ValueError
+        return NoteInfo(nid, title, folder_id, datetime.fromisoformat(modified) if modified else None, False, False)
+
     def run(self, full: bool = False) -> NotesResult:
         if self.closing.is_set() or self.cancel_flag.is_set():
             raise Cancelled()  # quitting, or Stop pressed in this round: this pass never starts
@@ -1857,6 +1869,14 @@ class NotesSyncer:
             raise SyncError(t("iCloud returned an incomplete Notes list. Skyfold will check again."))
         if self.state.get("full_pending"):
             full = True  # a local repair can span passes even when the cloud cursor hasn't moved
+        failed = {key.removeprefix("failed:"): value for key, value in self.state.items("failed:")}
+        retries: dict[str, NoteInfo] = {}
+        for nid, raw in failed.items():
+            try:
+                retries[nid] = self._retry_note(nid, raw)
+            except (ValueError, TypeError, RecursionError):
+                # Earlier versions recorded only a timestamp. Rebuild missing metadata once.
+                full = True
         if stored and not full and self.state.items("missing:"):
             # a full read missed some notes once (deleted, or a read that came back short): the next
             # full read decides, instead of waiting for the daily one while the pages stay readable
@@ -1865,7 +1885,7 @@ class NotesSyncer:
             # updated from 1.0.18 (no folder map yet): a folder renamed since (even one 1.0.18 already
             # polled) can only be seen by reading all notes once
             full = True
-        if stored == cursor and not full:
+        if stored == cursor and not full and not retries:
             if self.state.get("orphan_sweep") != "1":  # one-time tidy-up, works offline from the database
                 self._remove_leftover_pages(res)
                 self.state.set("orphan_sweep", "1")
@@ -1888,11 +1908,12 @@ class NotesSyncer:
         if res.full:
             self.state.set("full_pending", "1")
         self.cb.status(t("Reading Apple Notes…"))
-        folders = self._folder_paths()
         try:
             before = json.loads(self.state.get("folder_paths") or "null")
         except ValueError:
             before = None
+        quiet_retry = not res.full and stored == cursor and isinstance(before, dict)
+        folders = before if quiet_retry else self._folder_paths()
         if not res.full and before is None and self.state.all():
             # updated from 1.0.18 (no folder map yet): a folder renamed since can only be seen by
             # reading all notes once
@@ -1905,7 +1926,7 @@ class NotesSyncer:
                 log.info("Notes: a folder was renamed or moved; reading all notes")
                 res.full = True
         try:
-            notes = self.remote.changes(None if res.full else stored)
+            notes = [] if quiet_retry else self.remote.changes(None if res.full else stored)
         except Exception as exc:  # noqa: BLE001
             if res.full or not _token_expired(exc):
                 raise
@@ -1915,9 +1936,16 @@ class NotesSyncer:
             log.info("Notes: the change token expired; reading all notes once")
             res.full = True
             notes = self.remote.changes(None)
+        if res.full and stored and not full:
+            self.state.set("full_pending", "1")  # promoted by a folder change or expired token
         # The paged feed is oldest first. Export only the last event for each ID: an earlier
         # version has no separate owner in the database, and could stay readable after a lock.
-        notes = list({note.id: note for note in notes}.values())
+        latest = {note.id: note for note in notes}
+        if not res.full:
+            for nid, note in retries.items():
+                latest.setdefault(nid, note)  # a new edit, deletion or lock always wins
+        notes = list(latest.values())
+        held_exports = 0
         known = self.state.all()
         if self.cancel_flag.is_set() or self.closing.is_set():
             raise Cancelled()
@@ -1931,6 +1959,8 @@ class NotesSyncer:
                 raise Cancelled()
             seen.add(n.id)
             old = known.get(n.id)
+            if n.id in failed and (n.deleted or n.locked):
+                self.state.set(f"failed:{n.id}", None)
             if n.deleted:
                 if old:
                     files = self._known_assets(n.id, old[1])
@@ -1947,6 +1977,8 @@ class NotesSyncer:
                 continue
             if old and not old[5] and old[4] == modified and old[1] and (self.root / old[1]).exists() and old[3] == folder \
                     and old[2] == n.title:
+                if n.id in failed:
+                    self.state.set(f"failed:{n.id}", None)
                 continue  # unchanged
             if res.exported >= self.MAX_PER_RUN:
                 res.more = True  # the rest follows next run (the cursor isn't advanced)
@@ -1986,6 +2018,8 @@ class NotesSyncer:
                     (self.root / staged_rel).unlink(missing_ok=True)
                     self._disown(self.root / staged_rel)
             except _NowLocked:
+                if n.id in failed:
+                    self.state.set(f"failed:{n.id}", None)
                 n.locked = True
                 self._hide_locks([n], known, folders)
                 self._withdraw_locked(n, old, folder, modified, res)
@@ -2004,11 +2038,12 @@ class NotesSyncer:
                                                                  **fresh}))
                 if isinstance(exc, (Cancelled, AuthRequired, RemoteUnavailable)):
                     raise
-                key = f"failed:{n.id}"
-                if self.state.get(key) == (modified or "?") and not full:
-                    res.held = True  # reported already; the cursor doesn't move, so it is tried again
+                # Save the retry before advancing any token, including on first sync or
+                # after a folder rename with no change to the note itself.
+                self.state.set(f"failed:{n.id}", json.dumps([n.title, n.folder_id, modified]))
+                if failed.get(n.id) == (modified or "?") or (n.id in retries and retries[n.id].modified == n.modified):
+                    held_exports += 1
                     continue
-                self.state.set(key, modified or "?")
                 res.errors += 1
                 self.cb.activity("error", t("Couldn't export note ({name}): {error}", name=n.title or n.id, error=brief(exc)))
                 continue
@@ -2028,8 +2063,16 @@ class NotesSyncer:
 
         if res.full and not res.more:  # notes that vanished entirely (e.g. purged) since the last full read
             previous = {key.removeprefix("missing:") for key, _ in self.state.items("missing:")}
-            for nid in previous.intersection(seen) | (previous - known.keys()):
+            for nid in previous.intersection(seen) | (previous - known.keys() - failed.keys()):
                 self.state.set(f"missing:{nid}", None)
+            # A never-exported note has no local row yet. Give its retry the same
+            # protection against a single incomplete listing as a published page.
+            for nid in failed.keys() - seen - known.keys():
+                if nid in previous:
+                    self.state.set(f"failed:{nid}", None)
+                    self.state.set(f"missing:{nid}", None)
+                else:
+                    self.state.set(f"missing:{nid}", "1")
             missing_now = [nid for nid in known if nid not in seen]
             gone = [nid for nid in missing_now if nid in previous]  # missing twice in a row
             for nid in missing_now:
@@ -2044,13 +2087,16 @@ class NotesSyncer:
                     if self._remove(known[nid], res):
                         self._retire_assets(nid, files, {})
                         self.state.drop(nid)
+                        self.state.set(f"failed:{nid}", None)
                         self.state.set(f"missing:{nid}", None)
         if not res.more and not res.errors and (res.full or self.state.get("orphan_sweep") != "1"):
             self._remove_leftover_pages(res)
             self.state.set("orphan_sweep", "1")
-        self.write_index()
+        if not quiet_retry or held_exports != len(notes):
+            self.write_index()
         if not res.errors and not res.more and not res.held:
             self.state.finish_read(cursor, folders)
+        res.held |= bool(held_exports)  # independent of the cursor, but still not "Everything is in sync"
         self.state.set("last_sync", now_iso())
         if events and len(events) <= self.ACTIVITY_EACH:  # a few: one entry each, clicking opens that note
             for what, page, old_title in events:
