@@ -1265,6 +1265,15 @@ class NotesState:
             self._db.execute("INSERT OR REPLACE INTO notes VALUES(?,?,?,?,?,?)",
                              (nid, rel, title, folder, modified, int(locked)))
 
+    def record_page(self, nid: str, page: dict) -> None:
+        """The reader must never see the new row with the old page's fingerprint."""
+        from .state import write_transaction
+
+        with self._lock, write_transaction(self._db):
+            self.put(nid, page["rel"], page["title"], page["folder"], page["modified"], False)
+            self.set(f"page:{nid}", page["digest"])
+            self.set(f"failed:{nid}", None)
+
     def drop(self, nid: str) -> None:
         with self._lock:
             self._db.execute("DELETE FROM notes WHERE id=?", (nid,))
@@ -1434,7 +1443,7 @@ class NotesSyncer:
         self.closing = threading.Event()  # the app is quitting: never cleared
 
     def _check_root(self) -> None:
-        has = self.state.count() > 0
+        has = self.state.count() > 0 or bool(self.state.items("publish:"))
         if not self.root.exists():
             if has:
                 raise SyncError(t("Notes folder is not available: {path}", path=self.root))
@@ -1812,6 +1821,7 @@ class NotesSyncer:
         res = NotesResult()
         events: list[tuple[str, str, str]] = []  # (what happened, page, old title) per exported note
         self._check_root()
+        self._recover_pages(res)  # before tidying a moved-aside page, even when iCloud is offline
         for key, value in self.state.items("style_tx:"):
             self._finish_restyle(key, json.loads(value))
         self._tidy_leftovers()
@@ -1954,7 +1964,7 @@ class NotesSyncer:
                         # the note moves to another name: its old page is written down (with its
                         # fingerprint) until it has really been removed
                         self.state.set(f"obsolete:{old[1]}", self.state.get(f"page:{n.id}") or "")
-                    self._publish_page(self.root / staged_rel, self.root / rel, n.id, old, n.modified)
+                    entry = self._publish_page(self.root / staged_rel, self.root / rel, n, old, folder, attached)
                 finally:
                     (self.root / staged_rel).unlink(missing_ok=True)
                     self._disown(self.root / staged_rel)
@@ -1985,12 +1995,10 @@ class NotesSyncer:
                 res.errors += 1
                 self.cb.activity("error", t("Couldn't export note ({name}): {error}", name=n.title or n.id, error=brief(exc)))
                 continue
-            self.state.set(f"failed:{n.id}", None)
+            self._accept_page(n.id, entry, before)
             if old and old[1] and old[1].lower() != rel.lower():
                 if known_missing(self.root / old[1]) or self._remove(old, res, count=False):
                     self.state.set(f"obsolete:{old[1]}", None)  # renamed or moved: the old file is gone
-            self.state.put(n.id, rel, n.title, folder, modified, False)
-            self._retire_assets(n.id, before, attached)  # copies the new page doesn't show
             taken.add(rel.lower())
             res.exported += 1
             if old and not old[5] and old[3] != folder:
@@ -2092,14 +2100,55 @@ class NotesSyncer:
         page = pdfs_to_images(page, p.parent, t("Open the original PDF"))
         p.write_text(polish_note_html(page, back, t("All notes"), updated, t("Light / dark / OLED"), self.theme), encoding="utf-8")
 
-    def _publish_page(self, staged: Path, target: Path, nid: str, old: tuple | None, modified=None) -> None:
+    def _accept_page(self, nid: str, entry: dict, before: _Assets) -> None:
+        self.state.record_page(nid, entry)
+        self._retire_assets(nid, before, entry["assets"])
+        self.state.set(f"publish:{nid}", None)  # last: both row and attachments can be replayed
+
+    def _recover_pages(self, res: NotesResult) -> None:
+        """An interrupted rename either left the original aside, or published the new page
+        before SQLite could record it. Never adopt a page someone has edited or replaced."""
+        pending = self.state.items("publish:")
+        if not pending:
+            return
+        known = self.state.all()
+        for key, value in pending:
+            nid = key.removeprefix("publish:")
+            entry = json.loads(value)
+            rel = Path(entry["rel"])
+            target = self.root / rel
+            if (rel.anchor or ".." in rel.parts or rel.suffix.lower() != ".html"
+                    or not inside_root(self.root, target.parent)):
+                raise SyncError(t("{name} leads outside the notes folder; left alone", name=rel))
+            if not known_missing(target):
+                st = os.lstat(target)  # an I/O error keeps the journal for the next run
+                if (stat.S_ISREG(st.st_mode) and not _is_link(target)
+                        and (not entry["file"] or [st.st_dev, st.st_ino] == entry["file"])
+                        and _digest(target) == entry["digest"]):
+                    row = known.get(nid)
+                    self._accept_page(nid, entry, self._known_assets(nid, row[1] if row else None))
+                    continue
+            elif entry["aside"] and re.fullmatch(re.escape(STAGE_PREFIX) + r"old-[a-f0-9]{32}\.html", entry["aside"]):
+                aside = target.with_name(entry["aside"])
+                if (self.state.get("tmp:" + aside.relative_to(self.root).as_posix()) == "old"
+                        and not known_missing(aside) and stat.S_ISREG(os.lstat(aside).st_mode) and not _is_link(aside)):
+                    os.rename(aside, target)
+                    self._disown(aside)
+            self.state.set(key, None)  # no matching page: the unadvanced cursor retries the export
+        self._remove_leftover_pages(res)
+
+    def _publish_page(self, staged: Path, target: Path, n: NoteInfo, old: tuple | None,
+                      folder: str, attached: _Assets) -> dict:
         """Put a freshly exported page in place. A file there is first moved aside (so nothing saved at
         this moment is overwritten); someone else's file is given back, and our previous page is only
         deleted when it is exactly what Skyfold wrote, otherwise it goes to the Recycle Bin."""
-        digest = _digest(staged)
-        aside = None
-        if target.exists():
-            aside = target.with_name(f"{STAGE_PREFIX}old-{uuid.uuid4().hex}.html")
+        nid, modified = n.id, n.modified
+        aside = target.with_name(f"{STAGE_PREFIX}old-{uuid.uuid4().hex}.html") if target.exists() else None
+        entry = {"rel": target.relative_to(self.root).as_posix(), "title": n.title, "folder": folder,
+                 "modified": modified.isoformat() if modified else None, "digest": _digest(staged),
+                 "file": _file_identity(staged), "assets": attached, "aside": aside.name if aside else None}
+        self.state.set(f"publish:{nid}", json.dumps(entry))
+        if aside is not None:
             self._own(aside, "old")
             os.rename(target, aside)
             if not _is_our_page(aside):  # someone's own file appeared there: give it back untouched
@@ -2125,7 +2174,7 @@ class NotesSyncer:
             self._let_go(aside, target, nid, old, modified)
             if known_missing(aside):  # still there (the Recycle Bin refused it): tried again later
                 self._disown(aside)
-        self.state.set(f"page:{nid}", digest)
+        return entry
 
     def _let_go(self, aside: Path, target: Path, nid: str, old: tuple | None, modified=None) -> None:
         """Our previous page: deleted when unchanged since Skyfold wrote it, else to the Recycle Bin."""
