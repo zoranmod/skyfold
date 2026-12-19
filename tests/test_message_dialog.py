@@ -31,6 +31,8 @@ class Host(QWidget):
     """Stands in for the Photos window: only what its delete question needs."""
 
     _deleting = False
+    closed = False
+    _root = "Photos"
 
     def __init__(self, to_cloud: bool = True) -> None:
         super().__init__()
@@ -45,8 +47,10 @@ class Host(QWidget):
         pass
 
     def source(self):
-        self.asked_source += 1  # (reached only after "Delete" was chosen)
-        return None
+        self.asked_source += 1
+        # The real window checks the source before asking and again after Delete.
+        # Simulate sign-out while the question was open, so nothing can be deleted.
+        return (object(), Path(self._root)) if self.asked_source == 1 else None
 
 
 def photo(n: int, video: bool = False, name: str | None = None):
@@ -97,7 +101,7 @@ def test_the_delete_question_is_the_glass_message_with_a_red_delete_and_cancel_f
 
     seen = answering(app, act)
     PhotosWindow.delete_items(host, [photo(1)])
-    assert seen == [True] and host.asked_source == 0  # closed without an answer: nothing deleted
+    assert seen == [True] and host.asked_source == 1  # closed without an answer: nothing deleted
 
 
 @pytest.mark.parametrize("keys, deleted", [
@@ -118,7 +122,7 @@ def test_escape_cancels_and_enter_presses_only_the_focused_answer(app, keys, del
     seen = answering(app, act)
     PhotosWindow.delete_items(host, [photo(1)])
     assert seen == ["delete" if deleted else "cancel"]
-    assert host.asked_source == (1 if deleted else 0)
+    assert host.asked_source == (2 if deleted else 1)
 
 
 @pytest.mark.parametrize("items, heading, word", [
