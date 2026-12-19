@@ -364,6 +364,6 @@ class State:
             self._db.execute("DELETE FROM asset_info")
             # The history survives a folder reset. Keep its owner and the panel's Clear
             # marker with it until the worker actually verifies a different Apple ID.
-            self._db.execute("DELETE FROM meta WHERE key NOT IN ('account', 'activity_hidden_through') "
+            self._db.execute("DELETE FROM meta WHERE key NOT IN ('account', 'account_setup', 'activity_hidden_through') "
                              "AND key NOT LIKE 'drive_%' AND key NOT LIKE 'upload_file:%' "
                              "AND key NOT LIKE 'upload_legacy:%'")

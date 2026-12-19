@@ -526,6 +526,11 @@ class Settings:
             return t("The notes folder must be separate from the other folders.")
         return None
 
+    def disconnect_folders(self) -> None:
+        """Keep paths and preferences, but never opt another Apple ID into these files."""
+        self.photos_dir_confirmed = self.photos_upload = False
+        self.drive_enabled = self.notes_enabled = False
+
     def save(self) -> None:
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         save_text(SETTINGS_FILE, json.dumps(asdict(self), indent=2, ensure_ascii=False))

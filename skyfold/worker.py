@@ -27,7 +27,7 @@ from .drive_engine import DriveSelection, DriveState, DriveSyncer, affected_file
 from .drive_remote import ICloudDrive
 from .notes_engine import ICloudNotes, NotesState, NotesSyncer
 from . import extras
-from .engine import MARKER, TMP_PREFIX, Callbacks, Cancelled, Pending, SyncError, Syncer, now_iso
+from .engine import MARKER, TMP_PREFIX, Callbacks, Cancelled, Pending, SyncError, Syncer, known_missing, now_iso
 from .i18n import t
 from .ui_text import count_text
 from .safelog import brief, describe
@@ -172,6 +172,7 @@ class SyncWorker(QObject):
     pendingChanged = Signal(object)
     notify = Signal(str, str)
     accountChanged = Signal(str)
+    folderChoiceRequired = Signal(str)  # a portable copy reopened another account's database
     activityForgotten = Signal()  # the history was another Apple ID's: the panel drops what it shows
     historyCleared = Signal()  # Activity → Clear history is done: the window reads again
     favoritesSet = Signal(list, bool, list, str, int)  # ids, requested value, failed ids, reason, window
@@ -191,6 +192,7 @@ class SyncWorker(QObject):
         self._open_failed = False
         self._history_failed = False
         self._settings_waiting: tuple[Settings, bool, bool] | None = None
+        self.needs_folder_choice = False
         self.drive_state: DriveState | None = None
         self.api: Any = None
         self.syncer: Syncer | None = None
@@ -507,19 +509,27 @@ class SyncWorker(QObject):
             return
         fp = account_key(self.settings.apple_id)
         known = self.state.get("account")
+        self.needs_folder_choice = self.state.get("account_setup") == fp
         if known and known != fp:
             log.warning("The sync database belongs to another Apple ID; starting afresh")
             self._forget_account_views()
-            self.settings.drive_enabled = self.settings.notes_enabled = False
+            # Normal account switches have already saved these switches as off. A
+            # portable settings file can still have them on. Remember this BEFORE
+            # the new owner is recorded, even if Windows exits before the UI saves.
+            s = self.settings
+            self.needs_folder_choice = s.photos_dir_confirmed or s.photos_upload or s.drive_enabled or s.notes_enabled
+            s.disconnect_folders()
             if self.drive_state is not None:
                 self.drive_state.reset()
             self.state.reset()
-            self.settings.photos_upload = False
-            self.settings.photos_dir_confirmed = False  # a photos folder belongs to one Apple ID: choose one
             if self.notes_state is not None:
                 self.notes_state.reset()
             self.state.clear_activity()  # the history (90 days of file names) was the other account's
             self.activityForgotten.emit()
+            self.state.set("account_setup", fp if self.needs_folder_choice else None)
+        if self.needs_folder_choice:
+            self.settings.disconnect_folders()
+            self.folderChoiceRequired.emit(self.settings.apple_id)
         self.state.set("account", fp)
 
     def _retire_drive(self) -> None:
@@ -657,6 +667,17 @@ class SyncWorker(QObject):
         more_videos = ((settings.include_videos and not self.settings.include_videos)
                        or (settings.include_live_video and not self.settings.include_live_video))
         new_account = bool(self.settings.apple_id) and settings.apple_id.lower() != self.settings.apple_id.lower()
+        if not new_account and not self.settings.photos_dir_confirmed and settings.photos_dir_confirmed:
+            # FolderSetupDialog saves its choice before sending these settings.
+            # This also handles setup immediately after a restart, before set_api.
+            if self.state is not None and self.state.get("account_setup") == account_key(settings.apple_id):
+                if (settings.drive_enabled or settings.notes_enabled
+                        or (settings.photos_upload and not known_missing(Path(settings.photos_dir)))):
+                    settings = settings.copy()
+                    settings.disconnect_folders()  # an older Settings window sent its stale switches
+                else:
+                    self.state.set("account_setup", None)
+                    self.needs_folder_choice = False
         changed_drive = (settings.drive_enabled != self.settings.drive_enabled
                          or Path(settings.drive_dir) != Path(self.settings.drive_dir)
                          or settings.drive_folders != old_folders)
@@ -667,11 +688,7 @@ class SyncWorker(QObject):
         self.settings.__dict__.update(settings.copy().__dict__)
         if new_account:
             reset_state = reset_drive = True
-            # the Drive and Notes folders hold the other account's files: never sync them into this one
-            self.settings.drive_enabled = False
-            self.settings.notes_enabled = False
-            self.settings.photos_upload = False  # the photos there are the other account's
-            self.settings.photos_dir_confirmed = False  # a photos folder belongs to one Apple ID: choose one
+            self.settings.disconnect_folders()
             if self.notes_state:
                 self.notes_state.reset()
         from .engine import THROTTLE

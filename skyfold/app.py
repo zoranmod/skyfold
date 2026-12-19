@@ -405,6 +405,7 @@ class Controller(QObject):
         w.notify.connect(self._notify, q)
         w.favoritesSet.connect(self._favorites_set, q)
         w.accountChanged.connect(f.set_account, q)
+        w.folderChoiceRequired.connect(self._on_folder_choice_required, q)
         w.activityForgotten.connect(f.forget_activity, q)
         w.accountChanged.connect(self._forget_login_api, q)
         w.accountChanged.connect(self._on_account_changed, q)  # a method, never a lambda: see _on_account_changed
@@ -961,10 +962,7 @@ class Controller(QObject):
             candidate = previous.copy()
             candidate.apple_id = apple_id
             if switching:
-                candidate.drive_enabled = False
-                candidate.notes_enabled = False
-                candidate.photos_upload = False
-                candidate.photos_dir_confirmed = False
+                candidate.disconnect_folders()
             # A full disk or a busy settings file must not reset the old account's database,
             # clear its session or publish the new account in just one part of the app.
             candidate.save()
@@ -1123,6 +1121,17 @@ class Controller(QObject):
             log.error("Settings could not be saved: %s", exc)
             warn(None, APP_NAME, t("Your settings could not be saved: {error}\n\nThey are in use now, but "
                                    "Skyfold will start with the old ones next time.", error=exc))
+
+    def _on_folder_choice_required(self, apple_id: str) -> None:
+        """Keep the tray and later edits from restoring the previous account's switches."""
+        if not self.worker.needs_folder_choice or apple_id != self.settings.apple_id or auth.signed_out():
+            return
+        _close_stale_settings(self)
+        self.settings.disconnect_folders()
+        Controller._save_or_retry(self)
+        self.notices.clear()
+        self.toasts.close_all()
+        Controller._drop_bookmarks_copy(self)
 
     def _on_account_changed(self, apple_id: str) -> None:
         """Another Apple ID (or none): its notes are never left on screen. The same Apple ID signing in
