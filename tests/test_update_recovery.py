@@ -98,7 +98,8 @@ def test_bad_metadata_is_not_a_positive_latest_version_check(qapp, monkeypatch):
 def test_release_metadata_always_closes_the_response():
     closed = []
     result = up.latest_release(lambda url: SimpleNamespace(json=release_json, close=lambda: closed.append(url)))
-    assert result.version and closed == [up.API]
+    # (the list of releases since the installed one, read for the notes, is closed too)
+    assert result.version and closed[0] == up.API and set(closed) <= {up.API, up.API.rsplit("/", 1)[0] + "?per_page=30"}
 
 
 @pytest.mark.parametrize("name", ["Skyfold/_internal/./x", "Skyfold/_internal/log. ",

@@ -148,3 +148,15 @@ def test_library_windows_never_ask_for_more_than_the_work_area(qapp, made_up, wh
         assert w.minimumHeight() <= 336 and w.minimumWidth() <= 683
     finally:
         w.close()
+
+
+# --- 17. the picture on screen has a name ---------------------------------------------------------------
+
+def test_the_viewer_names_the_picture(qapp, made_up):  # noqa: F811
+    w = window(qapp, made_up)
+    try:
+        w.open_viewer(3)
+        it = w.viewer_items[w.viewer_row]
+        assert it.name in w.picture.accessibleName()
+    finally:
+        w.close()

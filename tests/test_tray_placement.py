@@ -465,3 +465,26 @@ def test_on_a_small_screen_the_rows_get_smaller_so_every_item_is_in_sight(qapp, 
     qapp.processEvents()
     assert not m.compact and m.actionGeometry(acts["Show"]).height() == menus.ROW
     m.close()
+
+
+def test_on_a_tiny_screen_optional_items_step_aside_so_quit_stays_in_sight(qapp, monkeypatch):  # noqa: F811
+    """Design review, finding 27: 1366x768 at 200 % (a 336 px work area)."""
+    m, acts = _tray_menu()
+    extra = [m.add("file", f"Optional {i}") for i in range(6)]
+    for a in extra:
+        a.setProperty(menus.OPTIONAL, True)
+    m.click = lambda: QPoint(300, 335)
+    tiny = _Screen(QRect(0, 0, 683, 384), QRect(0, 0, 683, 336))
+    monkeypatch.setattr(placement, "screen_at", lambda p: tiny)
+    m.popup(QPoint(300, 335))
+    qapp.processEvents()
+    try:
+        assert m.compact and not any(a.isVisible() for a in extra)
+        assert m.sizeHint().height() <= 336 - 2 * placement.GAP
+    finally:
+        m.close()
+    monkeypatch.setattr(placement, "screen_at", lambda p: QGuiApplication.primaryScreen())
+    m.popup(QPoint(300, 399))
+    qapp.processEvents()
+    assert all(a.isVisible() for a in extra)
+    m.close()

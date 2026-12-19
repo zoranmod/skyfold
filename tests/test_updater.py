@@ -187,3 +187,22 @@ def test_provenance_passes_the_rate_limit_through():
 
     with pytest.raises(up.RateLimited):
         provenance.verify("a" * 64, "9.9.9", get)
+
+
+def test_the_notes_cover_every_release_since_the_installed_one():
+    """Design review, finding 39: someone two versions behind sees both versions' changes."""
+    listing = [release_json(tag_name="v9.9.9", body="**Latest**"),
+               release_json(tag_name="v9.9.8", body="**Between**"),
+               release_json(tag_name="v9.9.7", body="**Old, installed already**"),
+               release_json(tag_name="v9.9.8.1", body="**Pre**", prerelease=True)]
+
+    def get(url, **_):
+        data = listing if "per_page" in url else release_json(body="**Latest**")
+        return SimpleNamespace(json=lambda: data)
+
+    notes = up._notes_since_installed(get, "9.9.9", "**Latest**", current="9.9.7")
+    assert notes.index("**Latest**") < notes.index("**Between**")
+    assert "Old, installed" not in notes and "**Pre**" not in notes
+    assert up._notes_since_installed(get, "9.9.9", "**Latest**", current="9.9.8") == "**Latest**"
+    broken = lambda url, **_: (_ for _ in ()).throw(up.UpdateError("offline"))
+    assert up._notes_since_installed(broken, "9.9.9", "**Latest**", current="1.0") == "**Latest**"

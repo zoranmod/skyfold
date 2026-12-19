@@ -2996,6 +2996,9 @@ class PhotosWindow(LibraryDialog):
         self.next.setEnabled(self.viewer_row < len(self.viewer_items) - 1)
         self._update_viewer_bar()
         self._fill_info(it)
+        # a screen reader names the picture on screen: its file and when it was taken (it said only
+        # "Client"; design review, finding 17)
+        self.picture.setAccessibleName(f"{it.name}, {_day(it.date)} {it.date:%H:%M}")
         self.strip.update()
         self._place_overlays()
 

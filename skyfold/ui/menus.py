@@ -29,6 +29,7 @@ GLYPH = "skyfold_glyph"  # the action's icon name, kept on it so a new theme can
 TONE = "skyfold_tone"  # "danger" for an item that ends something (Quit)
 
 PAD = 5  # around the rows, inside the menu's edge
+OPTIONAL = "skyfold_optional"  # an item that steps aside when even the compact menu would not fit
 ROW, ROW_COMPACT = 34, 28  # a row's height; compact where the whole menu would not fit the screen
 TILE, ICON = 24, 16  # the tile (only on the item under the pointer, D24) and the line icon
 TILE_X = 11  # the tile from the row's left edge: centred under the header's 30 px app tile
@@ -234,9 +235,18 @@ class Menu(QMenu):
         """Smaller rows where the whole menu would not fit the screen it opens on (a small display at
         a large scale): every item stays in sight, none behind a scroll arrow."""
         room = placement.screen_at(self.click()).availableGeometry().height()
+        spare = [a for a in self.actions() if a.property(OPTIONAL)]
+        for a in spare:
+            a.setVisible(True)
         self._set_compact(False)
         if self.sizeHint().height() > room - 2 * placement.GAP:
             self._set_compact(True)
+        # still too tall (1366x768 at 200 %: Quit ran under the taskbar): the items marked optional
+        # (the full check, the log) step aside; they are in Settings and the panel too (design review,
+        # finding 27)
+        if self.sizeHint().height() > room - 2 * placement.GAP:
+            for a in spare:
+                a.setVisible(False)
 
     def _set_compact(self, compact: bool) -> None:
         if compact == self.compact:

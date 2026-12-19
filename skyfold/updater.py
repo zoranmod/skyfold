@@ -239,9 +239,41 @@ def _latest_from_api(get) -> Release | None:
         if not isinstance(page, str) or not page.startswith(f"https://github.com/{REPO}/releases/"):
             page = PAGE
         body = data.get("body")
-        return Release(version, body if isinstance(body, str) else "", page, zip_url, sha_url)
+        notes = body if isinstance(body, str) else ""
+        return Release(version, _notes_since_installed(get, version, notes), page, zip_url, sha_url)
     except (AttributeError, TypeError, ValueError):
         return None
+
+
+def _notes_since_installed(get, latest: str, latest_notes: str, current: str = VERSION) -> str:
+    """What changed since the installed version: the latest release's notes, then those of every
+    release in between, newest first (someone two versions behind saw only the last one; design
+    review, finding 39). Any trouble reading the list: the latest notes alone."""
+    try:
+        r = get(API.rsplit("/", 1)[0] + "?per_page=30")
+        try:
+            data = r.json()
+        finally:
+            _close(r)
+    except Exception:  # noqa: BLE001 - the latest notes are enough
+        return latest_notes
+    if not isinstance(data, list):
+        return latest_notes
+    between = []
+    for item in data:
+        if not isinstance(item, dict) or item.get("draft") or item.get("prerelease"):
+            continue
+        tag = str(item.get("tag_name") or "")
+        version = tag[1:] if tag.startswith("v") else ""
+        body = item.get("body")
+        if (parse_version(version) is None or not isinstance(body, str) or version == latest
+                or not is_newer(version, current) or not is_newer(latest, version)):
+            continue
+        between.append((parse_version(version), body.strip()))
+    if not between:
+        return latest_notes
+    between.sort(reverse=True)
+    return "\n\n---\n\n".join([latest_notes.strip()] + [body for _v, body in between if body])
 
 
 def whats_new(notes: str) -> str:

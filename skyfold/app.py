@@ -549,7 +549,7 @@ class Controller(QObject):
 
     # plumbing ---------------------------------------------------------------
     def _build_menu(self) -> None:
-        from .ui.menus import Menu
+        from .ui.menus import OPTIONAL, Menu
 
         # in the tray panel's language (see ui/menus.py): a header with the app's tile and the sync
         # status, then the items in groups, on the panel's see-through material. It opens where the
@@ -563,7 +563,7 @@ class Controller(QObject):
         m.addSeparator()
         m.add("window", t("Show"), lambda: self.flyout.show_at(self.tray.geometry()))
         m.add("sync", t("Sync now"), lambda: self.req.syncNow.emit(True))
-        m.add("search", t("Full library check"), lambda: self.req.fullCheck.emit())
+        m.add("search", t("Full library check"), lambda: self.req.fullCheck.emit()).setProperty(OPTIONAL, True)
         self.m_pause = m.add("pause", t("Pause"), self.toggle_pause)
         m.addSeparator()
         m.add("photo", t("Photos"), self.open_photos_or_folder)
@@ -571,7 +571,7 @@ class Controller(QObject):
         m.add("pin", t("Find My devices…"), self.open_find_my)
         m.addSeparator()
         m.add("gear", t("Settings…"), self.open_settings)
-        m.add("file", t("Open log"), self.open_log)
+        m.add("file", t("Open log"), self.open_log).setProperty(OPTIONAL, True)
         m.addSeparator()
         m.add("power", t("Quit"), self.quit, tone="danger")
         self.menu = m
