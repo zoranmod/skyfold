@@ -5,6 +5,7 @@ import json
 import shutil
 import struct
 import subprocess
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -12,6 +13,29 @@ import pytest
 from skyfold import bookmarks as bm, native_host as nh
 
 ROOT = Path(__file__).resolve().parent.parent
+
+
+@pytest.mark.parametrize("browser,manifest", [("chrome", "manifest.chrome.json"), ("firefox", "manifest.firefox.json"),
+                                              ("store", "manifest.chrome.json")])
+def test_popup_packaged_with_local_theme_and_accessible_status(tmp_path, monkeypatch, browser, manifest):
+    from extension import build
+    from skyfold.ui.tokens import DARK, HUES, LIGHT, TOKENS
+
+    monkeypatch.setattr(build, "OUT", tmp_path)
+    path = build.build(browser, manifest, drop=("key",) if browser == "store" else ())
+    with zipfile.ZipFile(path) as archive:
+        page = archive.read("popup.html").decode()
+        css = archive.read("tokens.css").decode()
+        assert 'href="tokens.css"' in page and 'src="popup.js"' in page
+        assert 'role="status"' in page and 'aria-describedby="source warning"' in page
+        assert page.index('id="warning"') < page.index('id="sync"')
+        assert "prefers-color-scheme:dark" in css and "forced-colors: active" in page
+        assert f"--width:{TOKENS['size']['tray_panel']['width']}px" in css
+        for name, palette in (("dark", DARK), ("light", LIGHT)):
+            assert f"--bg:{palette['bg']}" in css
+            assert f"--violet:{HUES[name]['violet']}" in css
+        assert archive.read("background.js") == (ROOT / "extension" / "background.js").read_bytes()
+        assert "https://" not in page + css
 
 
 def frame(obj):

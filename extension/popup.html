@@ -3,30 +3,64 @@
 <head>
 <meta charset="utf-8">
 <title>Safari Bookmarks</title>
+<link rel="stylesheet" href="tokens.css">
 <style>
-  :root { color-scheme: light dark; --accent: #075bcd; --muted: #59636f; --bg: #fff; --group: #f3f5f8; }
-  @media (prefers-color-scheme: dark) { :root { --accent: #99c2ff; --muted: #b0bac7; --bg: #191e25; --group: #222932; } }
-  body { margin: 0; width: 300px; padding: 14px 16px; background: var(--bg);
-         font: 13px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
-  h1 { font-size: 15px; margin: 0 0 2px; }
-  .sub { color: var(--muted); font-size: 12px; margin: 0 0 12px; }
-  .box { background: var(--group); border-radius: 9px; padding: 10px 12px; margin-bottom: 12px; }
-  .err { color: #c0392b; }
-  @media (prefers-color-scheme: dark) { .err { color: #ff9a8b; } }
-  button { width: 100%; padding: 9px; border: 0; border-radius: 8px; background: var(--accent); color: #fff;
-           font: inherit; font-weight: 600; cursor: pointer; }
-  @media (prefers-color-scheme: dark) { button { color: #10223b; } }
-  button:disabled { opacity: .6; cursor: default; }
-  .note { color: var(--muted); font-size: 11px; margin-top: 10px; }
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  body { width: var(--width); margin: 0; padding: var(--l); color: var(--text); background: var(--bg);
+         font: var(--label)/1.45 var(--font); overflow-wrap: anywhere; }
+  header, .row, .note { display: flex; align-items: center; gap: var(--s); }
+  header { margin-bottom: var(--m); }
+  h1, p { margin: 0; }
+  h1 { font: var(--strong) var(--subtitle)/1.25 var(--display); }
+  svg { width: var(--icon); height: var(--icon); flex: none; color: var(--violet); stroke-width: var(--stroke); }
+  .sub { font-size: var(--caption); color: var(--muted); }
+  .badge { margin-left: auto; flex: none; color: var(--violet); background: var(--group);
+           padding: var(--xs) var(--s); border-radius: var(--pill); font-size: var(--caption); }
+  .box, .note { border-radius: var(--card); padding: var(--m); margin-bottom: var(--m); }
+  .box { background: var(--group); border: calc(var(--xxs) / 2) solid var(--border); }
+  .count { font: var(--strong) var(--title)/1.25 var(--display); margin-bottom: var(--s); }
+  .row { justify-content: space-between; color: var(--muted); font-size: var(--caption); }
+  .row + .row { margin-top: var(--xs); }
+  .row span { flex: none; }
+  .row time { font-variant-numeric: tabular-nums; color: var(--text); text-align: right; }
+  .err { color: var(--err_text); background: var(--err_bg); }
+  .note { align-items: flex-start; background: var(--warn_bg); color: var(--warn_text); }
+  .note svg { color: inherit; }
+  button { display: block; width: 100%; min-height: var(--control); border: none; border-radius: var(--round);
+           padding: var(--s); font: inherit; font-weight: var(--strong); cursor: pointer;
+           background: var(--btn); color: var(--accent_text); }
+  button:enabled:hover { background: var(--btn_hover); }
+  button:enabled:active { background: var(--btn_pressed); }
+  button:disabled { color: var(--muted); background: var(--surface); cursor: wait; }
+  button:focus-visible { outline: var(--xxs) solid var(--focus); outline-offset: var(--xxs); }
+  #source { margin-top: var(--s); }
+  .note strong { display: block; }
+  #source strong, .folder { white-space: nowrap; }
+  strong, .badge { font-weight: var(--strong); }
+  @media (forced-colors: active) {
+    button, .note { border: calc(var(--xxs) / 2) solid ButtonText; }
+    button:focus-visible { outline-color: Highlight; }
+  }
 </style>
 </head>
 <body>
-<h1>Safari Bookmarks</h1>
-<p class="sub">From Safari to this browser, one way</p>
-<div class="box" id="status">…</div>
-<button id="sync" type="button">Update now</button>
-<p class="note">Changes here do not go back to Safari. Keep personal bookmarks outside “Safari Bookmarks”.
-The extension replaces the contents of that folder when Safari bookmarks change.</p>
+<header>
+  <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-linejoin="round" aria-hidden="true">
+    <path d="M5 2.5h10a1 1 0 0 1 1 1v14l-6-4-6 4v-14a1 1 0 0 1 1-1z"/>
+  </svg>
+  <div><h1>Safari Bookmarks</h1><p class="sub">Safari → This browser</p></div>
+  <span class="badge">One-way</span>
+</header>
+<div class="box" id="status" role="status" aria-live="polite" aria-atomic="true">Reading status…</div>
+<div class="note" id="warning">
+  <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true">
+    <circle cx="10" cy="10" r="7.5"/><path d="M10 6.5v4.2M10 13.6v.1"/>
+  </svg>
+  <p><strong>Keep personal bookmarks elsewhere.</strong> When bookmarks change in Safari, everything inside <span class="folder">“Safari Bookmarks”</span> is replaced.</p>
+</div>
+<button id="sync" type="button" aria-describedby="source warning" disabled>Update now</button>
+<p class="sub" id="source">Uses the copy on this PC. For the latest changes, choose <strong>Sync now</strong> in Skyfold first.</p>
 <script src="popup.js"></script>
 </body>
 </html>
