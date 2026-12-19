@@ -21,11 +21,12 @@ from typing import Protocol
 
 from pyicloud.common.cloudkit.models import CKModifyRequest
 
-from skyfold import bookmarks as bm
+from .readers import bm
 
 PATH = f"/database/1/{bm.CONTAINER}/production/private"
 ZONE = {"zoneName": bm.ZONE}
 TOP = "com.apple.Safari.TopBookmark"
+LAB_MILLIS = 1790000000000  # Fixed date for reproducible fixture records.
 
 
 class Halt(Exception):
@@ -45,7 +46,8 @@ class Canary:
     nonce: str
 
     def __post_init__(self):
-        if not re.fullmatch("[0-9a-f]{32}", self.nonce) or uuid.UUID(hex=self.nonce).version != 4:
+        if (not isinstance(self.nonce, str) or not re.fullmatch("[0-9a-f]{32}", self.nonce)
+                or uuid.UUID(hex=self.nonce).version != 4):
             raise Halt("Invalid test identifier.")
 
     @property
@@ -266,7 +268,7 @@ if __name__ == "__main__":
     with TemporaryDirectory() as tmp:
         db_path = Path(tmp) / "attempt.sqlite"
         print("OFFLINE ONLY: fake service and simulated Safari. No Apple connection.")
-        print("1.", run(zone, canary, db_path, millis=1790000000000).value)
+        print("1.", run(zone, canary, db_path, millis=LAB_MILLIS).value)
         zone.rename_in_simulator()
-        print("2.", run(zone, canary, db_path, millis=1790000000000).value)
+        print("2.", run(zone, canary, db_path, millis=LAB_MILLIS).value)
         print("Create attempts:", zone.writes)

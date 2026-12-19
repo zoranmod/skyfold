@@ -8,9 +8,8 @@ from types import SimpleNamespace
 
 from requests import Request, Response
 
-from skyfold import bookmarks as bm
-
 from .probe import PATH, TOP, ZONE, Canary, encoded
+from .readers import bm
 
 BASE = "https://bookmarks.invalid"
 

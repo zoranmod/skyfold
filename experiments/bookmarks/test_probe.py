@@ -43,7 +43,7 @@ def test_create_only_request_matches_web_fields():
     assert position["default"]["sortValues"][0]["sortValue"] == 1000
 
 
-@pytest.mark.parametrize("bad", ["", "fake", "0" * 32, "../", " " * 32, uuid.uuid4().hex.upper()])
+@pytest.mark.parametrize("bad", ["", "fake", "0" * 32, "../", " " * 32, "F" * 32, None, []])
 def test_no_arbitrary_input(bad):
     with pytest.raises(Halt):
         Canary(bad)
