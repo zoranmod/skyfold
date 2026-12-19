@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from .i18n import t
+from .safelog import brief
 
 log = logging.getLogger(__name__)
 
@@ -24,7 +25,7 @@ class RemoteUnavailable(Exception):
 
 
 class LookupIncomplete(Exception):
-    """A looked-up photo exists in iCloud but couldn't be read completely yet: not an answer about it."""
+    """No definitive answer about at least one photo. Never infer deletion from this batch."""
 
 
 class UploadRejected(Exception):
@@ -32,8 +33,11 @@ class UploadRejected(Exception):
 
 
 class DeleteUnconfirmed(Exception):
-    """iCloud was busy (e.g. HTTP 503) when asked to delete, and the next try was refused the way an
-    already deleted photo is: most likely deleted. Not reported as an error; the next pass sees."""
+    """The server may have acted on a request already. Check again on the next pass."""
+
+
+class DeleteDeferred(DeleteUnconfirmed):
+    """iCloud is still busy. Defer the rest of the batch, too."""
 
 
 @dataclass(frozen=True)
@@ -120,8 +124,9 @@ def _web_access_check_failed(exc: Exception) -> bool:
 def _translate(exc: Exception) -> Exception:
     """Map pyicloud errors onto the two conditions the UI cares about."""
     from pyicloud import exceptions as ex
+    from pyicloud.common.cloudkit.client import CloudKitAuthError
 
-    if isinstance(exc, (ex.PyiCloud2FARequiredException, ex.PyiCloud2SARequiredException,
+    if isinstance(exc, (CloudKitAuthError, ex.PyiCloud2FARequiredException, ex.PyiCloud2SARequiredException,
                         ex.PyiCloudAuthRequiredException, ex.PyiCloudFailedLoginException,
                         ex.PyiCloudNoStoredPasswordAvailableException, ex.TokenException)):
         return AuthRequired(str(exc))
@@ -150,6 +155,30 @@ def _translate(exc: Exception) -> Exception:
             "'Access iCloud Data on the Web'."
         ))
     return exc
+
+
+def _delete_problem(exc: Exception) -> str:
+    """The typed Photos client wraps CloudKitApiError without copying its HTTP status."""
+    from pyicloud.common.cloudkit.client import CloudKitApiError, CloudKitRateLimited
+
+    if isinstance(exc, CloudKitRateLimited):
+        return "busy"
+    code = str(getattr(exc, "code", ""))
+    cause = exc if isinstance(exc, CloudKitApiError) else exc.__cause__
+    if isinstance(cause, CloudKitApiError):
+        msg = str(cause)
+        if msg.startswith("HTTP "):
+            code = msg[5:]
+        elif isinstance(cause.payload, dict):
+            records = cause.payload.get("records")
+            if isinstance(records, list) and len(records) == 1 and isinstance(records[0], dict):
+                code = records[0].get("serverErrorCode")
+    if code in ("404", "409", "CONFLICT", "SERVER_RECORD_CHANGED", "UNKNOWN_ITEM", "NOT_FOUND"):
+        return "stale"
+    if code in ("429", "THROTTLED", "ZONE_BUSY", "TRY_AGAIN_LATER") or (
+            isinstance(code, str) and len(code) == 3 and code.isdigit() and code.startswith("5")):
+        return "busy"
+    return ""
 
 
 def _info(asset: Any) -> AssetInfo | None:
@@ -183,10 +212,13 @@ def _info(asset: Any) -> AssetInfo | None:
 
 class ICloudRemote:
     retry_pause = 2.0  # seconds before asking iCloud again (times the try)
+    guarded_deletes = True
+
     def __init__(self, api: Any) -> None:
         self._api = api
         self._photos: Any = None
         self._assets: dict[str, Any] = {}
+        self._deletes_after = 0.0
         self.hidden: set[str] = set()  # photos last seen hidden in iCloud (not deleted): kept on the PC
 
     @property
@@ -399,13 +431,18 @@ class ICloudRemote:
             for zone in self.photos.private_client.iter_changes(zone_req=req):
                 cursor = zone.syncToken or cursor
                 for rec in zone.records:
+                    if getattr(rec, "serverErrorCode", None):
+                        return None  # a partial answer must not advance the cursor
                     if isinstance(rec, CKTombstoneRecord):
+                        self.hidden.discard(rec.recordName)
+                        self._assets.pop(rec.recordName, None)
                         gone.add(rec.recordName)
                         assets.pop(rec.recordName, None)
                     elif isinstance(rec, CKRecord):
                         if rec.recordType == "CPLAsset":
                             self._note_hidden(rec)
                             if self._gone(rec):
+                                self._assets.pop(rec.recordName, None)
                                 gone.add(rec.recordName)
                                 assets.pop(rec.recordName, None)
                             else:
@@ -413,34 +450,52 @@ class ICloudRemote:
                                 assets[rec.recordName] = rec
                         elif rec.recordType == "CPLMaster":
                             masters[rec.recordName] = rec
-            return Changes(self._build(assets, masters), gone, cursor)
+            alive = self._build(assets, masters)
+            if len(alive) != len(assets):
+                return None  # a changed asset without its master needs a full read
+            return Changes(alive, gone, cursor)
         except (AuthRequired, RemoteUnavailable):
             raise
         except Exception as exc:  # noqa: BLE001 - e.g. expired change token
             translated = _translate(exc)
             if isinstance(translated, (AuthRequired, RemoteUnavailable)):
                 raise translated from exc
-            log.warning("Change feed unavailable, falling back to full scan: %s", exc)
+            log.warning("Change feed unavailable, falling back to full scan: %s", brief(exc))
             return None
 
     def lookup(self, asset_ids: list[str]) -> dict[str, RemoteAsset]:
-        """Fetch current records for specific assets; ids missing from the result are gone."""
-        from pyicloud.common.cloudkit import CKRecord, CKZoneIDReq
+        """Omit only explicitly deleted, absent or hidden photos. An omitted reply proves nothing."""
+        from pyicloud.common.cloudkit import CKRecord, CKTombstoneRecord, CKZoneIDReq
 
         try:
             lib = self.photos.libraries["root"]
             recs: dict[str, Any] = {}
             for i in range(0, len(asset_ids), 100):
+                batch = asset_ids[i:i + 100]
+                waiting = set(batch)
                 resp = self.photos.private_client.lookup(
-                    record_names=asset_ids[i:i + 100], zone_id=CKZoneIDReq(**lib.zone_id)
+                    record_names=batch, zone_id=CKZoneIDReq(**lib.zone_id)
                 )
                 for rec in resp.records:
-                    if isinstance(rec, CKRecord) and rec.recordType == "CPLAsset":
+                    name = getattr(rec, "recordName", None)
+                    if name not in waiting:
+                        raise LookupIncomplete("Unexpected or repeated photo record")
+                    waiting.remove(name)
+                    error = getattr(rec, "serverErrorCode", None)
+                    if error in ("NOT_FOUND", "UNKNOWN_ITEM") or (not error and isinstance(rec, CKTombstoneRecord)):
+                        self.hidden.discard(name)
+                    elif not error and isinstance(rec, CKRecord) and rec.recordType == "CPLAsset":
                         self._note_hidden(rec)
                         if not self._gone(rec):
-                            recs[rec.recordName] = rec
+                            recs[name] = rec
+                            continue
+                    else:
+                        raise LookupIncomplete("iCloud did not confirm a photo's status")
+                    self._assets.pop(name, None)
+                if waiting:
+                    raise LookupIncomplete(f"No reply about {len(waiting)} photos")
             built = {a.id: a for a in self._build(recs, {})}
-        except (AuthRequired, RemoteUnavailable):
+        except (AuthRequired, RemoteUnavailable, LookupIncomplete):
             raise
         except Exception as exc:  # noqa: BLE001
             raise _translate(exc) from exc
@@ -449,30 +504,44 @@ class ICloudRemote:
             raise LookupIncomplete(f"{len(set(recs) - set(built))} photos aren't complete in iCloud yet")
         return built
 
-    def delete(self, asset_id: str) -> None:
+    def delete(self, asset_id: str, *, before_send: Callable[[], None] | None = None,
+               wait: Callable[[float], object] = time.sleep) -> None:
+        if time.monotonic() < self._deletes_after:
+            raise DeleteDeferred("iCloud asked us to wait")
         asset = self._assets.get(asset_id)
         if asset is None:
             raise KeyError(asset_id)
-        from .drive_remote import RETRIES, is_transient
+        from .drive_remote import RETRIES, _before_send, is_transient
 
         busy = False
         for n in range(1, RETRIES + 1):
             try:
-                asset.delete()
+                with _before_send(getattr(self._api, "session", None), before_send):
+                    if asset.delete() is False:
+                        raise DeleteUnconfirmed("Deletion was not confirmed")
                 break
             except Exception as exc:  # noqa: BLE001
                 translated = _translate(exc)
                 if isinstance(translated, (AuthRequired, RemoteUnavailable)):
                     raise translated from exc
-                if is_transient(exc) and n < RETRIES:
+                problem = _delete_problem(exc)
+                if problem == "busy":
+                    retry_after = getattr(exc, "retry_after", 0) or 0
+                    if retry_after > self.retry_pause * n or (retry_after > 0 and n == RETRIES):
+                        # Respect a long backoff without blocking every other service.
+                        self._deletes_after = time.monotonic() + retry_after
+                        raise DeleteDeferred(type(exc).__name__) from exc
+                    if n == RETRIES and not is_transient(exc):
+                        raise DeleteDeferred(type(exc).__name__) from exc
+                if (problem == "busy" or is_transient(exc)) and n < RETRIES:
                     # Apple busy (503, 429) or the connection dropped: the deletion may or may not
                     # have happened. Asked again shortly; deleting twice deletes nothing more.
                     busy = True
                     log.info("Photos: deleting in iCloud failed (%s), trying again (%d of %d)",
                              type(exc).__name__, n + 1, RETRIES)
-                    time.sleep(self.retry_pause * n)
+                    wait(self.retry_pause * n)
                     continue
-                if busy and not is_transient(exc):
+                if busy and problem == "stale":
                     # the first try went through after all (its version tag is spent): iCloud
                     # refuses the same change again. The next pass sees whether it is gone.
                     raise DeleteUnconfirmed(type(exc).__name__) from exc

@@ -908,6 +908,9 @@ class SyncWorker(QObject):
             self._set_state("error", problems[0])
         elif self.settings.paused:
             self._set_state("paused", t("Syncing is paused."))
+        elif getattr(self, "_photos_deletions_waiting", False):
+            self._set_state("idle", t("Some photo deletions still need confirmation from iCloud. "
+                                      "Skyfold will check again at the next sync."))
         elif getattr(self, "_photos_failed", 0):
             n = self._photos_failed
             self._set_state("idle", (t("1 photo couldn't be downloaded") if n == 1
@@ -1012,6 +1015,7 @@ class SyncWorker(QObject):
                                n=res.downloaded))
         if res.errors:
             problems.append(t("Finished with {n} errors. Will retry.", n=res.errors))
+        self._photos_deletions_waiting = bool(getattr(res, "deletions_waiting", False))
         self._photos_uploads_waiting = bool(getattr(self.syncer, "uploads_waiting", False))
         self._photos_failed = SyncWorker._failed_photos(self)  # (also for a test double of the worker)
         return True

@@ -512,6 +512,7 @@ DE: dict[str, str] = {
     'Smaller': 'Kleiner',
     'Smaller text': 'Kleinere Schrift',
     'Some notes are still to come. They follow with the next sync.': 'Einige Notizen fehlen noch. Sie folgen mit der nächsten Synchronisierung.',
+    'Some photo deletions still need confirmation from iCloud. Skyfold will check again at the next sync.': 'iCloud hat einige Löschungen von Fotos noch nicht bestätigt. Skyfold prüft sie bei der nächsten Synchronisierung erneut.',
     'Sort notes': 'Notizen sortieren',
     'Sound sent ✓': 'Ton gesendet ✓',
     'Source code and bug reports (GitHub)': 'Quellcode und Fehlermeldungen (GitHub)',
