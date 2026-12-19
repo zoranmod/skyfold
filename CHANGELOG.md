@@ -5,6 +5,15 @@ All notable changes to Skyfold are listed here. The format follows [Keep a Chang
 ## [Unreleased]
 
 ### Fixed
+- **A busy iCloud no longer shows as a failed photo deletion.** When Apple's server is busy (503, 429) or the connection drops, Skyfold tries again at once and once more at the next sync. A red line appears only when it still fails then, and a deletion iCloud did but didn't confirm is not reported as a failure.
+- **Tray panel on small screens.** At 1366×768 with 150 % or 200 % scaling, the Photos, iCloud Drive and Notes rows drew over one another. The panel now scrolls above its buttons. The tray menu keeps Quit in sight on the smallest screens.
+- **Deletion questions on small screens.** When both questions don't fit, Skyfold asks them one at a time (1 of 2, 2 of 2), with *Decide later* always visible. After an answer the window says which one was sent.
+- **Photos and Activity windows** never ask for more height than the screen has, so Delete, Done and the film strip stay above the taskbar. The first sign-in and setup screens drop the large logo on short screens so the title stays readable.
+- **Favourites.** The selection bar's heart button says *Add to Favourites* or *Remove from Favourites*, as the right-click menu does; it always said *Favourite* before, also when it removed hearts. Info shows the right value after iCloud refuses a change.
+- **A partly failed delete in the Photos window** says how many photos went to the Recycle Bin and which couldn't, and keeps those selected.
+- **The tray menu and tooltip** say *Waiting for your OK* when a deletion needs your decision, with *Review deletions…* in the menu. Before, only the panel said so.
+- **An iCloud Drive problem marks only the Drive row** in the panel, not Photos and Notes too.
+- **Small things.** The Settings version no longer draws over the last tab; the Notes result count is never cut; the Photos sidebar has no tiny sideways scroll bar; small counts in the Light theme are easier to read; Activity shows a read failure as an error with *Try again*, not as an empty list.
 - **iCloud Drive.** If a move needs a new upload, Skyfold waits for the destination to be confirmed before removing the source. It checks shared files again before changes and protects the top-level folder shared with you. Interrupted deletion requests still need your approval after a restart.
 - **Folder choices.** Skyfold checks for overlapping sync folders even through Windows folder links. Removing a folder from Drive sync leaves unrelated local files alone. If the saved folder selection is unreadable, Skyfold no longer falls back to syncing the entire Drive.
 - **Photos.** A busy iCloud or an incomplete reply during deletion triggers another check. The gallery checks the displayed files again before deleting them, including both parts of a Live Photo. Late replies to favourite changes no longer update the wrong window.
@@ -16,6 +25,15 @@ All notable changes to Skyfold are listed here. The format follows [Keep a Chang
 - **Updates.** Skyfold reports an incomplete release and checks the package before unpacking. Cancelling an update removes the temporary copy for that attempt. A failed local build keeps the previous settings in place.
 
 ### Changed
+- **Problems are explained.** Click a problem in the tray panel (or its *Details* button) to see what Skyfold was doing, why it most likely happened (for example Apple's server was busy, or the disk is full) and whether you need to do anything.
+- **Uploading photos asks first.** *Settings → Photos → Uploading* says that photos and videos already in the folder and its subfolders are sent too, and turning it on shows the folder and asks, with *Cancel* as the default.
+- **Notifications:** *Off* is now called *Important only*, because sign-in, deletions waiting for your OK and updates still show.
+- **Each Clear says what it clears.** The panel's *Hide* hides recent activity there only; the bell's clears notifications; *Clear all history…* in Activity covers every service and date, also entries the filter hides.
+- **The update window shows what changed since your version**, not only in the newest release.
+- **One look.** Service icons in Settings carry their colour; the panel's small buttons are quiet until the pointer is on them; sync-pass cards share one shape in the panel and the Activity window. About opens the settings and data folders. When folders stop syncing, the question lists every one of them. Find My says how old the shown devices are first, and *Play sound* can be sent again. The iCloud Drive folder chooser has *Try again*.
+- **Keyboard and screen readers.** The focus ring shows from the first Tab in Photos; Photo Info scrolls, can be selected with the keyboard and has *Copy path*; the photo on screen is named.
+- **Safari bookmarks extension** speaks German, and when it can't reach Skyfold it says that Edge, Chrome and Firefox need the portable Skyfold, or to import the HTML file with the Microsoft Store edition.
+- **Website.** It uses the app's colours and bare icons, fits narrow phones, and says clearly that the app sends nothing while the site counts page views.
 - **Safari bookmarks.** Settings shows separate import steps for Chrome, Edge and Firefox. The extension shows when Skyfold read from iCloud and when the browser checked its folder. It warns you to keep personal bookmarks outside that folder.
 - **Photos window.** Searching and selecting large groups takes less time. If a sync empties the current view, the old selection count disappears.
 - Large libraries need less work to check folder selections and pending deletions. Skyfold limits queued Drive uploads and the number of full iCloud records kept in memory for Photos. Closing a notification or confirmation no longer waits for a slow thumbnail.
