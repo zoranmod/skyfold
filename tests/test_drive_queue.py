@@ -6,6 +6,7 @@ import threading
 import pytest
 
 from skyfold import drive_engine as de
+from skyfold.state import State
 from tests.test_drive import env, write  # noqa: F401
 
 
@@ -85,6 +86,71 @@ def test_cache_and_picker_counts_belong_to_the_session_that_read_them(env, tmp_p
     assert "Docs/one.txt" in same.cache and de.folder_sizes(cache, account="first")["Docs"] == (1, 3)
 
 
+def _legacy_cache(env, tmp_path):
+    sync, drive, root, _ = env
+    cache = tmp_path / "cache.json"
+    sync.cache_file, sync.account = cache, "first"
+    for i in range(5):
+        drive.put(f"Docs/{i}.txt", b"abc")
+    sync.run()
+    data = json.loads(cache.read_text(encoding="utf-8"))
+    del data["account"]  # format written by 1.5.x
+    cache.write_text(json.dumps(data), encoding="utf-8")
+    return cache
+
+
+def test_old_cache_preserves_a_folder_renamed_while_skyfold_was_off(env, tmp_path):
+    sync, drive, root, trashed = env
+    cache = _legacy_cache(env, tmp_path)
+    drive._relocate("Docs", "Archive")
+    again = de.DriveSyncer(sync.state, drive, root, 3, cache_file=cache, account="first")
+    assert "Docs/0.txt" in again.cache
+    result = again.run()
+    assert not result.pending_to_pc and not result.downloaded and not trashed
+    assert not (root / "Docs").exists() and (root / "Archive/4.txt").read_bytes() == b"abc"
+
+
+def test_old_cache_is_stamped_on_the_first_unchanged_save(env, tmp_path):
+    sync, drive, root, _ = env
+    cache = _legacy_cache(env, tmp_path)
+    assert not de.folder_sizes(cache, account="first")  # picker alone has no proof of ownership
+    again = de.DriveSyncer(sync.state, drive, root, 3, cache_file=cache, account="first")
+    assert "Docs/0.txt" in again.cache
+    again._save_cache()
+    assert json.loads(cache.read_text(encoding="utf-8"))["account"] == "first"
+    assert de.folder_sizes(cache, account="first") == {"Docs": (5, 15)}
+
+
+def test_old_cache_requires_evidence_of_the_right_account_and_root(env, tmp_path):
+    sync, drive, root, _ = env
+    cache = _legacy_cache(env, tmp_path)
+    assert not de.DriveSyncer(sync.state, drive, root, 3, cache_file=cache, account="second").cache
+    assert not de.DriveSyncer(sync.state, drive, root.parent, 3, cache_file=cache, account="first").cache
+    db = State(tmp_path / "d.db")
+    db.set("account", "second")
+    assert not de.DriveSyncer(sync.state, drive, root, 3, cache_file=cache, account="first").cache
+    (root / de.MARKER).unlink()  # hidden markers cannot be truncated on Windows
+    (root / de.MARKER).write_text("marker without account\n", encoding="utf-8")
+    db.set("account", "first")
+    assert de.DriveSyncer(sync.state, drive, root, 3, cache_file=cache, account="first").cache
+    sync.state.reset()  # keeping a root alone is not evidence that this account synced this folder
+    assert not de.DriveSyncer(sync.state, drive, root, 3, cache_file=cache, account="first").cache
+
+
+def test_cloud_only_colons_do_not_invalidate_the_cache(env, tmp_path):
+    sync, drive, root, _ = env
+    cache = tmp_path / "cache.json"
+    sync.cache_file, sync.account = cache, "first"
+    drive.put("Docs/one.txt", b"abc")
+    drive.put("Docs/1:1 notes.txt", b"x")
+    drive.put("Q:A.pages", b"y")
+    sync.run()
+    again = de.DriveSyncer(sync.state, drive, root, 3, cache_file=cache, account="first")
+    assert {"Docs/one.txt", "Docs/1:1 notes.txt", "Q:A.pages"} <= again.cache.keys()
+    assert set(again.state.all()) == {"Docs", "Docs/one.txt"}
+    assert not again.run(changed={"Docs/one.txt"}).full
+
+
 def test_a_missing_size_can_never_reduce_the_folder_total(tmp_path):
     cache = tmp_path / "cache.json"
     cache.write_text(json.dumps({"items": [
@@ -94,7 +160,7 @@ def test_a_missing_size_can_never_reduce_the_folder_total(tmp_path):
     assert de.folder_sizes(cache)["Docs"] == (2, 42)
 
 
-@pytest.mark.parametrize("bad", ["../Docs", "C:/Docs", "Docs/./sub", "Docs//sub", "Docs/..", "Docs\\sub"])
+@pytest.mark.parametrize("bad", ["../Docs", "C:/Docs", "D:", "Docs/./sub", "Docs//sub", "Docs/..", "Docs\\sub"])
 def test_a_bad_relative_path_invalidates_the_whole_cache(env, tmp_path, bad):
     sync, drive, root, _ = env
     cache = tmp_path / "cache.json"

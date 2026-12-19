@@ -21,6 +21,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import sqlite3
 import stat
 import tempfile
@@ -193,6 +194,29 @@ class DriveState:
             row = self._db.execute("SELECT value FROM drive_meta WHERE key=?", (key,)).fetchone()
         return row[0] if row else None
 
+    def owns_legacy_cache(self, root: Path, account: str) -> bool:
+        """1.5.x stored the owner in the folder and the shared DB, not in the cache."""
+        marker = root / MARKER
+        if not marker_present(marker):
+            return False
+        owner = _marker_owner(marker)
+        if owner is not None and owner != account:
+            return False
+        with self._access():
+            saved_root = self.get_meta("root")
+            if saved_root is not None and saved_root != os.path.normcase(os.path.abspath(root)):
+                return False
+            # A standalone Drive database may not have the shared account table.
+            db_owner = None
+            if self._db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='meta'").fetchone():
+                db_owner = self._db.execute("SELECT value FROM meta WHERE key='account'").fetchone()
+                if db_owner and db_owner[0] != account:
+                    return False
+            if owner is not None:
+                return True
+            # An older, unsigned marker requires this account's existing baseline for this root.
+            return bool(db_owner and saved_root and self._db.execute("SELECT 1 FROM drive_files LIMIT 1").fetchone())
+
     def set_meta(self, key: str, value: str | None) -> None:
         with self._access():
             if value is None:
@@ -248,30 +272,42 @@ class Local:
     mtime: float
 
 
-def _cache_items(file: Path, account: str, root: Path | None = None) -> list[dict]:
+def _marker_owner(marker: Path) -> str | None:
+    text = marker.read_text(encoding="utf-8", errors="replace")
+    return next((ln.split(":", 1)[1].strip() for ln in text.splitlines() if ln.startswith("account:")), None)
+
+
+def _read_cache(file: Path, account: str, root: Path | None = None, state: DriveState | None = None) -> dict:
     """A cache is optional. On a different account or any bad row require a fresh listing."""
     try:
         data = json.loads(file.read_text(encoding="utf-8"))
-        if (not isinstance(data, dict) or data.get("account", "") != account
-                or (root is not None and data.get("root") != str(root))):
-            return []
+        if not isinstance(data, dict) or (root is not None and data.get("root") != str(root)):
+            return {}
+        if "account" in data:
+            if data["account"] != account:
+                return {}
+        elif account and (root is None or state is None or not state.owns_legacy_cache(root, account)):
+            return {}
         items = data.get("items")
         if not isinstance(items, list):
-            return []
+            return {}
         seen = set()
         for row in items:
             if not isinstance(row, dict):
-                return []
+                return {}
             path = row.get("path")
+            # These are iCloud names. A colon in a name stays in the listing;
+            # _skip_unsupported keeps such names off disk on Windows.
             if (not isinstance(path, str) or path in seen or "\\" in path or "\x00" in path
-                    or (path and any(p in ("", ".", "..") or p[1:2] == ":" for p in path.split("/")))
+                    or re.match(r"[A-Za-z]:(?:/|$)", path)
+                    or (path and any(p in ("", ".", "..") for p in path.split("/")))
                     or type(row.get("is_dir")) is not bool or (not path and not row["is_dir"])
                     or type(row.get("size", 0)) is not int or not -1 <= row.get("size", 0) < 2**63):
-                return []
+                return {}
             seen.add(path)
-        return items
-    except (OSError, ValueError, RecursionError):
-        return []
+        return data
+    except (OSError, ValueError, RecursionError, SyncError, sqlite3.Error):
+        return {}
 
 
 class DriveSyncer:
@@ -324,7 +360,8 @@ class DriveSyncer:
     def _load_cache(self) -> None:
         if not self.cache_file:
             return
-        rows = _cache_items(self.cache_file, self.account, self.root)
+        data = _read_cache(self.cache_file, self.account, self.root, self.state)
+        rows = data.get("items")
         if not rows:
             return
         try:
@@ -340,7 +377,8 @@ class DriveSyncer:
                     return
                 items[item.path] = item
             self.cache = items
-            self._saved_cache = self._cache_shape()
+            if "account" in data:  # stamp a legacy cache on the next save, even on a quiet pass
+                self._saved_cache = self._cache_shape()
         except (ValueError, TypeError, RecursionError):
             self.cache = {}
 
@@ -528,10 +566,9 @@ class DriveSyncer:
         if not account_line:
             return
         try:
-            text = marker.read_text(encoding="utf-8", errors="replace")
+            owner = _marker_owner(marker)
         except OSError as exc:
             raise SyncError(t("Couldn't read the Drive folder's sync marker: {error}", error=brief(exc))) from exc
-        owner = next((ln.split(":", 1)[1].strip() for ln in text.splitlines() if ln.startswith("account:")), None)
         if owner is None and not has_base:
             # made by an older version, and this sync database never synced it (e.g. another Apple ID
             # signed in since): it can't be told whose files these are
@@ -554,10 +591,9 @@ class DriveSyncer:
         if not marker_present(marker):
             return
         try:
-            text = marker.read_text(encoding="utf-8", errors="replace")
+            owner = _marker_owner(marker)
         except OSError as exc:
             raise SyncError(t("Couldn't read the Drive folder's sync marker: {error}", error=brief(exc))) from exc
-        owner = next((ln.split(":", 1)[1].strip() for ln in text.splitlines() if ln.startswith("account:")), None)
         if owner is None:
             raise SyncError(t("This Drive folder was used before and it isn't clear by which Apple ID. Choose a "
                               "new, empty folder for iCloud Drive in Settings."))
@@ -3178,7 +3214,7 @@ def in_scope(path: str, is_dir: bool, folders: list[str] | None) -> bool:
 def folder_sizes(cache_file: Path, account: str = "") -> dict[str, tuple[int, int]]:
     """(files, bytes) per folder from the last full Drive read, for the folder chooser."""
     out: dict[str, list[int]] = {}
-    for it in _cache_items(cache_file, account):
+    for it in _read_cache(cache_file, account).get("items", ()):
         if it["is_dir"]:
             continue
         parts = it["path"].split("/")[:-1]
