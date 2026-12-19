@@ -149,19 +149,19 @@ class DriveState:
 
     def drop(self, path: str) -> None:
         with self._lock:
-            prefix = path + "/"
-            self._db.execute("DELETE FROM drive_files WHERE path=? OR substr(path, 1, ?)=?",
-                             (path, len(prefix), prefix))
+            # The primary key uses SQLite BINARY order. All descendants start with "/",
+            # immediately before "0", so both lookups use the index even for a single leaf.
+            self._db.execute("DELETE FROM drive_files WHERE path=? OR (path>=? AND path<?)",
+                             (path, path + "/", path + "0"))
 
     def drop_many(self, paths: list[str]) -> None:
         """Forget these rows and what is below them, all together or (on a failure) none of them.
         (The connection autocommits, so `with self._db` alone would not make one transaction.)"""
+        if not paths:
+            return
         with self.transaction():
             for path in _collapse(paths):
-                # The primary key uses SQLite BINARY order. All descendants start with "/",
-                # immediately before "0", so both lookups use the index even for a single leaf.
-                self._db.execute("DELETE FROM drive_files WHERE path=? OR (path>=? AND path<?)",
-                                 (path, path + "/", path + "0"))
+                self.drop(path)
 
     def get_meta(self, key: str) -> str | None:
         with self._lock:
@@ -170,7 +170,10 @@ class DriveState:
 
     def set_meta(self, key: str, value: str | None) -> None:
         with self._lock:
-            self._db.execute("INSERT OR REPLACE INTO drive_meta VALUES(?,?)", (key, value))
+            if value is None:
+                self._db.execute("DELETE FROM drive_meta WHERE key=?", (key,))
+            else:
+                self._db.execute("INSERT OR REPLACE INTO drive_meta VALUES(?,?)", (key, value))
 
     def meta_items(self, prefix: str) -> dict[str, str]:
         """key -> value of every meta entry whose key starts with prefix and that has a value."""
@@ -789,8 +792,9 @@ class DriveSyncer:
         if self.folders is not None:  # only the chosen folders: everything else is left alone
             remote = {p: r for p, r in remote.items() if in_scope(p, r.is_dir, self.folders)}
             local = {p: lo for p, lo in local.items() if in_scope(p, lo.is_dir, self.folders)}
-            for p in [p for p, b in base.items() if not in_scope(p, b.is_dir, self.folders)]:
-                self.state.drop(p)  # e.g. written by a pass that ran while the choice changed
+            outside = [p for p, b in base.items() if not in_scope(p, b.is_dir, self.folders)]
+            self.state.drop_many(outside)  # e.g. written by a pass that ran while the choice changed
+            for p in outside:
                 del base[p]
         local = self._local_as_synced(local, base, remote)
         now = time.time()
@@ -1215,25 +1219,31 @@ class DriveSyncer:
         """Changes on this PC inside someone else's shared folder are not sent: new and edited files
         stay on this PC, and what was deleted here comes back from iCloud (nothing in their folder
         is deleted for everyone)."""
-        kept: list[str] = []
-        for lst in (uploads, mkdir_remote):
-            for p in [p for p in lst if self._in_share(p, remote)]:
-                lst.remove(p)
-                kept.append(p)
-        for p in [p for p in to_cloud if self._in_share(p, remote)]:
-            to_cloud.remove(p)
-            for q in [q for q in base if q == p or q.startswith(p + "/")]:
-                self.state.drop(q)  # no longer "synced": the next pass downloads it again
-                base.pop(q, None)
+        kept = {p for paths in (uploads, mkdir_remote, to_cloud) for p in paths if self._in_share(p, remote)}
+        if res.full:
+            self._shared_told.intersection_update(kept)
+        if not kept:
+            return
+        missing = kept.intersection(to_cloud)
+        for paths in (uploads, mkdir_remote, to_cloud):
+            paths[:] = [p for p in paths if p not in kept]
+        if missing:
+            self.state.drop_many(list(missing))  # download again, in one transaction for the whole set
+            for p in list(base):
+                q = p
+                while q and q not in missing:
+                    q = q.rpartition("/")[0]
+                if q:
+                    del base[p]
             res.followup = True
-            kept.append(p)
-        new = sorted(p for p in kept if p not in self._shared_told)
+        new = kept - self._shared_told
         if new:
             self._shared_told.update(new)
             log.info("Drive: %d changes in shared folders kept on this PC", len(new))
+            first = min(new)
             self.cb.activity("info", t("Drive: changes in folders others share with you stay on this PC "
-                                       "(Settings → iCloud Drive): {name}", name=new[0]),
-                             str(self._abs(new[0])))
+                                       "(Settings → iCloud Drive): {name}", name=first),
+                             str(self._abs(first)))
 
     def _case_twins(self, remote: dict[str, DriveItem], base: dict[str, Base] | None = None) -> list[str]:
         """iCloud paths that Windows would merge with another spelling (Docs/ and docs/): the first
@@ -2384,8 +2394,7 @@ class DriveSyncer:
 
         if to_cloud:
             if not self.delete_pc_to_cloud:
-                for p in to_cloud:  # keep in iCloud: download it again
-                    self.state.drop(p)
+                self.state.drop_many(to_cloud)  # keep in iCloud: download it again
             elif self._needs_answer(to_cloud, "cloud", over_threshold(candidates or to_cloud), remote, everything):
                 res.pending_to_cloud = to_cloud
             else:
@@ -2415,8 +2424,7 @@ class DriveSyncer:
                     self.cb.activity("cloud", t("Drive: deleted in iCloud: {name}", name=p))
         if to_pc:
             if not self.delete_cloud_to_pc:
-                for p in to_pc:  # keep on PC: it will be uploaded again
-                    self.state.drop(p)
+                self.state.drop_many(to_pc)  # keep on PC: it will be uploaded again
             elif self._needs_answer(to_pc, "pc", over_threshold(to_pc), remote, everything):
                 res.pending_to_pc = to_pc
             else:
