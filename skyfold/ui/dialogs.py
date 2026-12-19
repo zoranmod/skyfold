@@ -1907,22 +1907,26 @@ class SettingsDialog(_Dialog):
         lay = self._page(t("Bookmarks"), "bookmark")
         self.bookmarks_on = self._service_head(
             lay, "bookmark", t("Safari bookmarks"),
-            t("Your Safari bookmarks from iPhone, iPad or Mac as a file that Firefox, Chrome and Edge "
-              "can import, kept up to date. Read-only: nothing changes in iCloud."), self.s.bookmarks_enabled)
+            t("Skyfold saves a copy of your Safari bookmarks on this PC. "
+              "Browser changes never go back to Safari."), self.s.bookmarks_enabled)
         fold = self._group(lay, t("Bookmarks file"))
         self.bookmarks_card = fold.parentWidget()
         self.bookmarks_dir = self._folder_card(
             fold, self.s.bookmarks_dir, t("Choose a folder for the bookmarks file"),
-            t("Skyfold keeps \"Safari Bookmarks.html\" in this folder up to date: every 6 hours "
-              "and when you click Sync now."))
-        how = self._group(lay, t("Import it in your browser"))
-        self._info(how, (t("Firefox: Ctrl+Shift+O → Import and Backup → Import Bookmarks from HTML…"),
-                         t("Chrome or Edge: Bookmarks → Import bookmarks and settings → Bookmarks HTML file."),
-                         t("Importing again creates another copy. Keep any personal bookmarks before "
-                           "removing the old folder.")), icon="globe")
+            t("“Safari Bookmarks.html” updates every 6 hours and when you click Sync now."))
+        how = self._group(lay, t("Import the HTML file"))
+        self._setting(how, "globe", "Chrome",
+                      t("Bookmarks and lists → Import bookmarks and settings → Import Bookmarks from HTML file."))
+        self._setting(how, "globe", "Microsoft Edge",
+                      t("Settings → Profiles → Import browser data → Import browser data now → "
+                        "Favorites or bookmarks HTML file."))
+        self._setting(how, "globe", "Firefox",
+                      t("Ctrl+Shift+O → Import and Backup → Import Bookmarks from HTML…"))
         info = self._group(lay, t("Good to know"))
-        self._info(info, (t("Browser changes never go back to Safari. The Edge extension replaces the contents "
-                            "of its folder, so keep your own bookmarks outside it."),
+        self._info(info, (t("Imports do not refresh. Each import adds a copy. "
+                            "Save personal bookmarks before removing old copies."),
+                          t("The Edge extension for portable Skyfold replaces the contents of "
+                            "“Safari Bookmarks”. Keep personal links outside it."),
                           t("Deleted bookmarks, tab groups and the Reading List are left out.")))
         lay.addStretch(1)  # (the folder stays usable while Bookmarks is off)
 

@@ -27,6 +27,21 @@ def _settle(qapp) -> None:  # noqa: F811
         qapp.processEvents()
 
 
+def test_bookmark_import_paths_are_separate_and_do_not_imply_reverse_sync(dlg):
+    from PySide6.QtWidgets import QLabel
+
+    page = dlg.stack.widget(dlg.PAGES.index("bookmarks")).widget()
+    for browser, item in (("Chrome", "Bookmarks and lists"), ("Microsoft Edge", "Profiles"),
+                          ("Firefox", "Ctrl+Shift+O")):
+        title, = (w for w in page.findChildren(QLabel, "RowLabel") if w.text() == browser)
+        hint = title.parentWidget().findChild(QLabel, "RowSub")
+        assert hint.wordWrap() and item in hint.text()
+    text = " ".join(w.text() for w in page.findChildren(QLabel))
+    assert "never go back to Safari" in text
+    assert "Each import adds a copy" in text
+    assert "Keep personal links outside it" in text
+
+
 def test_there_is_no_save_or_cancel(dlg):
     words = {b.text() for b in dlg.findChildren(QPushButton)}
     assert dialogs.t("Save") not in words and dialogs.t("Cancel") not in words
