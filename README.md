@@ -29,18 +29,18 @@
 ## Features
 
 - **Made for Windows 11.** The tray panel, the tray menu and the notifications are see-through glass, Settings applies every change at once (no Save button), and there are Light, Dark and a nearly black OLED theme, plus Stealth and OLED Stealth (no colour at all: everything in greys, only errors in red). Skyfold's own small notifications appear in the corner of the screen, and the bell keeps them, also after a restart.
-- **iCloud Photos.** Downloads your whole library (photos, videos, Live Photo videos) to a folder you choose: in one folder, by year, or by year and month. **Deletions travel both ways:** delete on the iPhone and the PC copy goes to the Recycle Bin; delete on the PC and the photo goes to "Recently Deleted" in iCloud.
+- **iCloud Photos.** Skyfold downloads photos, videos and Live Photo videos to a folder you choose. Keep them together, by year or by year and month. **For downloaded photos, deletions sync both ways by default.** Delete on your iPhone and the PC copy goes to the Recycle Bin. Delete on your PC and the photo goes to Recently Deleted in iCloud. You can turn off either direction in **Settings → Photos**.
 - **Upload from the PC (optional).** Turn on *Upload photos and videos I add to this folder to iCloud Photos* (**Settings → Photos**) and photos and videos in the photos folder that Skyfold didn't download go up to iCloud Photos and appear on your iPhone, **including ones already there when you turn it on**. A file is sent once it has stayed unchanged for two minutes. Sending is **one-way**: the file stays an ordinary file on the PC, deleting it on the PC or on the iPhone doesn't delete it on the other side, and Skyfold doesn't download it back as a second copy. Album folders, hidden files and cloud placeholders are never sent.
 - **One photos folder per Apple ID.** If you sign in with another Apple ID, Skyfold asks you to choose a photos folder for it; a folder that belongs to another Apple ID isn't synced. Downloaded photos sync deletions both ways; photos you send are one-way. Skyfold follows renamed and moved photos by their Windows file id; an editor that replaces the file plus a rename before the next check can still look like a deletion.
-- **A Photos window, as on an iPad.** Click *Photos* in the tray panel: your synced photos and videos edge to edge, with *Years*, *Months* and *All Photos*, and Recently added, Favourites, Videos, Live Photos, Screenshots and your albums in the sidebar. A viewer with a film strip and the photo's details, smooth scrolling, `Ctrl` + wheel to make the photos larger or smaller, and the mouse's Back and Forward buttons. **A heart here is a heart on your iPhone**, and *Delete* asks first, then moves the files to the Recycle Bin (iCloud gets them in "Recently Deleted"). It reads the files already on your PC, so it works offline. Prefer File Explorer? Switch it off in **Settings → Photos**, and a click on *Photos* opens the photos folder instead.
+- **A Photos window, as on an iPad.** Click *Photos* in the tray panel: your synced photos and videos edge to edge, with *Years*, *Months* and *All Photos*, and Recently added, Favourites, Videos, Live Photos, Screenshots and your albums in the sidebar. A viewer with a film strip and the photo's details, smooth scrolling, `Ctrl` + wheel to make the photos larger or smaller, and the mouse's Back and Forward buttons. **A heart here is a heart on your iPhone**. *Delete* asks first and tells you whether the deletion will also go to iCloud. It reads the files already on your PC, so it works offline. Prefer File Explorer? Switch it off in **Settings → Photos**, and a click on *Photos* opens the photos folder instead.
 - **Albums as folders.** Every album you made in Photos also appears under `Albums\`, as hard links that take **no extra disk space** (on a drive without hard links, such as a FAT or exFAT USB drive, they are full copies).
-- **iCloud Drive, two-way.** A full local copy of your Drive, or only the folders you pick. New, changed, deleted, **renamed and moved** files and folders are synced in both directions. If a file changed on both sides, both versions are kept.
+- **iCloud Drive, two-way.** Sync your whole Drive or just the folders you choose. Changes include new files, edits, moves, renames and deletions. If a file changed on both sides, Skyfold keeps both copies. Folders others share with you are download-only by default.
 - **Apple Notes, read and searched on the PC.** Click *Notes* in the tray panel for a Notes window with your folders, your notes and the note itself, with its checklists, tables, pictures and scans. Search finds words in the text of your notes too, with or without accents, and you can zoom the text, sort the list and fill the screen. Every unlocked note is also saved as a web page in the same folders as in Notes, plus a `Notes.html` library you can open in any browser. One-way (iCloud → PC) and read-only.
-- **Safari bookmarks for Firefox and Chrome.** Your Safari bookmarks from iPhone, iPad or Mac as a bookmarks file that Firefox, Chrome and Edge import, kept up to date, with your folders in Safari's order. Read-only: nothing changes in iCloud.
-- **Find My.** Your devices with battery and last-seen time, a map link, and **Play sound**. (Apple asks for your password again after each PC restart before it shows them.)
+- **Safari bookmarks.** Import the HTML file into Firefox, Chrome or Edge, or use the Edge extension for automatic updates. This works one way, from Safari to your PC.
+- **Find My.** See your devices, their battery levels and last-seen times, open a map or **Play sound**. Apple may ask you to sign in again to use Find My.
 - **iCloud storage** at a glance in the tray panel.
 - **Activity at a glance.** The tray panel's recent activity shows each sync pass together, and each service's card says when it was last checked. *All activity* opens the last 90 days: what was downloaded, uploaded and deleted, by service and by day, with the totals.
-- **Built to be safe.** Nothing is deleted permanently, big deletions wait for your OK, and a missing or unplugged folder is never read as "delete everything".
+- **Deletion safeguards.** Large deletions in Photos and iCloud Drive wait for your approval. If your sync folder or its drive is unavailable, Skyfold waits for it to come back.
 - **Updates itself.** Skyfold tells you when a new version is out, shows what's new, and updates with one click (your settings and files stay as they are). The Microsoft Store copy is kept up to date by the Store.
 - **Portable and light.** Unzip and run. Follows the Windows light/dark theme, or pick Light, Dark, a nearly black OLED theme, or Stealth and OLED Stealth without any colour. In English or German (*Settings → General → Language*).
 
@@ -86,9 +86,12 @@
    - **Chrome / Edge:** Bookmarks → *Import bookmarks and settings* → *Bookmarks HTML file*.
 4. Your bookmarks appear in a **Safari Bookmarks** folder, with the same folders and order as in Safari. Deleted bookmarks, tab groups and the Reading List are left out.
 
-**Without importing (Edge): the Skyfold – Safari Bookmarks extension.** Install it from [**Edge Add-ons**](https://microsoftedge.microsoft.com/addons/detail/ggcdepiimncfgfelhikkbjpdfikmfhdj) (free; its code is in [extension/](extension/)). With Safari bookmarks turned on in Skyfold, it keeps a **Safari Bookmarks** folder under *Other favorites* up to date by itself (every 30 minutes and on *Update now*), with no file to import. It gets the bookmarks from Skyfold on your PC and never goes online, so click **Sync now** in Skyfold first if you want the very latest. Firefox and Chrome versions are on the way. The extension can't reach the Microsoft Store copy of Skyfold (Windows keeps a Store app's browser link to itself), so with that copy use the file.
+**Automatic refresh in Edge.** Install [Skyfold – Safari Bookmarks](https://microsoftedge.microsoft.com/addons/detail/ggcdepiimncfgfelhikkbjpdfikmfhdj) from Edge Add-ons. The [extension](extension/) reads the last copy that Skyfold saved on your PC. It checks every 30 minutes and when you click *Update now*. For the latest bookmarks, click **Sync now** in Skyfold first. Look for **Safari Bookmarks** under *Other favorites*. If you use the Microsoft Store version of Skyfold, use the HTML file instead. The extension requires the portable version.
 
-Skyfold only *reads* your bookmarks from iCloud. It's one-way (Safari → browser): bookmarks you add in your browser don't go to Safari. With the file, importing again adds a second copy of the folder, so delete the old one first; the extension keeps one folder and replaces its content, so don't keep your own favorites inside it. It needs *Access iCloud Data on the Web* (see Requirements), like the rest of Skyfold.
+**Changes in the browser do not go back to Safari.** Skyfold needs *Access iCloud Data on the Web* (see Requirements).
+
+- **HTML import** creates a separate copy. Importing again can add a second folder. Before removing an old copy, move any bookmarks you added to a safe place.
+- **The Edge extension** replaces the contents of its folder when the Safari copy changes. Keep personal bookmarks outside that folder. Signing out of Skyfold leaves the browser copy in place. Your browser may sync it to other devices.
 
 ## Why not iCloud for Windows?
 
@@ -100,7 +103,7 @@ Apple's app works for many people. Skyfold is for when it doesn't suit you:
 | Photos layout | One folder, by year, or by year/month; albums as hard-linked folders | Apple's layout |
 | New photos from the PC | Optional: photos and videos you add to the folder go to iCloud Photos | Yes |
 | Apple Notes | Read and searched in Skyfold, and saved as web pages | Not available |
-| Safari bookmarks | One-way export file for Firefox / Chrome / Edge | Two-way, through Apple's browser extension |
+| Safari bookmarks | One-way HTML export or automatic refresh in Edge | Two-way with [iCloud Bookmarks](https://support.apple.com/guide/icloud-windows/bookmarks-icw4a50de3c3/icloud) |
 | Install | Microsoft Store app, or a portable zip with no installer | Microsoft Store app |
 | Source | Open source (GPLv3) | Closed source |
 
@@ -112,20 +115,27 @@ Apple's app does things Skyfold doesn't: passwords/keychain, two-way bookmark sy
 
 **Or the zip from GitHub:**
 
-1. Download **`Skyfold-windows.zip`** from the [latest release](../../releases/latest).
+1. Download **`Skyfold-windows.zip`** and `Skyfold-windows.zip.sha256` from the same [release](../../releases/latest). In PowerShell, compare `Get-FileHash .\Skyfold-windows.zip -Algorithm SHA256` with the hash in the second file. If they differ, stop.
+   - With the [GitHub CLI](https://cli.github.com/manual/gh_attestation_verify), you can also check which workflow built the ZIP. Replace `vX.Y.Z` with the tag on the release page.
+
+     ```powershell
+     gh attestation verify .\Skyfold-windows.zip --repo zoranmod/skyfold --signer-workflow zoranmod/skyfold/.github/workflows/build.yml --source-ref refs/tags/vX.Y.Z
+     ```
 2. Unzip it to a normal folder, for example `C:\Apps\Skyfold`.
 3. Run **`Skyfold.exe`**.
-   - Skyfold isn't code-signed, so Windows SmartScreen may say *"Windows protected your PC"*. Click **More info → Run anyway**. The zip is built from this repository by GitHub Actions; its SHA-256 is attached to every release.
+   - The portable executable is unsigned, so SmartScreen may warn you. If you are unsure about the download, use the Microsoft Store version.
    - Unzip first: don't run it from inside the zip. On a new Windows 11 PC, *Smart App Control* may block unsigned apps altogether.
-   - If your antivirus flags `Skyfold.exe` (for example a Defender name ending in `!ml`, a guess by resemblance), it is most likely a false alarm. Check the download against the release's SHA-256 or with `gh attestation verify`, and please report it in an issue.
+   - If your antivirus flags the file, leave it blocked and report the detection name and version in an issue. A matching hash or build attestation alone cannot tell you whether a detection is a false alarm.
    - The Skyfold icon appears in the system tray. On Windows 11 it may be hidden behind the **^** arrow; drag it onto the taskbar to keep it visible.
 4. Choose where your photos should go and accept the no-warranty notice.
 5. Sign in with your Apple ID and enter the 6-digit code from your iPhone, iPad or Mac (or the SMS code).
-6. Optional: turn on **iCloud Drive** and **Notes** in Settings.
+6. Optional. Turn on **iCloud Drive**, **Notes** or **Bookmarks** in Settings.
 
-To start Skyfold with Windows, turn on **Settings → General → Start with Windows**. Skyfold writes that entry only when you switch it on, never by itself; if you move the Skyfold folder, the switch shows off until you turn it on again.
-**Updates:** from version 1.0.10 on, Skyfold checks for a new version about a minute after it starts and then once a day, and updates itself with one click (**Settings → About → Check for updates** checks right away). It downloads the release from this repository and checks its SHA-256 and that GitHub's build attestation names this repository's release workflow and tag. Then it replaces only the program (`Skyfold.exe` and `_internal`); your `data` folder and synced files are never touched, and if anything goes wrong the previous version is put back. To update by hand (e.g. from 1.0.9 or older): quit Skyfold, replace `Skyfold.exe` and the `_internal` folder with the ones from the new zip, and keep the `data` folder. The Microsoft Store copy doesn't check GitHub: the Store updates it.
-To uninstall, first turn off *Start with Windows* and *Safari bookmarks* in Settings (so Skyfold removes its startup entry and browser link), quit Skyfold, then delete the program folder and `%LOCALAPPDATA%\Skyfold`. Your synced photos, Drive and notes folders are left untouched.
+To start Skyfold with Windows, turn on **Settings → General → Start with Windows**. If you move the program folder, turn the switch on again for the new location.
+
+**Updates.** The portable app checks GitHub shortly after startup and then daily. You can also use **Settings → About → Check for updates**. Before installing, Skyfold checks the ZIP's SHA-256 and verifies that GitHub's build attestation identifies this repository, release workflow and tag. The installer swaps `Skyfold.exe` and `_internal` and leaves `data` and your synced files in place. If the swap or startup fails, it tries to restore the previous version. For a manual update, quit Skyfold and replace only `Skyfold.exe` and `_internal` from the new ZIP. Keep `data`. The Microsoft Store updates its own copy.
+
+To uninstall the portable version, turn off *Start with Windows* and *Safari bookmarks* in Settings, sign out, then quit Skyfold. Check where you keep your files before removing the program folder or `%LOCALAPPDATA%\Skyfold`. Removing these folders also removes Skyfold's settings and local sync history. Keep any photos, documents, exported notes and bookmarks you want to retain.
 
 **Requirements**
 
@@ -136,34 +146,35 @@ To uninstall, first turn off *Start with Windows* and *Safari bookmarks* in Sett
 ## What to expect from the first sync
 
 - **Photos** start downloading right away, newest first. A large library can take hours; Skyfold keeps going in the background and picks up where it left off after a restart.
-- **iCloud Drive** shows how much will be downloaded and how much disk space will be left before you turn it on. Skyfold always keeps 2 GB free on the disk.
-- **The first Drive download is slow for many small files.** Apple limits how fast one account can download, to roughly 1 to 2 files per second, no matter how fast your connection is. A Drive with 20,000 files can take several hours. Big files go at your connection's speed. After the first sync only changes are transferred.
-- **Uploads** go from disk without loading big files into memory, with progress, speed and time left in the panel. New iCloud Drive files go up three at a time and photos two at a time, each on its own connection. Apple limits each upload connection, so the speed of a single file varies (we measured 2 to 13 MB/s on a 200 Mbit/s line); several files together go faster.
-- You can limit the download speed in Settings, and pause at any time from the tray. *Stop* also stops a big upload in the middle; it is sent again from the start next time.
+- **Disk space.** When you turn on your whole iCloud Drive, Skyfold shows an estimate if space and storage figures are available. Photos and Drive check free space before downloading and aim to leave 2 GB free. Other apps can still use that space.
+- **A Drive with 20,000 small files can take hours to download.** Each file needs a request, and the speed depends on both the connection and iCloud. Later passes normally transfer only changes.
+- **Uploads** stream from disk. The panel shows progress, speed and an estimated time left when available. Skyfold can send up to three new Drive files or two photos at once. A single upload varied from 2 to 13 MB/s in tests on a 200 Mbit/s line.
+- Limit the download speed in Settings or pause from the tray. *Stop* can interrupt an upload. A file that still needs uploading starts again from the beginning. If the final confirmation for a photo was lost, check iCloud before trying again to avoid a duplicate.
 
 ## How syncing works
 
-- Apple doesn't notify third-party apps about changes, so iCloud is **checked at intervals**: Photos every 2 minutes by default (each check only reads what changed), iCloud Drive in full once an hour or when you click **Sync now**. **Changes on the PC are sent once the folder has been quiet for 15 seconds**, all together (so deleting photos one by one gives one notification, not one each; a new photo to upload waits until it has been unchanged for two minutes).
-- **Deletions are never permanent.** PC files go to the Recycle Bin; iCloud items go to "Recently Deleted" (30 days).
-- **Big deletions wait for you.** If more items than your limit (default 5) disappear at once on one side, Skyfold asks before deleting them on the other. For iCloud Drive it also asks when more than half of your files would go (from 5 items up). Notes pages and Safari bookmarks follow iCloud without asking.
+- **Skyfold checks iCloud at intervals.** By default it checks Photos every 2 minutes, usually reading only changes. It checks all of iCloud Drive hourly or when you click **Sync now**. With local change detection on, Skyfold groups changes after the folder has been quiet for 15 seconds. A new photo has to stay unchanged for two minutes before upload.
+- **Recovery is limited.** Check the Windows Recycle Bin for files removed by Skyfold. For your own [photos](https://support.apple.com/guide/icloud/delete-and-recover-photos-and-videos-mm08b49040b5/icloud) and [Drive files](https://support.apple.com/guide/icloud/recover-deleted-files-mmae56ea1ca5/icloud), check Recently Deleted in iCloud within 30 days. Files in [someone else's shared folder](https://support.apple.com/en-gb/guide/icloud/mm532b789536/icloud) do not go to your Recently Deleted. Keep an independent backup.
+- **Big deletions in Photos and Drive wait for you.** If more items than your limit (default 5) disappear at once on one side, Skyfold asks before deleting them on the other. For Drive it also asks if at least 5 items and more than half of the tracked items would go. Notes and Safari bookmark exports follow iCloud without this prompt.
 - **Deletions in one direction can be turned off** (Settings → Photos / iCloud Drive). For Drive this means the remaining copy syncs back: a file deleted on the PC downloads again, one deleted in iCloud uploads again.
 - **Conflicts keep both copies.** If a Drive file changed on both sides, iCloud's version keeps the name and the PC version is saved as `name (PC conflict …)`.
 
 ## Privacy and security
 
 - **Your password is never stored.** It is only used to sign in, with Apple's own sign-in protocol and two-factor authentication.
-- **Skyfold talks to Apple, and once a day to GitHub.** There is no Skyfold server, no telemetry, no analytics and no crash reporting. The daily update check asks GitHub's public API for the latest Skyfold release (and, before an update, its build attestation) and sends nothing about you (only the client name "Skyfold/<version>"); turn it off in **Settings → General**. The Microsoft Store copy has no update check: the Store updates it.
-- **Checked before every request.** Skyfold checks the address of each of its own requests, and of each redirect, before anything is sent: Apple's iCloud servers or GitHub's update servers, over HTTPS, and nothing else. Any other address is refused and the panel says so. (A proxy you set up in Windows is still used, as by any program.)
+- **No Skyfold server, telemetry, analytics or automatic crash reports.** The portable app contacts GitHub to check for updates, download releases and verify build attestations. As with other web requests, GitHub sees the connecting IP address and Skyfold's client version. You can turn off automatic checks in **Settings → About**. The Microsoft Store updates its own copy.
+- **Network requests.** Skyfold restricts its own service and update requests to approved Apple and GitHub addresses over HTTPS, including redirects. Your configured proxy may still handle the connection.
 - **Links you choose to open** (iCloud.com, GitHub, links in your notes) open in your browser or default app. Clicking **Map** in Find My sends the device's shown location to Google Maps in your browser.
 - **What is stored on your PC:**
-  - Apple's session cookies and the sync database: `%LOCALAPPDATA%\Skyfold` (this PC only, never next to the app, so they aren't uploaded if the app sits in OneDrive or iCloud Drive). The session lasts about two months.
-  - Settings, including your Apple ID email: the `data` folder next to `Skyfold.exe` (or `%LOCALAPPDATA%\Skyfold\data` if the program folder can't be written, e.g. under Program Files).
+  - Apple's session cookies and the sync databases live in `%LOCALAPPDATA%\Skyfold` for the portable version, separate from the program folder. Apple decides when a session expires.
+  - Settings include your Apple ID email. They live in the `data` folder beside `Skyfold.exe`, or in `%LOCALAPPDATA%\Skyfold\data` if the program folder is read-only. If you choose to reset damaged settings, Skyfold keeps a copy of the previous file in that folder.
+  - The bell keeps up to 30 notifications in `%LOCALAPPDATA%\Skyfold\notifications.json`.
   - A log file: `%LOCALAPPDATA%\Skyfold\skyfold.log` (max. about 3 MB, rotated). It contains file and folder names, album names and note titles, but no password.
   - The Microsoft Store copy keeps all of these in `%LOCALAPPDATA%\Packages\Adaptiva.Skyfold_qzgrxz4ym7ar0\LocalState` instead of `%LOCALAPPDATA%\Skyfold`.
-  - Only while you record connection diagnostics: `%LOCALAPPDATA%\Skyfold\connections.log` (two files of at most 512 KB). It has only the kind of each request (sign-in, iCloud service, iCloud download, update), Apple's status code and how long it took: no names, file names, addresses, ids, cookies or passwords. **Settings → General → Delete** removes it.
+  - Optional connection diagnostics use `%LOCALAPPDATA%\Skyfold\connections.log` and one rotated file, up to 512 KB each. They include times, request types, server and service categories, recognised path labels, status codes and durations. Request bodies, full URLs, credentials and file names are excluded. The recording stops automatically and the files remain until removed. Use **Settings → About → Connection diagnostics → Delete**.
   - If Skyfold ever crashes: `%LOCALAPPDATA%\Skyfold\crash.log`, with the parts of the program that were running (no note text, file contents or password).
   - With Safari bookmarks on: your bookmarks' titles and addresses in `%LOCALAPPDATA%\Skyfold\safari-bookmarks.json` (for the browser extension), besides the exported HTML file.
-- **Anyone who can read `%LOCALAPPDATA%\Skyfold\session` can access your iCloud** until the session expires, like a browser that's still signed in. Use Skyfold on a PC you trust. **Settings → General → Sign out** deletes the session.
+- **Protect your saved session.** Someone who can read the files in `%LOCALAPPDATA%\Skyfold\session` may be able to access your iCloud while the session is valid. Use a PC you trust and choose **Settings → General → Sign out** to end the local session. This leaves downloaded files, exports and bookmarks already copied into your browser on the PC.
 - To report a security problem privately, see [SECURITY.md](SECURITY.md).
 
 ## Limitations
@@ -173,10 +184,10 @@ To uninstall, first turn off *Start with Windows* and *Safari bookmarks* in Sett
 - **Shared albums, the iCloud Shared Photo Library and smart albums** (Favorites, etc.) aren't synced. Photos in the **Hidden** album aren't downloaded. Hiding a photo Skyfold already downloaded leaves its PC copy where it is, as an ordinary file that is no longer synced: delete it yourself if it should be private on this PC too.
 - **No online-only placeholders, by design.** iCloud Drive files are real downloads, so you need enough disk space for the folders you choose.
 - **Mac packages** (folders that a Mac shows as one file, such as `.app` or `.xcodeproj`) are left in iCloud and skipped.
-- **Notes are one-way and read-only** (iCloud → PC): you read them in Skyfold or your browser, but edit them on your iPhone, iPad or Mac. Locked notes can't be read; they are only listed.
+- **Notes are read-only on the PC.** Edit them on your iPhone, iPad or Mac. Skyfold lists locked notes by title. When it sees that a note has become locked, it tries to remove its own unchanged page and attachments directly, bypassing the Recycle Bin. If a file is busy, removal can take another pass. Check the Recycle Bin for modified pages and review any manual copies and backups separately.
 - **Folders others share with you** are download-only by default. In *Settings → iCloud Drive → Shared with you* you can opt into sending changes. Deleting a file there deletes it for everyone. You cannot restore it from your Recently Deleted. Removing the top-level shared folder on this PC downloads it again.
 - **A file you shared individually** becomes a new document when you edit it on the PC. Other people may lose access and need a new invitation. Edit these files on an Apple device or share the folder instead.
-- **Safari bookmarks are one-way** (Safari → a file your browser imports). Bookmarks made in Firefox or Chrome don't go back to Safari.
+- **Safari bookmarks go one way** from Safari to an HTML file or the Edge extension. There is no write-back from your browser. See [how to refresh bookmarks](#safari-bookmarks-in-firefox-or-chrome).
 - **Advanced Data Protection:** Skyfold needs *Access iCloud Data on the Web* to be on. Without it, Apple doesn't let Skyfold read your data.
 - **Messages, calls, contacts, calendars, passwords and Lost Mode** aren't included. For lost devices, use iCloud.com.
 - Skyfold uses the same web services as iCloud.com. If Apple changes them, something may stop working until Skyfold is updated.
@@ -187,23 +198,23 @@ To uninstall, first turn off *Start with Windows* and *Safari bookmarks* in Sett
 No. Skyfold is an independent project and isn't affiliated with Apple.
 
 **Why does Windows warn me when I start it?**
-The exe isn't code-signed (certificates cost money every year). The source and the build are public: the release zip is built by GitHub Actions from this repository.
+The portable executable is unsigned. Check the ZIP and its build provenance using the [installation instructions](#install), or choose the Microsoft Store version.
 
 **Do I have to sign in again?**
-About every two months, when Apple's session expires. Skyfold tells you in the tray.
-**Find My is the exception:** after every restart of the PC, Apple asks for your password once more before it shows your devices. Skyfold never stores the password, so Find My shows a **Sign in again** button; syncing keeps working without it.
+Skyfold tells you when Apple's session expires. How long a session lasts can vary.
+**Find My** can ask for a fresh sign-in even while syncing still works. Use **Sign in again** in the Find My window when prompted. Skyfold does not save the password.
 
 **Can I put the app or my synced folders in OneDrive / Dropbox?**
-The app, yes: the session and database stay local. Your photos or Drive folder, better not: everything would be uploaded to a second cloud. Skyfold warns you if you pick such a folder.
+The session and database stay local. If you put the portable app in a cloud folder, that provider may also sync its settings, including your Apple ID email. Keep your photos, Drive, notes and exports outside other sync folders unless you want another cloud to receive copies.
 
 **I deleted something by mistake.**
 Check the Windows Recycle Bin or, for your own photos and Drive files, Recently Deleted in iCloud within 30 days. For a file in someone else's shared folder, contact the owner.
 
 **Can I move my photos folder later?**
-Yes, in Settings. Skyfold also follows files you move around *inside* the folder.
+Yes. Choose a new folder in Settings. Skyfold fills it from iCloud and leaves the old files in place, outside the new sync. It also follows files moved *within* a synced folder when Windows preserves their file IDs.
 
 **Can I edit my notes in Skyfold?**
-No. Skyfold shows your notes read-only. Edit them on your iPhone, iPad or Mac; the change reaches the PC with the next sync. Locked notes can't be read, so Skyfold only lists their titles.
+No. Edit notes on your iPhone, iPad or Mac. After a successful sync, Skyfold shows the updated copy. Locked notes are listed by title only. [What happens to existing copies](#limitations).
 
 **Can I use it on two PCs?**
 Yes, each PC has its own session and sync database.
@@ -213,17 +224,17 @@ Not supported; one account per Windows user.
 
 ## Reporting bugs
 
-Open an [issue](../../issues/new/choose) and attach the relevant part of the log:
+Open an [issue](../../issues/new/choose) with a redacted excerpt from the log. GitHub issues are public. For the portable version, look here.
 
 ```
 %LOCALAPPDATA%\Skyfold\skyfold.log
 ```
 
-With the Microsoft Store copy, the folder is `%LOCALAPPDATA%\Packages\Adaptiva.Skyfold_qzgrxz4ym7ar0\LocalState`. If Skyfold closed by itself (crashed), attach `crash.log` from the same folder too.
+The Microsoft Store copy uses `%LOCALAPPDATA%\Packages\Adaptiva.Skyfold_qzgrxz4ym7ar0\LocalState`. If Skyfold crashed, check `crash.log` in the same folder and share only the relevant lines after review.
 
-**Syncing fails or hangs?** In **Settings → General → Connection diagnostics**, click *Record for 30 minutes*, then *Sync now* and wait for the problem. *Show the file* opens `connections.log`; attach it as it is (it holds no personal data). It stops by itself after 30 minutes, when you sign out or quit Skyfold.
+**Syncing fails or hangs?** In **Settings → About → Connection diagnostics**, click *Record for 30 minutes*, then *Sync now* and wait for the problem. *Show the file* selects `connections.log` in Explorer. Review it before sharing. Recording stops after 30 minutes, when you sign out or when you quit Skyfold.
 
-Paste `%LOCALAPPDATA%\Skyfold` into the Explorer address bar to open the folder. **Before posting, remove personal data**: your Apple ID email, your Windows user name in paths, and file, album or note names you don't want to share.
+Paste the folder path into the Explorer address bar to open it. **Before posting**, remove account details, Windows user names, file paths, album names and note titles. Never attach the `session` folder, your settings, a database or the browser cache.
 
 ## Contributing
 
@@ -261,19 +272,19 @@ Skyfold is not affiliated with, endorsed by or sponsored by Apple Inc. Apple, iC
 <details>
 <summary><b>Na bosanskom (kratko)</b></summary>
 
-**Skyfold** sinhronizuje tvoje iCloud slike, iCloud Drive i Apple bilješke s Windowsom, bez Appleove aplikacije.
+**Skyfold** sinhronizuje iCloud Photos i iCloud Drive s folderima na Windowsu. Apple bilješke možeš čitati i pretraživati na računaru. Appleova Windows aplikacija ti nije potrebna.
 
-- **Brisanje slika ide u oba smjera, a Drive se sinhronizuje u oba smjera** (i preimenovanja i premještanja). Obrisani fajlovi idu u Recycle Bin ili u "Nedavno obrisano", pa se mogu vratiti.
-- **Skyfold je javna beta.** Dvosmjerna Drive sinhronizacija je nova: Skyfold uvijek pita prije većeg brisanja, ali čuvaj rezervnu kopiju važnih stvari.
-- **Safari oznake za Firefox i Chrome:** Postavke → Oznake. Skyfold drži ažuran fajl `Safari Bookmarks.html` koji uvezeš u Firefox (Ctrl+Shift+O → Uvoz i rezervna kopija → Uvezi oznake iz HTML-a) ili Chrome. U Edgeu je lakše: instaliraj ekstenziju [Skyfold – Safari Bookmarks](https://microsoftedge.microsoft.com/addons/detail/ggcdepiimncfgfelhikkbjpdfikmfhdj) i ona sama drži folder Safari Bookmarks ažurnim, bez uvoza. Samo čita iz iClouda; jednosmjerno.
-- **Slanje slika s računara (po želji):** Postavke → Fotografije → *Šalji u iCloud slike i videe koje dodam u ovaj folder*. Slike i videi koje ubaciš u folder sa slikama šalju se u iCloud Photos i pojave se na telefonu, uključujući one koji su već u folderu kad je uključiš. Slanje je jednosmjerno: fajl ostaje običan fajl na računaru, a brisanje na jednoj strani ne briše na drugoj. Opcija je po defaultu isključena.
-- **Jedan folder za slike po Apple ID-u:** kad se prijaviš drugim Apple ID-om, Skyfold traži da mu izabereš folder. Skyfold prati preimenovane i premještene slike dok Windows zadrži ID fajla; ako uređivač zamijeni fajl i preimenuješ ga prije sljedeće provjere, Skyfold to može protumačiti kao brisanje.
-- **Bilješke čitaš i pretražuješ u Skyfoldu:** klikni *Bilješke* u panelu. Vidiš foldere, bilješke i samu bilješku sa slikama, a pretraga traži i po tekstu bilješki. Bilješke se čuvaju i kao web stranice s bibliotekom (Notes.html) koja se otvara u pregledniku.
-- **Skyfold provjeri svaki svoj zahtjev prije slanja:** ide samo Appleovom iCloudu i GitHubu za ažuriranja.
-- **Dijagnostika veze za prijavu greške:** Postavke → Općenito → *Bilježi 30 minuta*. Fajl `connections.log` nema imena, nazive fajlova, adrese ni lozinke, pa ga možeš priložiti prijavi takav kakav je.
-- **Skyfold se sam ažurira:** javi kad izađe nova verzija, pokaže šta je novo i ažurira se jednim klikom (od verzije 1.0.10).
-- **Program je besplatan i prenosiv.** Raspakuj ga, pokreni `Skyfold.exe` i prijavi se Apple ID-jem.
-- **Jezik** se mijenja u Postavke → Općenito → Jezik.
+- **Kod preuzetih fotografija brisanje je prema početnim postavkama dvosmjerno.** U iCloud Driveu sinhronizuju se i preimenovanja i premještanja. Za oporavak provjeri Windowsovu korpu za otpatke ili, za vlastite fotografije i fajlove u Driveu, odjeljak *Recently Deleted* u iCloudu u roku od 30 dana.
+- **Skyfold je javna beta.** Za veća brisanja fotografija i fajlova u Driveu traži potvrdu. Tuđi dijeljeni folderi u početku se samo preuzimaju. Ako uključiš slanje izmjena, brisanje u takvom folderu važi za sve i fajl ne ide u tvoj *Recently Deleted*. Čuvaj rezervnu kopiju važnih podataka.
+- **Safari oznake** uključi u **Settings → Bookmarks**. Skyfold osvježava `Safari Bookmarks.html`, a uvezenu kopiju u pregledniku treba ponovo uvesti. U Edgeu [dodatak](https://microsoftedge.microsoft.com/addons/detail/ggcdepiimncfgfelhikkbjpdfikmfhdj) automatski osvježava svoj folder uz prenosivu verziju Skyfolda. Lične oznake drži izvan tog foldera jer se njegov sadržaj zamjenjuje. Izmjene iz preglednika ne šalju se u Safari.
+- **Slanje fotografija s računara** uključi po želji u **Settings → Photos**. Obuhvata i fotografije i videozapise koji se već nalaze u folderu, a Skyfold ih nije preuzeo. Slanje je isključeno dok ga ne uključiš i jednosmjerno je. Brisanje tako poslane fotografije na jednoj strani ne briše je na drugoj.
+- **Jedan folder za fotografije po Apple ID-u.** Kad se prijaviš drugim Apple ID-om, Skyfold traži da mu izabereš folder. Skyfold prati preimenovane i premještene fotografije dok Windows zadrži ID fajla. Ako uređivač zamijeni fajl i preimenuješ ga prije sljedeće provjere, Skyfold to može protumačiti kao brisanje.
+- **Bilješke** otvori klikom na *Notes*. Dostupne su i kao web stranice preko `Notes.html`. Zaključane bilješke prikazuju se samo po naslovu. Kad prepozna da je bilješka zaključana, Skyfold pokušava ukloniti svoje neizmijenjene kopije i priloge bez slanja u korpu. Provjeri i ranije ručno sačuvane kopije.
+- **Privatnost.** Skyfold ne čuva lozinku. Pristup sačuvanoj sesiji može omogućiti pristup iCloudu dok sesija vrijedi. Odjava u **Settings → General → Sign out** ostavlja preuzete fajlove na računaru.
+- **Dijagnostika veze** je u **Settings → About → Connection diagnostics**. Uključi *Record for 30 minutes* i pokreni *Sync now*. Pregledaj `connections.log` prije dijeljenja. Ukloni lične podatke iz svega što šalješ uz prijavu greške.
+- **Ažuriranja.** Prenosiva verzija provjerava nova izdanja na GitHubu. Verziju iz Microsoft Storea ažurira Store.
+- **Program je besplatan.** Za prenosivu verziju provjeri i raspakuj ZIP, pokreni `Skyfold.exe` i prijavi se Apple ID-om.
+- **Jezik** biraš u **Settings → General → Language**. Dostupni su engleski i njemački.
 - **Koristiš ga na vlastitu odgovornost.** Program dolazi bez garancije i autori ne odgovaraju za izgubljene fajlove. Čuvaj vlastitu rezervnu kopiju.
 
 </details>

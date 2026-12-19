@@ -134,12 +134,12 @@
         <div class="route">
           <div class="from"><span class="ico pink"><svg aria-hidden="true"><use href="#i-photo"/></svg></span><div class="name"><b>iCloud Photos</b><span>Photos, videos, Live Photo videos</span></div></div>
           <div class="dir two"><svg aria-hidden="true"><use href="#a-two"/></svg>two-way</div>
-          <div class="to"><span class="path">C:\<wbr>Users\<wbr>you\<wbr>Pictures\<wbr>iCloud Photos\<wbr>2026\<wbr>11</span><small>Photos Skyfold downloads: deletions travel both ways. Albums appear under <code>Albums\</code>. Optional uploads from the PC are one-way.</small></div>
+          <div class="to"><span class="path">C:\<wbr>Users\<wbr>you\<wbr>Pictures\<wbr>iCloud Photos\<wbr>2026\<wbr>11</span><small>Deletions sync both ways by default for downloaded photos. Albums appear under <code>Albums\</code>. Optional uploads from the PC are one-way.</small></div>
         </div>
         <div class="route">
           <div class="from"><span class="ico blue"><svg aria-hidden="true"><use href="#i-folder"/></svg></span><div class="name"><b>iCloud Drive</b><span>All of it, or the folders you pick</span></div></div>
           <div class="dir two"><svg aria-hidden="true"><use href="#a-two"/></svg>two-way</div>
-          <div class="to"><span class="path">C:\<wbr>Users\<wbr>you\<wbr>iCloud Drive\<wbr>Projects</span><small>New, changed, deleted, renamed and moved items follow on the other side.</small></div>
+          <div class="to"><span class="path">C:\<wbr>Users\<wbr>you\<wbr>iCloud Drive\<wbr>Projects</span><small>Your files sync both ways. Folders others share with you are download-only by default.</small></div>
         </div>
         <div class="route">
           <div class="from"><span class="ico amber"><svg aria-hidden="true"><use href="#i-note"/></svg></span><div class="name"><b>Apple Notes</b><span>With pictures, scans and attachments</span></div></div>
@@ -167,7 +167,7 @@
           <ul class="ticks">
             <li><b>One folder, by year, or by year and month.</b> Change it later in Settings.</li>
             <li><b>Albums as folders</b> that take no extra disk space (full copies on a FAT or exFAT drive, which has no hard links).</li>
-            <li>Delete a downloaded photo on the iPhone and the PC copy goes to the Recycle Bin. Delete it on the PC and it goes to Recently Deleted in iCloud.</li>
+            <li>By default, deleting a downloaded photo on your iPhone sends the PC copy to the Recycle Bin. Deleting it on your PC sends it to Recently Deleted in iCloud. You can turn off either direction.</li>
             <li><b>Optional upload, off by default:</b> turn it on to send photos and videos in the folder that Skyfold didn't download, including ones already there. Album folders, hidden files and cloud placeholders are skipped. Sending is one-way: deleting a sent file on one side doesn't delete it on the other.</li>
           </ul>
         </div>
@@ -185,7 +185,7 @@
             <li><b>A heart here is a heart on your iPhone:</b> favourites go both ways.</li>
             <li><b>The viewer</b> shows a photo large, with a film strip, its details and where it is on your PC. Videos and Live Photos play in your usual player.</li>
             <li><b>Smooth to use:</b> the mouse wheel glides, <code>Ctrl</code> + wheel makes the photos larger or smaller, and the mouse's Back and Forward buttons go in and out.</li>
-            <li><b>Select, copy, show in Explorer or delete.</b> Delete asks first and moves the files to the Recycle Bin, so iCloud gets them in Recently Deleted at the next sync.</li>
+            <li><b>Select, copy, show in Explorer or delete.</b> Before deleting, Skyfold tells you whether the photo will also be removed from iCloud and asks you to confirm.</li>
           </ul>
         </div>
         <figure class="shot gallery-shot">
@@ -251,7 +251,7 @@
         <div class="cards">
           <div class="card"><h3>Recycle Bin and Recently Deleted</h3><p>Check the Windows Recycle Bin. In iCloud, check Recently Deleted within 30 days. Folders others share with you are download-only by default. If you turn on changes, deletions affect everyone and skip your Recently Deleted.</p></div>
           <div class="card"><h3>Big deletions wait for you</h3><p>For Photos and iCloud Drive: if more items than your limit (5 by default) disappear at once, Skyfold asks before deleting them on the other side. Notes pages and Safari bookmarks follow iCloud without asking.</p></div>
-          <div class="card"><h3>An unavailable folder is not a deletion</h3><p>If your sync folder or its drive is unavailable, Skyfold won't treat that as deleting its contents. Deleting a folder <i>inside</i> your synced Drive does delete it in iCloud.</p></div>
+          <div class="card"><h3>What if a drive is unplugged?</h3><p>Skyfold waits for the sync folder to return. Removing a folder <i>inside</i> your own synced Drive normally deletes it in iCloud too. Removing a top-level folder shared with you downloads it again.</p></div>
         </div>
         <p class="beta-note"><b>Public beta.</b> Two-way iCloud Drive sync is new and has been through many rounds of independent review, but it hasn't met every real-world folder yet. Please keep a backup of anything important.</p>
       </div>
@@ -295,9 +295,9 @@
       <h2>Your password is never stored.</h2>
       <div class="privacy">
         <div><h3>Apple's own sign-in</h3><p>Your password is only used to sign in, with Apple's sign-in protocol and two-factor authentication.</p></div>
-        <div><h3>No Skyfold server</h3><p>No telemetry, no analytics, no crash reporting. Skyfold talks to Apple, and once a day to GitHub to check for updates (you can turn that off; the Microsoft Store copy doesn't check, the Store updates it). Every request it makes is checked before it is sent: Apple's iCloud or GitHub's update servers, nothing else. Links you click open in your browser; Map in Find My opens Google Maps there.</p></div>
+        <div><h3>No Skyfold server</h3><p>No telemetry, analytics or automatic crash reports. Skyfold connects to Apple. The portable version also contacts GitHub for updates. You can turn off automatic checks in Settings → About. The Microsoft Store updates its own version. Clicking Map in Find My opens Google Maps with the device location.</p></div>
         <div><h3>What stays on your PC</h3><p>Apple's session and the sync database live in <code>%LOCALAPPDATA%\Skyfold</code>, never next to the app. Settings, including your Apple ID email, live in the <code>data</code> folder next to <code>Skyfold.exe</code>, or in <code>%LOCALAPPDATA%\Skyfold\data</code> if that folder is read-only. The log has file names and note titles but no password; if Skyfold ever crashes, <code>crash.log</code> notes where, without any content. The Microsoft Store copy keeps all of this in <code>%LOCALAPPDATA%\Packages\Adaptiva.Skyfold_qzgrxz4ym7ar0\LocalState</code>. The Notes window only reads the notes already on your PC, and drops what it read when you close it.</p></div>
-        <div><h3>Use a PC you trust</h3><p>Anyone who can read the saved session can reach your iCloud until it expires, like a browser that's still signed in. <b>Settings → General → Sign out</b> deletes it.</p></div>
+        <div><h3>Use a PC you trust</h3><p>Anyone who can read your saved session may be able to access your iCloud until it expires. Use <b>Settings → General → Sign out</b> to end the local session. Files and bookmarks already copied to your PC stay there.</p></div>
       </div>
     </div>
   </section>
@@ -308,7 +308,7 @@
       <h2>Three steps to get going.</h2>
       <ol class="steps">
         <li><h3>Download</h3><p>Get <code>Skyfold-windows.zip</code> from the <a href="https://github.com/zoranmod/skyfold/releases/latest">latest release</a>. It is built by GitHub Actions from the public source. To check it, run <code>Get-FileHash .\Skyfold-windows.zip</code> in PowerShell and compare the value with <code>Skyfold-windows.zip.sha256</code>.</p></li>
-        <li><h3>Unzip and run</h3><p>Unzip to a normal folder and run <code>Skyfold.exe</code>. Skyfold isn't code-signed, so if SmartScreen says "Windows protected your PC", click <b>More info → Run anyway</b>. On a new Windows 11 PC, Smart App Control may block unsigned apps altogether.</p></li>
+        <li><h3>Unzip and run</h3><p>Extract the ZIP to a folder and run <code>Skyfold.exe</code>. The portable app is unsigned. SmartScreen may warn you and Smart App Control may block it. If unsure, check the <a href="https://github.com/zoranmod/skyfold#install">build provenance</a> or use the Microsoft Store version.</p></li>
         <li><h3>Sign in</h3><p>Choose where your photos should go, then sign in with your Apple ID and the 6-digit code from your iPhone, iPad or Mac (or by SMS). Turn on iCloud Drive, Notes and Safari bookmarks in Settings if you want them.</p></li>
       </ol>
       <p class="reqs"><b>You need</b> Windows 10 or 11 (64-bit) and an Apple ID with two-factor authentication; hardware security keys and the old two-step verification aren't supported. <b>Access iCloud Data on the Web</b> must be on in your iPhone's iCloud settings; it is on by default unless you use Advanced Data Protection.</p>
@@ -323,13 +323,13 @@
       <div class="faq">
         <details><summary>Is this an official Apple app?</summary><div><p>No. Skyfold is an independent project and isn't affiliated with Apple.</p></div></details>
         <details><summary>Why does Windows warn me when I start it?</summary><div><p>The exe isn't code-signed (certificates cost money every year). The source and the build are public: the release zip is built by GitHub Actions from the repository.</p></div></details>
-        <details><summary>Why is the first iCloud Drive sync slow?</summary><div><p>Apple limits how fast one account can download, to roughly 1 to 2 files per second, no matter how fast your connection is. A Drive with 20,000 files can take several hours. Big files go at your connection's speed, and after the first sync only changes are transferred.</p></div></details>
-        <details><summary>Do I have to sign in again?</summary><div><p>About every two months, when Apple's session expires. Skyfold tells you in the tray. Find My is the exception: after every PC restart Apple asks for your password once more before it shows your devices. Syncing keeps working without it.</p></div></details>
+        <details><summary>Why is the first iCloud Drive sync slow?</summary><div><p>Each file needs a request. Downloading 20,000 small files can take hours even on a fast connection. Later syncs normally transfer only changes.</p></div></details>
+        <details><summary>Do I have to sign in again?</summary><div><p>Skyfold tells you when your Apple session expires. Find My can ask for a fresh sign-in even while Photos, Drive and Notes keep syncing.</p></div></details>
         <details><summary>I deleted something by mistake.</summary><div><p>Check the Windows Recycle Bin or, for your own photos and Drive files, Recently Deleted in iCloud within 30 days. For a file in someone else's shared folder, contact the owner.</p></div></details>
         <details><summary>What isn't synced?</summary><div><p><b>Photos:</b> shared albums, the iCloud Shared Photo Library and smart albums aren't synced. Hidden photos aren't downloaded, and if you hide a photo Skyfold already downloaded, its PC copy stays as an ordinary file that is no longer synced (delete it yourself if it should be private on this PC too). Edited photos come down as originals, edits to a photo that's already synced aren't uploaded, and a Live Photo copied from an iPhone goes up as a still photo.</p><p><b>iCloud Drive:</b> Mac packages such as <code>.app</code> stay in iCloud.</p><p><b>Notes and Safari bookmarks:</b> one-way and read-only. Locked notes are listed by title only.</p><p>Messages, contacts, calendars and passwords aren't included.</p><p>The full list is in the <a href="https://github.com/zoranmod/skyfold#limitations">limitations</a>.</p></div></details>
-        <details><summary>Can I keep my synced folders in OneDrive or Dropbox?</summary><div><p>Better not: everything would be uploaded to a second cloud. Skyfold warns you if you pick such a folder. This matters on PCs where Pictures or Documents already live in OneDrive. The app itself can sit there; its session and database stay local.</p></div></details>
-        <details><summary>How do I refresh Safari bookmarks in my browser?</summary><div><p>Skyfold keeps <code>Safari Bookmarks.html</code> up to date, but a browser copies the bookmarks when you import them. Importing again adds a second Safari Bookmarks folder, so delete the old one first.</p><p>In Edge you don't need to import: install the <a href="https://microsoftedge.microsoft.com/addons/detail/ggcdepiimncfgfelhikkbjpdfikmfhdj">Skyfold – Safari Bookmarks</a> extension from Edge Add-ons. It keeps a Safari Bookmarks folder under Other favorites up to date by itself. It can't reach the Microsoft Store copy of Skyfold, so with that copy use the file.</p></div></details>
-        <details><summary>Can I edit my notes in Skyfold?</summary><div><p>No. Skyfold shows your notes read-only. Edit them on your iPhone, iPad or Mac; the change reaches the PC with the next sync. Locked notes can't be read, so Skyfold only lists their titles.</p></div></details>
+        <details><summary>Can I keep my synced folders in OneDrive or Dropbox?</summary><div><p>Keep synced folders separate unless you want that provider to receive another copy. Check where Windows stores Pictures and Documents. If the portable app itself sits in a cloud folder, its settings, including your Apple ID email, may also go to that provider. Its session and sync database stay local.</p></div></details>
+        <details><summary>Do changes in my browser go back to Safari?</summary><div><p>No. Skyfold refreshes <code>Safari Bookmarks.html</code>. Each import makes a separate copy in your browser. Save any personal additions before removing an older copy.</p><p>With the portable app, the <a href="https://microsoftedge.microsoft.com/addons/detail/ggcdepiimncfgfelhikkbjpdfikmfhdj">Skyfold – Safari Bookmarks</a> extension updates its folder in Edge automatically. When the Safari copy changes, the extension replaces the contents of that folder. Keep personal bookmarks outside it. With the Microsoft Store app, use the file.</p></div></details>
+        <details><summary>Can I edit my notes in Skyfold?</summary><div><p>No. Edit notes on your iPhone, iPad or Mac. Skyfold lists locked notes by title. Once it sees a lock, it tries to remove its own unchanged page and attachments without using the Recycle Bin. Modified pages, backups and other copies may remain on your PC.</p></div></details>
         <details><summary>Can I use it on two PCs?</summary><div><p>Yes, each PC has its own session and sync database. One Apple ID per Windows user.</p></div></details>
         <details><summary>Is it free?</summary><div><p>Yes, and it will stay free. Skyfold is open source under the GNU GPL v3.</p></div></details>
       </div>

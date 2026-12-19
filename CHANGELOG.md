@@ -2,6 +2,22 @@
 
 All notable changes to Skyfold are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+- **iCloud Drive.** If a move needs a new upload, Skyfold waits for the destination to be confirmed before removing the source. It checks shared files again before changes and protects the top-level folder shared with you. Interrupted deletion requests still need your approval after a restart.
+- **Folder choices.** Skyfold checks for overlapping sync folders even through Windows folder links. Removing a folder from Drive sync leaves unrelated local files alone. If the saved folder selection is unreadable, Skyfold no longer falls back to syncing the entire Drive.
+- **Photos.** A busy iCloud or an incomplete reply during deletion triggers another check. The gallery checks the displayed files again before deleting them, including both parts of a Live Photo. Late replies to favourite changes no longer update the wrong window.
+- **Notes.** Skyfold recovers interrupted page replacements and checks which attachments it created before cleanup. A locked note is hidden as soon as the lock is detected, even if another file is busy. A partial response cannot advance the sync past missing changes.
+- **Accounts and settings.** Switching accounts clears old results in the panel, notifications and open windows. You can retry saving a verified sign-in after a disk error. Closing Settings saves the last valid edit and releases the window's timers.
+- **Startup and sign-out.** A locked settings file no longer triggers a fresh setup or gets overwritten by an update reminder. If the file is damaged, Skyfold asks before backing it up and starting over. If Windows prevents a complete sign-out, you can retry.
+- **Safari bookmarks.** An incomplete read leaves the previous export in place. The browser extension builds a new copy before removing the previous contents. Sync remains one-way from Safari.
+- **Find My and diagnostics.** Reopening Find My refreshes the device list. Connection diagnostics separate consecutive recordings and report problems opening or removing the log.
+- **Updates.** Skyfold reports an incomplete release and checks the package before unpacking. Cancelling an update removes the temporary copy for that attempt. A failed local build keeps the previous settings in place.
+
+### Changed
+- Large libraries need less work to check folder selections and pending deletions. Skyfold limits queued Drive uploads and the number of full iCloud records kept in memory for Photos. Closing a notification or confirmation no longer waits for a slow thumbnail.
+
 ## [1.5.1] - 2026-12-16
 
 ### Fixed
@@ -721,7 +737,8 @@ First public release.
 - English and Bosnian.
 - Portable build (`Skyfold-windows.zip`) from GitHub Actions, with a packaged self-test (`--selftest`).
 
-[Unreleased]: https://github.com/zoranmod/skyfold/compare/v1.0.6...HEAD
+[Unreleased]: https://github.com/zoranmod/skyfold/compare/v1.5.1...HEAD
+[1.5.1]: https://github.com/zoranmod/skyfold/compare/v1.5.0...v1.5.1
 [1.0.6]: https://github.com/zoranmod/skyfold/compare/v1.0.5...v1.0.6
 [1.0.5]: https://github.com/zoranmod/skyfold/compare/v1.0.4...v1.0.5
 [1.0.4]: https://github.com/zoranmod/skyfold/compare/v1.0.3...v1.0.4
