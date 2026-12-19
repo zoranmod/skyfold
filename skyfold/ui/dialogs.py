@@ -1923,7 +1923,7 @@ class SettingsDialog(_Dialog):
         self._setting(how, "globe", "Firefox",
                       t("Ctrl+Shift+O → Import and Backup → Import Bookmarks from HTML…"))
         info = self._group(lay, t("Good to know"))
-        self._info(info, (t("Imports do not refresh. Each import adds a copy. "
+        self._info(info, (t("Imported bookmarks stay as they are. Importing again can add duplicates. "
                             "Save personal bookmarks before removing old copies."),
                           t("The Edge extension for portable Skyfold replaces the contents of "
                             "“Safari Bookmarks”. Keep personal links outside it."),

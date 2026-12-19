@@ -77,13 +77,16 @@
   <img src="docs/screenshots/activity.png" width="600" alt="The Activity window: downloaded, uploaded and deleted files and problems for the last 7 days, and the changes by day, each sync pass on a card of its own">
 </p>
 
-## Safari bookmarks in Firefox or Chrome
+<a id="safari-bookmarks-in-firefox-or-chrome"></a>
+
+## Safari bookmarks in Chrome, Edge and Firefox
 
 1. In Skyfold: **Settings → Bookmarks**, turn it on (the file goes to your Documents folder unless you choose another), then **Sync now**. (Before 1.0.24 this was under *Settings → Notes*.)
 2. Skyfold writes **`Safari Bookmarks.html`** and refreshes it every 6 hours and when you click **Sync now**.
 3. Import it once:
-   - **Firefox:** Ctrl+Shift+O → *Import and Backup* → *Import Bookmarks from HTML…*
-   - **Chrome / Edge:** Bookmarks → *Import bookmarks and settings* → *Bookmarks HTML file*.
+   - **Chrome** → *Bookmarks and lists* → *Import bookmarks and settings* → *Import Bookmarks from HTML file*.
+   - **Microsoft Edge** → *Settings* → *Profiles* → *Import browser data* → *Import browser data now* → *Favorites or bookmarks HTML file*.
+   - **Firefox** → Ctrl+Shift+O → *Import and Backup* → *Import Bookmarks from HTML…*
 4. Your bookmarks appear in a **Safari Bookmarks** folder, with the same folders and order as in Safari. Deleted bookmarks, tab groups and the Reading List are left out.
 
 **Automatic refresh in Edge.** Install [Skyfold – Safari Bookmarks](https://microsoftedge.microsoft.com/addons/detail/ggcdepiimncfgfelhikkbjpdfikmfhdj) from Edge Add-ons. The [extension](extension/) reads the last copy that Skyfold saved on your PC. It checks every 30 minutes and when you click *Update now*. For the latest bookmarks, click **Sync now** in Skyfold first. Look for **Safari Bookmarks** under *Other favorites*. If you use the Microsoft Store version of Skyfold, use the HTML file instead. The extension requires the portable version.
@@ -187,7 +190,7 @@ To uninstall the portable version, turn off *Start with Windows* and *Safari boo
 - **Notes are read-only on the PC.** Edit them on your iPhone, iPad or Mac. Skyfold lists locked notes by title. When it sees that a note has become locked, it tries to remove its own unchanged page and attachments directly, bypassing the Recycle Bin. If a file is busy, removal can take another pass. Check the Recycle Bin for modified pages and review any manual copies and backups separately.
 - **Folders others share with you** are download-only by default. In *Settings → iCloud Drive → Shared with you* you can opt into sending changes. Deleting a file there deletes it for everyone. You cannot restore it from your Recently Deleted. Removing the top-level shared folder on this PC downloads it again.
 - **A file you shared individually** becomes a new document when you edit it on the PC. Other people may lose access and need a new invitation. Edit these files on an Apple device or share the folder instead.
-- **Safari bookmarks go one way** from Safari to an HTML file or the Edge extension. There is no write-back from your browser. See [how to refresh bookmarks](#safari-bookmarks-in-firefox-or-chrome).
+- **Safari bookmarks go one way** from Safari to an HTML file or the Edge extension. There is no write-back from your browser. See [how to refresh bookmarks](#safari-bookmarks-in-chrome-edge-and-firefox).
 - **Advanced Data Protection:** Skyfold needs *Access iCloud Data on the Web* to be on. Without it, Apple doesn't let Skyfold read your data.
 - **Messages, calls, contacts, calendars, passwords and Lost Mode** aren't included. For lost devices, use iCloud.com.
 - Skyfold uses the same web services as iCloud.com. If Apple changes them, something may stop working until Skyfold is updated.

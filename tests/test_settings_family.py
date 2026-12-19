@@ -38,7 +38,7 @@ def test_bookmark_import_paths_are_separate_and_do_not_imply_reverse_sync(dlg):
         assert hint.wordWrap() and item in hint.text()
     text = " ".join(w.text() for w in page.findChildren(QLabel))
     assert "never go back to Safari" in text
-    assert "Each import adds a copy" in text
+    assert "Importing again can add duplicates" in text
     assert "Keep personal links outside it" in text
 
 

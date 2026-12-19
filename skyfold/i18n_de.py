@@ -671,7 +671,7 @@ DE: dict[str, str] = {
     'You have the latest version of Skyfold ({version}).': 'Du hast die neueste Version von Skyfold ({version}).',
     'You have version {version}.': 'Du hast Version {version}.',
     "You signed in with another Apple ID. Turned off: {services}. Their folders hold the other account's files; choose a new, empty folder in Settings to turn them on again.": 'Du hast dich mit einer anderen Apple ID angemeldet. Ausgeschaltet: {services}. Ihre Ordner enthalten die Dateien des anderen Kontos; wähle in den Einstellungen einen neuen, leeren Ordner, um sie wieder einzuschalten.',
-    'Imports do not refresh. Each import adds a copy. Save personal bookmarks before removing old copies.': 'Importe bleiben unverändert. Jeder Import legt eine Kopie an. Sichere vor dem Löschen eigene Lesezeichen.',
+    'Imported bookmarks stay as they are. Importing again can add duplicates. Save personal bookmarks before removing old copies.': 'Importierte Lesezeichen bleiben unverändert. Ein neuer Import kann Duplikate erzeugen. Sichere vor dem Löschen eigene Lesezeichen.',
     'Your exported notes, ready to read. Changes in Apple Notes appear after the next sync.': 'Deine exportierten Notizen, bereit zum Lesen. Änderungen in Apple Notizen erscheinen nach der nächsten Synchronisierung.',
     'Your iCloud Drive holds up to about {size}, but only {free} is free there. Choose a folder on a disk with more space.': 'Dein iCloud Drive umfasst bis zu etwa {size}, dort sind aber nur {free} frei. Wähle einen Ordner auf einem Laufwerk mit mehr Platz.',
     'Your iCloud session has expired. Click to sign in again.': 'Deine iCloud-Sitzung ist abgelaufen. Klicke, um dich erneut anzumelden.',
