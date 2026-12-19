@@ -579,21 +579,24 @@ def _session_files() -> list[Path]:
     return [p for p in SESSION_DIR.iterdir() if names.fullmatch(p.name) and not p.is_dir()]
 
 
-def logout() -> None:
+def logout() -> bool:
+    """Always block this process. Report whether the restart marker and cleanup also succeeded."""
     global _CURRENT, _SIGNED_OUT_NOW
+    recorded = False
     with _SAVE_LOCK:  # a save already waiting for the lock then sees it is no longer current
         _CURRENT = object()  # no session object may save itself again after this
         _SIGNED_OUT_NOW = True  # at once, whether or not the mark below can be written
         try:
             SIGNED_OUT.parent.mkdir(parents=True, exist_ok=True)
             SIGNED_OUT.write_text("", encoding="utf-8")  # even if a session file can't be deleted, it's never used
+            recorded = True
         except OSError as exc:
             log.warning("Sign-out: couldn't record it: %s", _describe(exc))
     for attempt in range(3):
         try:
             files = _session_files()
         except FileNotFoundError:
-            return
+            return recorded
         except OSError:
             break
         failed = False
@@ -607,7 +610,8 @@ def logout() -> None:
                 SESSION_DIR.rmdir()  # only if empty
             except OSError:
                 pass
-            return
+            return recorded
         if attempt < 2:
             time.sleep(0.1)
     log.warning("Sign-out: couldn't delete all session files")
+    return False

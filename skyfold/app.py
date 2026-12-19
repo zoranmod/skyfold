@@ -1308,9 +1308,17 @@ class Controller(QObject):
         self._login_api = None
         self.worker.cancel()  # stop the running pass now; the rest happens on the worker thread
         # Right now, not queued: a sign-in made while the worker is still busy must never be undone by it.
-        auth.logout()
+        complete = auth.logout()
         self.req.signOut.emit()
         self.flyout.set_account("")
+        while not complete and auth.signed_out():
+            if ask(None, t("Sign out"),
+                   t("Skyfold is signed out for now, but Windows could not save the sign-out or remove all "
+                     "session files. Your data may be accessible again after a restart. Check disk space "
+                     "and file permissions, then try again."),
+                   yes=t("Try again"), no=t("Close")) != QMessageBox.Yes or not auth.signed_out():
+                break
+            complete = auth.logout()
 
     def _drop_bookmarks_copy(self) -> None:
         """The browser extension's copy of the Safari bookmarks leaves with the account it was read for.

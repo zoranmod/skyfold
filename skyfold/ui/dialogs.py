@@ -2190,10 +2190,13 @@ class SettingsDialog(_Dialog):
 
     # actions ------------------------------------------------------------------------------
     def _sign_out(self) -> None:
+        from shiboken6 import isValid
+
         if ask(self, t("Sign out"), t("Photos on this PC stay."), heading=t("Sign out of iCloud?"),
                yes=t("Sign out"), no=t("Cancel"), danger=True, icon="power") == QMessageBox.Yes:
             self.signOut.emit()
-            self.close()
+            if isValid(self):  # a sign-out retry can process the controller's deferred deletion
+                self.close()
 
     def _restore_excluded(self) -> None:
         self.restoreExcluded.emit()
