@@ -28,7 +28,7 @@ from .i18n import t
 from .safelog import brief
 from .remote import (AuthRequired, DeleteUnconfirmed, Remote, RemoteAsset, RemoteResource, RemoteUnavailable,
                      LookupIncomplete, UploadRejected)
-from .state import FileRow, State
+from .state import FileRow, State, account_key
 
 log = logging.getLogger(__name__)
 
@@ -806,7 +806,7 @@ class Syncer:
             return False
 
     def _owner_fp(self) -> str:
-        return hashlib.sha256((self.settings.apple_id or "").strip().lower().encode()).hexdigest()[:16]
+        return account_key(self.settings.apple_id or "")
 
     def _note_file_id(self, asset_id: str, key: str, rel: str) -> None:
         """The Windows file id of a photo Skyfold wrote: a rename or move keeps it, so the photo is

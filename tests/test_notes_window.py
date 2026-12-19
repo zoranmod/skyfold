@@ -337,10 +337,13 @@ def test_every_way_of_closing_forgets_the_notes(qapp, library):
 
 def test_signed_out_the_notes_are_not_shown(qapp, library, tmp_path, monkeypatch):
     from skyfold import app as app_mod, auth
+    from skyfold.state import State, account_key
     st, root = library
     monkeypatch.setattr(auth, "SIGNED_OUT", tmp_path / "signed-out")
-    ctl = SimpleNamespace(worker=SimpleNamespace(notes_state=st),
-                          settings=SimpleNamespace(notes_enabled=True, notes_dir=str(root)))
+    state = State(tmp_path / "account.db")
+    state.set("account", account_key("reader@example.test"))
+    ctl = SimpleNamespace(worker=SimpleNamespace(state=state, notes_state=st),
+                          settings=SimpleNamespace(apple_id="reader@example.test", notes_enabled=True, notes_dir=str(root)))
     assert app_mod.Controller._notes_source(ctl) is not None
     (tmp_path / "signed-out").write_text("")
     assert app_mod.Controller._notes_source(ctl) is None

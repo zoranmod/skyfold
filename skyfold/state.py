@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import sqlite3
 import threading
 from contextlib import contextmanager
@@ -102,6 +103,11 @@ def write_transaction(db: sqlite3.Connection, *, immediate: bool = False):
         raise
 
 
+def account_key(apple_id: str) -> str:
+    """The same short owner id used by the database and the library markers."""
+    return hashlib.sha256(apple_id.strip().lower().encode()).hexdigest()[:16]
+
+
 class State:
     def __init__(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -125,6 +131,9 @@ class State:
         self._db.execute("CREATE INDEX IF NOT EXISTS activity_ts ON activity(ts)")
 
     # meta -----------------------------------------------------------------
+    def belongs_to(self, apple_id: str) -> bool:
+        return bool(apple_id and self.get("account") == account_key(apple_id))
+
     def get(self, key: str, default: str | None = None) -> str | None:
         with self._lock:
             row = self._db.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
@@ -330,5 +339,8 @@ class State:
             self._db.execute("DELETE FROM excluded")
             self._db.execute("DELETE FROM album_links")
             self._db.execute("DELETE FROM asset_info")
-            self._db.execute("DELETE FROM meta WHERE key NOT LIKE 'drive_%' AND key NOT LIKE 'upload_file:%' "
+            # The history survives a folder reset. Keep its owner and the panel's Clear
+            # marker with it until the worker actually verifies a different Apple ID.
+            self._db.execute("DELETE FROM meta WHERE key NOT IN ('account', 'activity_hidden_through') "
+                             "AND key NOT LIKE 'drive_%' AND key NOT LIKE 'upload_file:%' "
                              "AND key NOT LIKE 'upload_legacy:%'")

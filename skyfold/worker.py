@@ -8,7 +8,6 @@ something changes in the Drive folder on this PC).
 from __future__ import annotations
 
 import copy
-import hashlib
 import logging
 import os
 import threading
@@ -32,7 +31,7 @@ from .i18n import t
 from .ui_text import count_text
 from .safelog import brief, describe
 from .remote import AuthRequired, ICloudRemote, RemoteUnavailable
-from .state import State
+from .state import State, account_key
 
 BOOKMARKS_INTERVAL = 6 * 3600  # Safari bookmarks file: refreshed at most every 6 h (and on Sync now)
 log = logging.getLogger(__name__)
@@ -50,12 +49,15 @@ def _new_pass() -> str:
 class _Bridge(Callbacks):
     def __init__(self, worker: "SyncWorker", service: str = "app", area: str = "") -> None:
         self.w = worker
+        self.owner = worker.settings.apple_id.strip().lower()
         self.service = service
         self.area = area or ("drive" if service == "drive" else "")  # which part of iCloud (the activity's label)
         self._last_progress = 0.0
         self._last_status = 0.0
 
     def status(self, text: str) -> None:
+        if self.owner != self.w.settings.apple_id.strip().lower():
+            return
         now = time.monotonic()
         if now - self._last_status >= 0.25:  # don't flood the UI thread
             self._last_status = now
@@ -66,10 +68,12 @@ class _Bridge(Callbacks):
         # download progress arrives per 1 MB chunk; ~10 updates/s are plenty for a progress bar
         if now - self._last_progress >= 0.1 or done >= total:
             self._last_progress = now
-            self.w.progress.emit(done, total, text)
+            if self.owner == self.w.settings.apple_id.strip().lower():
+                self.w.progress.emit(done, total, text)
 
     def activity(self, kind: str, text: str, target: str = "", count: int = 1) -> None:
-        self.w.log(kind, text, target, self.area, count)
+        if self.owner == self.w.settings.apple_id.strip().lower():
+            self.w.log(kind, text, target, self.area, count)
 
 
 class _Watcher:
@@ -167,7 +171,7 @@ class SyncWorker(QObject):
     favoritesSet = Signal(list, bool, list, str)  # asked ids, value asked, ids that failed, why
     _localChange = Signal()
     _driveChange = Signal()
-    _drivePendingSeen = Signal(object, object)  # to_cloud, to_pc; raised from the Drive thread
+    _drivePendingSeen = Signal(object, object, object)  # to_cloud, to_pc, originating Drive engine
     _authLost = Signal(object)  # the api that failed; raised from the Drive thread too
 
     def __init__(self, settings: Settings) -> None:
@@ -436,30 +440,23 @@ class SyncWorker(QObject):
     def _history_is_this_accounts(self) -> bool:
         """Whether the saved activity was written for the Apple ID in the settings (shown at start-up
         before the session is restored, so never someone else's, nor anyone's while signed out)."""
-        import hashlib
-
-        if not self.settings.apple_id or self.state is None:
-            return False
-        fp = hashlib.sha256(self.settings.apple_id.strip().lower().encode()).hexdigest()[:16]
-        return self.state.get("account") in (None, fp)
+        return (self.state is not None and not auth.signed_out()
+                and self.state.belongs_to(self.settings.apple_id))
 
     def _check_account(self) -> None:
         """The sync databases belong to one Apple ID. If they were written for another one (e.g. the
         settings were lost and someone else signed in), Photos and Notes start afresh: nothing of the
         other account is ever taken for a deletion."""
-        import hashlib
-
         if not self.settings.apple_id or self.state is None:
             return
-        fp = hashlib.sha256(self.settings.apple_id.strip().lower().encode()).hexdigest()[:16]
+        fp = account_key(self.settings.apple_id)
         known = self.state.get("account")
         if known and known != fp:
             log.warning("The sync database belongs to another Apple ID; Photos and Notes start afresh")
             self.state.reset()
             self.settings.photos_upload = False
             self.settings.photos_dir_confirmed = False  # a photos folder belongs to one Apple ID: choose one
-            self._pending = None
-            self.pendingChanged.emit(self._drive_pending)
+            self._forget_account_views()
             if self.notes_state is not None:
                 self.notes_state.reset()
             self.state.clear_activity()  # the history (90 days of file names) was the other account's
@@ -480,13 +477,14 @@ class SyncWorker(QObject):
             self.drive = DriveSyncer(self.drive_state, ICloudDrive(self.api), Path(s.drive_dir),
                                      s.delete_threshold, _Bridge(self, "drive"),
                                      cache_file=STATE_DB.parent / "drive_cache.json")
-            self.drive.on_pending = self._drivePendingSeen.emit
-            self.drive.cancel_cleared_by_caller = True  # (cleared in _drive_passes, under _drive_lock)
-            import hashlib
+            import weakref
 
+            source = weakref.ref(self.drive)
+            self.drive.on_pending = lambda cloud, pc: self._drivePendingSeen.emit(cloud, pc, source())
+            self.drive.cancel_cleared_by_caller = True  # (cleared in _drive_passes, under _drive_lock)
             # whose Drive this is comes from the session actually in use, not from the settings
             owner = str(getattr(self.api, "account_name", "") or s.apple_id or "")
-            self.drive.account = hashlib.sha256(owner.strip().lower().encode()).hexdigest()[:16] if owner else ""
+            self.drive.account = account_key(owner) if owner else ""
             self._drive_last = 0.0
         self.drive.delete_threshold = s.delete_threshold
         self.drive.folders = list(s.drive_folders) if s.drive_folders is not None else None
@@ -511,10 +509,27 @@ class SyncWorker(QObject):
             self.notes = NotesSyncer(self.notes_state, ICloudNotes(self.api), Path(s.notes_dir), _Bridge(self, area="notes"))
         self.notes.theme = s.theme
 
+    def _forget_account_views(self) -> None:
+        """Clear in-memory snapshots and unprocessed work belonging to the old account."""
+        self._pending = self._drive_pending = None
+        self.pendingChanged.emit(None)
+        self._storage = None
+        self._storage_at = self._bookmarks_last = self._drive_last = 0.0
+        self._avatar_at = 0.0
+        self._notes_more = False
+        self._forgotten_drive_rows = {}
+        with self._drive_lock:
+            self._drive_retry.clear()
+            self._drive_changes.clear()
+            self._drive_deferred.clear()
+            self._drive_want_full = self._drive_once = False
+        with self._state_lock:
+            self._drive_ui = ("idle", "")
+
     @Slot()
     def sign_out(self) -> None:
         self.cancel()
-        self._avatar_at = 0.0
+        self._forget_account_views()
         from . import avatar
 
         avatar.forget_all()  # (again here: a picture read just before signing out never stays)
@@ -545,6 +560,7 @@ class SyncWorker(QObject):
         self.settings.__dict__.update(settings.copy().__dict__)
         if new_account:
             reset_state = reset_drive = True
+            self._forget_account_views()
             # the Drive and Notes folders hold the other account's files: never sync them into this one
             self.settings.drive_enabled = False
             self.settings.notes_enabled = False
@@ -1085,25 +1101,32 @@ class SyncWorker(QObject):
         return True
 
     def _run_drive(self, problems: list[str], changed: set[str] | None = None) -> bool:
-        assert self.drive is not None and self.state is not None
+        drive = self.drive
+        if drive is None:
+            return False  # detached by Sign out or Settings before this thread got here
+        assert self.state is not None
         if not self.state.get("drive_last_sync"):
             # the very first pass, quick or full: "iCloud Drive is ready" waits for the first full one
             self.state.set("drive_first", "1")
         first = bool(self.state.get("drive_first"))
-        used_api = getattr(getattr(self.drive, "remote", None), "_api", None)  # the session this pass runs with
+        used_api = getattr(getattr(drive, "remote", None), "_api", None)  # the session this pass runs with
         covered: set[str] = set()
         if changed is None:  # a full pass covers what is waiting now; changes made while it runs still count
             with self._drive_lock:
                 covered, self._drive_changes = self._drive_changes, set()
         self._drive_pass = _new_pass()
         try:
-            res = self.drive.run(changed=changed)
+            res = drive.run(changed=changed)
         except Exception as exc:  # noqa: BLE001
+            if drive is not self.drive:
+                return False
             if changed or covered:
                 with self._drive_lock:
                     self._drive_retry |= (changed or set()) | covered  # tried again with the next change or full read
             self._handle(exc, problems, t("iCloud Drive"), "drive", used_api)
             return False  # never straight into another attempt
+        if drive is not self.drive:
+            return False  # a late result must not set the next account's dates, counts or questions
         if res.full:
             self._drive_last = time.monotonic()
             with self._drive_lock:
@@ -1116,7 +1139,7 @@ class SyncWorker(QObject):
             self._driveChange.emit()  # timers live on the worker thread
         self.state.set("drive_last_sync", now_iso())
         if res.full or res.pending_to_cloud or res.pending_to_pc:  # a quick pass sees only a few folders
-            self._drivePendingSeen.emit(list(res.pending_to_cloud), list(res.pending_to_pc))
+            self._drivePendingSeen.emit(list(res.pending_to_cloud), list(res.pending_to_pc), drive)
         if self.settings.notifications:
             parts = []
             if res.downloaded:
@@ -1147,8 +1170,10 @@ class SyncWorker(QObject):
             problems.append(t("iCloud Drive: finished with {n} errors. Will retry.", n=res.errors))
         return True
 
-    @Slot(object, object)
-    def _on_drive_pending(self, to_cloud: list[str], to_pc: list[str]) -> None:
+    @Slot(object, object, object)
+    def _on_drive_pending(self, to_cloud: list[str], to_pc: list[str], source=None) -> None:
+        if (source is not None and source is not self.drive) or auth.signed_out():
+            return  # a queued answer from the Drive thread that was just stopped
         pend = None
         if to_cloud or to_pc:
             pend = Pending(to_cloud=list(to_cloud), to_pc=list(to_pc), names={p: p for p in [*to_cloud, *to_pc]})

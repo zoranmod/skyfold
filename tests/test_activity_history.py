@@ -295,6 +295,109 @@ def test_signed_out_nothing_is_replayed(qapp, tmp_path):  # noqa: F811
     assert not wk._history_is_this_accounts()
 
 
+def test_sign_out_with_remembered_email_hides_history_even_on_restart(qapp, tmp_path, monkeypatch):
+    from skyfold import auth
+
+    w = _worker_with(tmp_path, "garden@example.test")
+    w._check_account()
+    w.state.log_activity(_iso(0), "download", "My plan.txt")
+    monkeypatch.setattr(auth, "_SIGNED_OUT_NOW", True)
+    assert not w._history_is_this_accounts()
+    monkeypatch.setattr(auth, "_SIGNED_OUT_NOW", False)
+    auth.SIGNED_OUT.touch()
+    again = _worker_with(tmp_path, w.settings.apple_id)
+    assert not again._history_is_this_accounts()
+    auth.SIGNED_OUT.unlink()
+    assert again._history_is_this_accounts() and again.state.recent_activity()
+
+
+def test_photo_folder_reset_does_not_erase_the_history_owner_or_panel_clear(qapp, tmp_path):
+    a = _worker_with(tmp_path, "garden@example.test")
+    a._check_account()
+    a.state.log_activity(_iso(1), "download", "First account")
+    a.state.hide_activity_until_now()
+    a.state.reset()
+    assert not a.state.recent_activity() and aw.load(tmp_path / "state.sqlite3")
+    b = _worker_with(tmp_path, "lake@example.test")
+    assert not b._history_is_this_accounts()
+    b._check_account()
+    assert not aw.load(tmp_path / "state.sqlite3")
+
+
+def test_switch_after_settings_reset_does_not_adopt_history(qapp, tmp_path, monkeypatch):
+    w = _worker_with(tmp_path, "garden@example.test")
+    for name in ("_ensure_watchers", "_apply_timers", "_emit_stats"):
+        monkeypatch.setattr(w, name, lambda: None)
+    w._check_account()
+    w.state.log_activity(_iso(1), "download", "First account")
+    # The sign-in window applies the outgoing settings before setting the new Apple ID.
+    w.apply_settings(w.settings.copy(), True)
+    other = w.settings.copy()
+    other.apple_id = "lake@example.test"
+    w.apply_settings(other, False)
+    w._check_account()
+    assert w._history_is_this_accounts() and not w.state.recent_activity()
+
+
+def test_sign_out_forgets_pending_questions_and_storage(qapp, tmp_path):
+    from skyfold.engine import Pending
+
+    w = _worker_with(tmp_path, "garden@example.test")
+    w._pending = Pending(to_cloud=["id"])
+    w._drive_pending = Pending(to_pc=["private.txt"], service="drive")
+    w._storage = {"used": 111, "total": 123}
+    w._storage_at = 100
+    w._bookmarks_last = 200
+    w._drive_retry.add("private.txt")
+    w.sign_out()
+    assert w._storage is None and not w._storage_at and not w._bookmarks_last
+    assert w._pending is None and w._drive_pending is None and not w._drive_retry
+
+
+@pytest.mark.parametrize("reason", ["signed_out", "different_owner"])
+def test_hidden_account_cannot_open_history_or_supply_old_library_data(qapp, tmp_path, monkeypatch, reason):
+    from types import SimpleNamespace
+    from skyfold import app, auth
+    from skyfold.notes_engine import NotesState
+
+    w = _worker_with(tmp_path, "garden@example.test")
+    w._check_account()
+    w.notes_state = NotesState(tmp_path / "notes.db")
+    w.settings.notes_enabled = True
+    host = SimpleNamespace(settings=w.settings.copy(), worker=w, _dialogs={}, c=theme.DARK)
+    if reason == "different_owner":
+        host.settings.apple_id = "lake@example.test"
+    else:
+        monkeypatch.setattr(auth, "_SIGNED_OUT_NOW", True)
+    monkeypatch.setattr(aw, "ActivityDialog", lambda *args: pytest.fail("read private history"))
+    app.Controller.open_activity(host)
+    assert app.Controller._notes_source(host) is None
+    assert app.Controller._photos_source(host) is None
+
+
+def test_drive_detached_while_reading_cannot_update_new_account(qapp, tmp_path):
+    from types import SimpleNamespace
+    from skyfold.drive_engine import DriveResult
+    from skyfold.worker import _Bridge
+
+    w = _worker_with(tmp_path, "garden@example.test")
+    w._check_account()
+    bridge = _Bridge(w, "drive")
+
+    def finish_old_read(**kwargs):
+        w.drive = object()
+        w.settings.apple_id = "lake@example.test"
+        w._check_account()
+        bridge.activity("download", "Old account file")
+        return DriveResult(full=True, downloaded=1, pending_to_cloud=["old.txt"])
+
+    old = w.drive = SimpleNamespace(run=finish_old_read)
+    assert not w._run_drive([])
+    w._on_drive_pending(["old.txt"], [], old)
+    assert w._drive_pending is None and not w._drive_last
+    assert not w.state.get("drive_last_sync") and not w.state.recent_activity()
+
+
 def test_the_history_reads_in_the_language_of_the_day(tmp_path):
     from skyfold import i18n
 

@@ -261,13 +261,23 @@ class Requests(QObject):
 def _close_stale_settings(controller) -> None:
     """The account changed: windows still open show the previous one's settings, devices and waiting
     deletions. They are closed; nothing in them may be applied to the new account."""
-    for key in ("settings", "findmy", "pending"):
-        dlg = getattr(controller, "_dialogs", {}).get(key)
+    for key in ("settings", "findmy", "pending", "activity", "notes", "photos"):
+        dlg = getattr(controller, "_dialogs", {}).pop(key, None)  # also cancels a delayed show()
         if dlg is not None:
             try:
-                dlg.close()
+                if key in ("notes", "photos"):
+                    dlg.clear()  # a normal close retains the last view or a thumbnail cache
+                else:
+                    dlg.close()
             except RuntimeError:
                 pass  # already destroyed
+
+
+def _may_read_library(controller) -> bool:
+    """A remembered email is also present after Sign out. It alone never unlocks local data."""
+    apple_id = getattr(controller.settings, "apple_id", "")
+    state = controller.worker.state
+    return bool(apple_id and not auth.signed_out() and state is not None and state.belongs_to(apple_id))
 
 
 def _load_icloud_library() -> None:
@@ -337,7 +347,7 @@ class Controller(QObject):
         # UI
         self.flyout = Flyout(self.c)
         _RedactEmails.remember(self.settings.apple_id)  # kept out of the log in every spelling
-        self.flyout.set_account(self.settings.apple_id)
+        self.flyout.set_account("" if auth.signed_out() else self.settings.apple_id)
         self.flyout.set_paused(self.settings.paused)
         from .ui import icons
 
@@ -383,8 +393,8 @@ class Controller(QObject):
         q = Qt.QueuedConnection
         w.stateChanged.connect(self._on_state, q)
         w.progress.connect(self._on_progress, q)
-        w.activity.connect(f.add_activity, q)
-        w.statsChanged.connect(f.set_stats, q)
+        w.activity.connect(self._on_activity, q)
+        w.statsChanged.connect(self._on_stats, q)
         w.pendingChanged.connect(self._on_pending, q)
         w.notify.connect(self._notify, q)
         w.favoritesSet.connect(self._favorites_set, q)
@@ -529,17 +539,28 @@ class Controller(QObject):
     def _on_progress(self, done, total, text: str) -> None:
         self.flyout.set_progress(int(done), int(total), text)
 
+    def _on_activity(self, ts: str, kind: str, text: str, target: str, area: str, pass_id: str) -> None:
+        if _may_read_library(self):
+            self.flyout.add_activity(ts, kind, text, target, area, pass_id)
+
+    def _on_stats(self, stats: dict) -> None:
+        self.flyout.set_stats(stats if _may_read_library(self) else {})
+
     def _animate(self) -> None:
         self._spin = (self._spin + 1) % 8
         self.tray.setIcon(tray_icon("syncing", self._spin))
 
     def _on_pending(self, pending) -> None:
+        if pending and not _may_read_library(self):
+            return
         self._pending = pending
         self.flyout.set_pending(pending)
         if self.state != "syncing":
             self._on_state(self.state, self.flyout.state_text)
 
     def _notify(self, title: str, text: str) -> None:
+        if auth.signed_out():
+            return  # queued just before signing out
         important = title in (t("Sign-in required"), t("Confirmation needed"))
         if self.settings.notifications or important:
             self._show_notice(title, text, **self._notice_look(title, text))
@@ -733,7 +754,7 @@ class Controller(QObject):
     def _notes_source(self):
         """(Notes database, Notes folder) for the Notes window, or None when Notes isn't set up here."""
         state = self.worker.notes_state
-        if not self.settings.notes_enabled or state is None or auth.signed_out():
+        if not self.settings.notes_enabled or state is None or not _may_read_library(self):
             return None  # after Sign out the notes stay in their folder, but Skyfold doesn't show them
         root = Path(self.settings.notes_dir)
         last = state.get("root")
@@ -769,7 +790,7 @@ class Controller(QObject):
 
     def _photos_source(self):
         """(photos database, photos folder) for the Photos window, or None when nobody is signed in."""
-        if auth.signed_out() or not self.settings.apple_id:
+        if not _may_read_library(self):
             return None
         return self.worker.state, Path(self.settings.photos_dir)
 
@@ -964,8 +985,9 @@ class Controller(QObject):
         log.info("Sign-in window opened")
 
     def open_settings(self, page: int | str = 0) -> None:
-        dlg = SettingsDialog(self.settings, self.c, storage=getattr(self.worker, "_storage", None),
-                             get_api=lambda: self.worker.api)
+        dlg = SettingsDialog(self.settings, self.c,
+                             storage=None if auth.signed_out() else getattr(self.worker, "_storage", None),
+                             get_api=lambda: None if auth.signed_out() else self.worker.api)
         dlg.show_page(page)
         dlg.checkUpdates.connect(lambda: self.check_updates(True))
         opened_for = (self.settings.apple_id or "").lower()
@@ -1074,6 +1096,9 @@ class Controller(QObject):
         self._close_photos()
         Controller._close_activity(self)
         self.flyout.forget_activity()  # (the history stays saved for this Apple ID; nobody sees it signed out)
+        self._pending = None
+        self.flyout.set_pending(None)
+        self.flyout.set_stats({})
         from . import netdiag
 
         netdiag.stop()  # connection diagnostics end with the account
@@ -1121,7 +1146,7 @@ class Controller(QObject):
             dlg.close()
 
     def open_activity(self) -> None:
-        if not getattr(getattr(self, "settings", None), "apple_id", ""):
+        if not _may_read_library(self):
             return  # signed out: no history to show
         from .config import STATE_DB
         from .ui.activity_window import ActivityDialog
@@ -1147,7 +1172,8 @@ class Controller(QObject):
         if old is not None and isValid(old) and old.isVisible():
             self._show_dialog("findmy", old)
             return
-        dlg = FindMyDialog(self.c, lambda: getattr(self, "_login_api", None) or self.worker.api)
+        dlg = FindMyDialog(self.c, lambda: None if auth.signed_out() else
+                           (getattr(self, "_login_api", None) or self.worker.api))
 
         def again() -> None:
             self._find_my_after_login = True
