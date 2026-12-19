@@ -605,8 +605,11 @@ class DriveSyncer:
                     continue
                 rel = f"{rel_dir}/{f}" if rel_dir else f
                 try:
-                    st = os.stat(Path(dirpath) / f)
+                    st = os.lstat(Path(dirpath) / f)
                 except OSError:
+                    self.unreadable.add(rel)
+                    continue
+                if stat.S_ISLNK(st.st_mode):
                     self.unreadable.add(rel)
                     continue
                 out[rel] = Local(False, st.st_size, st.st_mtime)
@@ -625,9 +628,6 @@ class DriveSyncer:
         self._check_inside(p.parent)
         self._touch_own(p)
         recycle(p)
-
-    def _wanted_dir(self, path: str) -> bool:
-        return in_scope(path, True, self.folders)
 
     def _skip_unsupported(self, path: str) -> bool:
         """iCloud items Windows can't store (names with : ? * etc., too-long paths) are left in
@@ -682,7 +682,7 @@ class DriveSyncer:
         private_key = {p.lower(): p for p in private}  # Windows: letter case doesn't count
         for rel_dir in folders:
             d = self._abs(rel_dir) if rel_dir else self.root
-            if rel_dir and (_is_link(d) or not inside_root(self.root, d)):
+            if rel_dir and (through_link(self.root, rel_dir) or not inside_root(self.root, d)):
                 self.unreadable.add(rel_dir)  # a link/junction may point anywhere: never sync through it
                 continue
             try:
@@ -708,7 +708,7 @@ class DriveSyncer:
                     self.state.set_meta(f"prev:{recorded}", None)  # a folder now: provably not that file
                     self.unreadable.discard(recorded)
                 try:
-                    if e.is_dir() and _is_link(Path(e.path)):
+                    if e.is_symlink() or (e.is_dir() and _is_link(Path(e.path))):
                         self.unreadable.add(rel)
                         continue
                     if e.is_dir():
@@ -763,12 +763,13 @@ class DriveSyncer:
         self._check_root(bool(base))
 
         pending = self.state.get_meta(PENDING_MOVE)
+        choice = DriveSelection(self.folders)
         scope = self._scope_folders(changed) if changed and not pending and not self._under_local_shell(changed) \
             else None  # (inside a folder kept only on this PC: iCloud has nothing to anchor a quick read)
         if scope is None:
             self.cb.status(t("Reading iCloud Drive…"))
             remote = self.remote.walk(lambda n: self.cb.status(t("Reading iCloud Drive… {n}", n=n)),
-                                      want=self._wanted_dir)
+                                      want=choice.wants_directory)
             partly = set(getattr(self.remote, "incomplete", set()) or ())
             kept: dict[str, DriveItem] = {}
             for p in sorted(self.cache):  # what partly listed folders (the root too) held last time, all depths
@@ -810,10 +811,19 @@ class DriveSyncer:
                                        | self._skipped_remote(scope, remote))  # never deleted with a folder
         remote = {p: r for p, r in remote.items() if not _ignored_path(p)}
         base = {p: b for p, b in base.items() if not _ignored_path(p)}
+        renamed_choices: set[str] = set()
         if self.folders is not None:  # only the chosen folders: everything else is left alone
-            remote = {p: r for p, r in remote.items() if in_scope(p, r.is_dir, self.folders)}
-            local = {p: lo for p, lo in local.items() if in_scope(p, lo.is_dir, self.folders)}
-            outside = [p for p, b in base.items() if not in_scope(p, b.is_dir, self.folders)]
+            # Apple can have both spellings. Never opt into another cloud tree on the
+            # strength of a name alone. Missing old spelling is not proof of deletion.
+            renamed_choices = choice.renamed_in_cloud(remote)
+            for path in sorted(renamed_choices):
+                res.errors += 1
+                self.cb.activity("error", t("Drive: the spelling of {name} changed in iCloud. "
+                                            "Choose the folder again in Settings.", name=path))
+            remote = {p: r for p, r in remote.items() if choice.includes(p, r.is_dir)}
+            local = {q: lo for p, lo in local.items()
+                     if choice.includes(q := choice.pc_path(p, lo.is_dir), lo.is_dir)}
+            outside = [p for p, b in base.items() if not choice.includes(p, b.is_dir)]
             self.state.drop_many(outside)  # e.g. written by a pass that ran while the choice changed
             for p in outside:
                 del base[p]
@@ -827,10 +837,12 @@ class DriveSyncer:
         to_pc: list[str] = []  # delete on PC
         mkdir_local: list[DriveItem] = []  # new folders in iCloud
 
-        twins = self._case_twins({**self.cache, **remote}, everything_known)
+        twins = self._case_twins({**self.cache, **remote}, everything_known, choice)
         if twins:
+            twin_roots = set(twins)
+
             def in_twin(p: str) -> bool:
-                return any(p == q or p.startswith(q + "/") for q in twins)
+                return _at_or_below(p, twin_roots)
 
             # what isn't synced because of the clash is never deleted with its folder
             self._unsynced_remote = sorted(set(getattr(self, "_unsynced_remote", ()) or ())
@@ -838,7 +850,7 @@ class DriveSyncer:
             remote = {p: r for p, r in remote.items() if not in_twin(p)}
             base = {p: b for p, b in base.items() if not in_twin(p)}
             local = {p: lo for p, lo in local.items() if not in_twin(p)}
-        partial = set(getattr(self.remote, "incomplete", set()) or ())
+        partial = set(getattr(self.remote, "incomplete", set()) or ()) | renamed_choices
         if partial:
             log.warning("Drive: iCloud listed %d folders only partly; no deletions decided there", len(partial))
         for path in sorted(getattr(self.remote, "unread", set()) or ()):
@@ -856,7 +868,7 @@ class DriveSyncer:
             return "" in partial
 
         if scope is None:
-            self._settle_shells(remote, local, partial)
+            self._settle_shells(remote, local, partial, choice)
 
         paths = sorted(set(remote) | set(local) | set(base))
         paths = [p for p in paths if p]  # never the root itself
@@ -864,9 +876,9 @@ class DriveSyncer:
             if "" in self.unreadable:
                 raise SyncError(t("Couldn't read the Drive folder on this PC. Syncing has stopped so nothing "
                                   "gets deleted by mistake."))
-            bad = sorted(self.unreadable)
-            log.warning("Drive: skipped %d unreadable paths on this PC, e.g. %s", len(bad), bad[:3])
-            paths = [p for p in paths if not any(p == u or p.startswith(u + "/") for u in bad)]
+            bad = {p.lower() for p in self.unreadable}
+            log.warning("Drive: skipped %d unreadable paths on this PC, e.g. %s", len(bad), sorted(bad)[:3])
+            paths = [p for p in paths if not _at_or_below(p.lower(), bad)]
         # Neither a chosen folder nor the top of someone else's share can be removed by
         # deleting its local copy. Protect the entire tree before pairing moves or deletions.
         protected = set(self.folders or ())
@@ -1103,11 +1115,8 @@ class DriveSyncer:
                     # iCloud didn't list everything inside: nothing in it is deleted this pass
                     lst[:] = [x for x in lst if not (x == p or x.startswith(p + "/"))]
         if self.folders:
-            def leads_to_chosen(p: str) -> bool:
-                return any(f.startswith(p + "/") for f in self.folders)
-
             for lst in (to_cloud, to_pc):
-                for p in [p for p in lst if base.get(p) is not None and base[p].is_dir and leads_to_chosen(p)]:
+                for p in [p for p in lst if base.get(p) is not None and base[p].is_dir and p in choice.parents]:
                     lst.remove(p)  # holds folders that aren't synced: never deleted as a whole
                     self.state.drop_one(p)  # it is re-created on the side where it went missing
         # Deleting a folder also covers everything inside it.
@@ -1282,18 +1291,26 @@ class DriveSyncer:
                                        "(Settings → iCloud Drive): {name}", name=first),
                              str(self._abs(first)))
 
-    def _case_twins(self, remote: dict[str, DriveItem], base: dict[str, Base] | None = None) -> list[str]:
+    def _case_twins(self, remote: dict[str, DriveItem], base: dict[str, Base] | None = None,
+                    choice: DriveSelection | None = None) -> list[str]:
         """iCloud paths that Windows would merge with another spelling (Docs/ and docs/): the first
         spelling syncs, the others are left in iCloud with a message."""
         first: dict[str, str] = {}
-        twins: list[str] = []
+        twins: set[str] = set()
         synced = base or {}
-        for p in sorted(remote, key=lambda x: (x.count("/"), x not in synced, x)):  # the synced spelling wins
-            if not p or any(p.startswith(q + "/") for q in twins):
+
+        def priority(path: str) -> tuple:
+            # The listing also contains names of unselected folders (but not their
+            # children). These must not hide the folder actually chosen in Settings.
+            outside = choice is not None and not choice.includes(path, remote[path].is_dir)
+            return path.count("/"), outside, path not in synced, path
+
+        for p in sorted(remote, key=priority):
+            if not p or (twins and _at_or_below(p, twins)):
                 continue
             key = p.lower()
             if key in first and first[key] != p:
-                twins.append(p)
+                twins.add(p)
                 if p not in self.unsupported:
                     self.unsupported.add(p)
                     self.cb.activity("info", t("Left in iCloud, {reason}: {name}",
@@ -1301,7 +1318,7 @@ class DriveSyncer:
                                                name=p))
             else:
                 first.setdefault(key, p)
-        return twins
+        return sorted(twins)
 
     def _without_case_twins(self, downloads: list[DriveItem], local: dict[str, Local]) -> list[DriveItem]:
         """Windows sees "Report.txt" and "report.txt" as one file: download only the first of such
@@ -1353,6 +1370,7 @@ class DriveSyncer:
                 rel_dir = Path(dirpath).relative_to(self.root).as_posix()
                 for d in list(_dirs):
                     if _is_link(Path(dirpath) / d):
+                        _dirs.remove(d)
                         unreadable.append(f"link: {Path(dirpath) / d}")
                     elif _ignored_path(f"{rel_dir}/{d}"):
                         dirty = True  # a folder that is never synced (even empty): it and its parents stay
@@ -1364,6 +1382,9 @@ class DriveSyncer:
                             dirty = edited = True  # a folder made on this PC since: never deleted with it
                 for f in files:
                     rel = f"{rel_dir}/{f}"
+                    if _is_link(Path(dirpath) / f):
+                        unreadable.append(f"link: {Path(dirpath) / f}")
+                        continue
                     if _ignored_path(rel):
                         dirty = True  # never synced (a .tmp draft, …): it and its folder stay
                         continue
@@ -1485,7 +1506,8 @@ class DriveSyncer:
             self._known_low = cached
         return cached[1]
 
-    def _settle_shells(self, remote: dict[str, DriveItem], local: dict[str, "Local"], partial: set[str]) -> None:
+    def _settle_shells(self, remote: dict[str, DriveItem], local: dict[str, "Local"], partial: set[str],
+                       choice: DriveSelection) -> None:
         """A kept folder that is back on the side it was deleted from, or gone where it was kept:
         nothing left to hold (full passes only). Subfolders gone where it was kept are struck from its
         list (one made again later under that name is new). Outside the chosen folders nothing is
@@ -1494,7 +1516,7 @@ class DriveSyncer:
         remote_low = {p.lower() for p in remote}
         for key, val in self.state.meta_items("shell:").items():
             side, top = key[len("shell:"):].split(":", 1)
-            if self.folders is not None and not in_scope(top, True, self.folders):
+            if not choice.wants_directory(top):
                 continue
             if side == "pc":
                 done = top.lower() in remote_low or (top.lower() not in local_low and known_missing(self._abs(top)))
@@ -3044,17 +3066,65 @@ def _ignored_path(path: str) -> bool:
     return any(ignored(part) for part in path.split("/"))
 
 
-def in_scope(path: str, is_dir: bool, folders: list[str] | None) -> bool:
-    """Is this Drive path synced? None = everything. Otherwise: the chosen folders with all they
-    contain, the folders on the way to them (but not their other contents) and files in the root."""
-    if folders is None or path == "":
-        return True
-    if "/" not in path and not is_dir:
-        return True
-    for f in folders:
-        if path == f or path.startswith(f + "/") or (is_dir and f.startswith(path + "/")):
+def through_link(root: Path, rel: str) -> bool:
+    """A junction at any level can lead into an unrelated (even another synced) folder."""
+    for part in rel.split("/"):
+        root /= part
+        if _is_link(root):
             return True
     return False
+
+
+def _at_or_below(path: str, roots: set[str]) -> bool:
+    while path:
+        if path in roots:
+            return True
+        path = _parent(path)
+    return False
+
+
+class DriveSelection:
+    """Match exact cloud paths in time proportional to depth, independent of the number chosen."""
+
+    def __init__(self, folders: list[str] | None):
+        self.all = folders is None
+        self.chosen = set(folders or ())
+        self.parents: set[str] = set()
+        for path in self.chosen:
+            while "/" in path:
+                path = _parent(path)
+                self.parents.add(path)
+        self._spelling: dict[str, str | None] = {}
+        for path in self.chosen | self.parents:
+            key = path.lower()
+            if self._spelling.setdefault(key, path) != path:
+                self._spelling[key] = None  # several cloud names: never guess
+
+    def includes(self, path: str, is_dir: bool) -> bool:
+        return (self.all or not path or (not is_dir and "/" not in path)
+                or (is_dir and path in self.parents) or _at_or_below(path, self.chosen))
+
+    def wants_directory(self, path: str) -> bool:
+        return self.includes(path, True)
+
+    def pc_path(self, path: str, is_dir: bool) -> str:
+        """Use the selected spelling only for the folder prefix, never for a file name."""
+        if os.name == "nt" and self._spelling:
+            folder = path if is_dir else _parent(path)
+            while folder:
+                wanted = self._spelling.get(folder.lower())
+                if wanted:
+                    return wanted + path[len(folder):]
+                folder = _parent(folder)
+        return path
+
+    def renamed_in_cloud(self, remote: dict[str, DriveItem]) -> set[str]:
+        return {wanted for p, r in remote.items() if r.is_dir
+                and (wanted := self._spelling.get(p.lower())) and wanted not in remote}
+
+
+def in_scope(path: str, is_dir: bool, folders: list[str] | None) -> bool:
+    return DriveSelection(folders).includes(path, is_dir)
 
 
 def folder_sizes(cache_file: Path) -> dict[str, tuple[int, int]]:
@@ -3078,19 +3148,24 @@ def folder_sizes(cache_file: Path) -> dict[str, tuple[int, int]]:
 def unsynced_local_dirs(root: Path, old: list[str] | None, new: list[str] | None) -> list[str]:
     """Top-most folders on the PC that were synced with the `old` choice but aren't with `new`."""
     out: list[str] = []
+    before, after = DriveSelection(old), DriveSelection(new)
 
     def visit(rel: str) -> None:
         d = root / rel if rel else root
         try:
-            entries = sorted(e.name for e in os.scandir(d) if e.is_dir() and not ignored(e.name))
+            entries = sorted(e.name for e in os.scandir(d)
+                             if e.is_dir(follow_symlinks=False) and not ignored(e.name)
+                             and not _is_link(Path(e.path)))
         except OSError:
             return
         for name in entries:
             path = f"{rel}/{name}" if rel else name
-            was, now = in_scope(path, True, old), in_scope(path, True, new)
+            was = before.wants_directory(before.pc_path(path, True))
+            chosen = after.pc_path(path, True)
+            now = after.wants_directory(chosen)
             if was and not now:
                 out.append(path)
-            elif now and new is not None and not any(path == f or path.startswith(f + "/") for f in new):
+            elif now and chosen in after.parents and not _at_or_below(chosen, after.chosen):
                 visit(path)  # only on the way to a chosen folder: look one level deeper
     visit("")
     return out
@@ -3166,7 +3241,7 @@ def _overlaps(a: str, b: str) -> bool:
 
 
 def _parent(path: str) -> str:
-    return str(PurePosixPath(path).parent) if "/" in path else ""
+    return path.rpartition("/")[0]  # Drive paths are normalized with forward slashes
 
 
 def _collapse(paths: list[str]) -> list[str]:

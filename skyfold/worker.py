@@ -22,7 +22,7 @@ from . import auth
 from .config import STATE_DB, Settings
 from .drive_engine import MARKER as DRIVE_MARKER
 from .drive_engine import TMP_PREFIX as DRIVE_TMP
-from .drive_engine import DriveState, DriveSyncer, affected_file_count, ignored
+from .drive_engine import DriveSelection, DriveState, DriveSyncer, affected_file_count, ignored
 from .drive_remote import ICloudDrive
 from .notes_engine import ICloudNotes, NotesState, NotesSyncer
 from . import extras
@@ -605,10 +605,9 @@ class SyncWorker(QObject):
         if settings.drive_folders != old_folders and self.drive_state and not reset_drive:
             # Folders no longer synced are forgotten (never deleted anywhere): if one is chosen again,
             # its files are matched up afresh instead of being taken for deletions.
-            from .drive_engine import in_scope
-
+            choice = DriveSelection(settings.drive_folders)
             leaving = {path: row for path, row in self.drive_state.all().items()
-                       if not in_scope(path, row.is_dir, settings.drive_folders)}
+                       if not choice.includes(path, row.is_dir)}
             # (kept for a moment: if you chose to recycle those PC copies, only the ones that are
             # really what iCloud has may go; see trash_drive_paths)
             try:
@@ -1358,53 +1357,71 @@ class SyncWorker(QObject):
         """Move PC copies of Drive folders the user stopped syncing to the Recycle Bin. Only files that
         are exactly the synced version go; anything new or changed on this PC (not in iCloud yet, so
         its only copy) stays where it is, and you are told."""
-        if not self.drive:
+        from .drive_engine import _is_link, through_link, windows_name_problem
+
+        known = getattr(self, "_forgotten_drive_rows", None)
+        self._forgotten_drive_rows = {}  # also when the answer was Keep or the check below fails
+        drive = self.drive
+        if not paths or not drive:
             return
-        known = dict(getattr(self, "_forgotten_drive_rows", {}) or {})
+        root = drive.root
         try:
-            known.update(self.drive.state.all())
-        except Exception:  # noqa: BLE001
-            pass
-        from .drive_engine import in_scope
+            if drive.state.get_meta("root") != os.path.normcase(os.path.abspath(root)):
+                raise SyncError(t("Drive folder is not available: {path}", path=root))
+            drive._check_root(has_base=True)  # require the existing marker and its owner
+            if known is None:
+                known = drive.state.all()
+        except Exception as exc:  # noqa: BLE001 - no reliable baseline: keep all local copies
+            self.log("error", brief(exc))
+            return
 
         def fail_walk(exc: OSError) -> None:
             # An unlisted subtree may hold the only copy. Abort before recycling anything.
             raise exc
 
-        root = self.drive.root
+        choice = DriveSelection(self.settings.drive_folders)
         for rel in paths:
-            if in_scope(rel, True, self.settings.drive_folders):
+            if (not rel or "" in rel.split("/") or windows_name_problem(rel, root)
+                    or choice.wants_directory(choice.pc_path(rel, True))):
                 continue  # synced again by the choice that was finally saved: never recycled
             target = root / rel
+            if through_link(root, rel) or not target.is_dir():
+                continue
             try:
-                if not target.exists():
-                    continue
-                confirmed, kept = [], []
-                for dirpath, _dirs, files in os.walk(target, onerror=fail_walk):
+                confirmed = []
+                kept = 0
+                keep_folders = False
+                for dirpath, dirs, files in os.walk(target, onerror=fail_walk):
+                    folder = Path(dirpath)
+                    row = known.get(folder.relative_to(root).as_posix())
+                    if row is None or not row.is_dir:
+                        keep_folders = True  # an untracked empty folder can be someone's work too
+                    for name in list(dirs):
+                        if _is_link(folder / name):
+                            dirs.remove(name)  # os.walk follows junctions on Windows
+                            keep_folders = True
                     for name in files:
-                        p = Path(dirpath) / name
+                        p = folder / name
                         row = known.get(p.relative_to(root).as_posix())
-                        try:
-                            st = os.stat(p)
-                        except OSError:
-                            kept.append(p)
-                            continue
-                        same = (row is not None and not row.is_dir and not row.pending and row.etag
-                                and row.hash  # (contents known: size and time alone prove nothing)
-                                and (st.st_size, round(st.st_mtime, 2)) == (row.lsize, round(row.lmtime or 0, 2))
-                                and self.drive._pc_has_synced_content(row, p))
-                        (confirmed if same else kept).append(p)
-                if not kept:
-                    self.drive._trash_local(target)
+                        if (row is not None and not row.is_dir and not row.pending and row.etag
+                                and row.hash and not _is_link(p) and drive._pc_has_synced_content(row, p)):
+                            confirmed.append(p)
+                        else:
+                            kept += 1
+                if not kept and not keep_folders:
+                    drive._trash_local(target)
                     self.log("trash", t("Drive: moved to the Recycle Bin (no longer synced): {name}", name=rel), area="drive")
                     continue
                 for p in confirmed:
-                    self.drive._trash_local(p)
-                self.log("info", t("Drive: {name} is no longer synced; {n} files that aren't in iCloud were kept "
-                                   "on this PC", name=rel, n=len(kept)), str(target))
-            except OSError as exc:
+                    drive._trash_local(p)
+                if kept:
+                    message = t("Drive: {name} is no longer synced; {n} files that aren't in iCloud were kept "
+                                "on this PC", name=rel, n=kept)
+                else:
+                    message = t("Drive: kept local folders or links in {name}", name=rel)
+                self.log("info", message, str(target))
+            except (OSError, SyncError) as exc:
                 self.log("error", t("Couldn't delete {name}: {error}", name=rel, error=brief(exc)))
-        self._forgotten_drive_rows = {}
 
     @Slot()
     def clear_activity(self) -> None:

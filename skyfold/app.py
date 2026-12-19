@@ -1044,6 +1044,7 @@ class Controller(QObject):
             theme_changed = new.theme != self.settings.theme
             tray_changed = new.tray_icon != self.settings.tray_icon
             language_changed = new.language != self.settings.language
+            choice_changed = new.drive_folders != self.settings.drive_folders
             self.settings = new
             saved_to_disk = Controller._save_or_retry(self)
             self.req.applySettings.emit(self.settings.copy(), dlg.reset_state, dlg.reset_drive)
@@ -1053,7 +1054,7 @@ class Controller(QObject):
 
             THROTTLE.rate = max(0, int(self.settings.speed_limit_mb or 0)) * 1_000_000
             self._browser_link()
-            if dlg.drive_trash:
+            if dlg.drive_trash or choice_changed:  # Keep also releases the old index snapshot
                 self.req.trashDrivePaths.emit(list(dlg.drive_trash))
             if theme_changed:
                 self._on_theme_changed()  # applies at once, no restart needed

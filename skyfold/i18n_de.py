@@ -176,6 +176,8 @@ DE: dict[str, str] = {
     'Drive': 'Drive',
     'Drive folder': 'Drive-Ordner',
     'Drive folder is not available: {path}': 'Drive-Ordner ist nicht verfügbar: {path}',
+    'Drive: kept local folders or links in {name}': 'Drive: Lokale Ordner oder Verknüpfungen in {name} wurden behalten',
+    'Drive: the spelling of {name} changed in iCloud. Choose the folder again in Settings.': 'Drive: Die Schreibweise von {name} hat sich in iCloud geändert. Wähle den Ordner in den Einstellungen erneut aus.',
     'Drive {drive} is not available.': 'Laufwerk {drive} ist nicht verfügbar.',
     'Drive: ': 'Drive: ',
     "Drive: can't read {name} on this PC right now; it is left alone and checked again next time": 'Drive: {name} kann auf diesem PC gerade nicht gelesen werden; bleibt unangetastet und wird beim nächsten Mal erneut geprüft',
