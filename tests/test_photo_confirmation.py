@@ -135,6 +135,14 @@ def test_aborted_change_feed_falls_back_instead_of_skipping_records():
     assert adapter.changes("before") is None
 
 
+@pytest.mark.parametrize("pages", [[], [NS(syncToken="before", records=[], moreComing=True)],
+                                   [NS(syncToken="next", records=[], moreComing=True)]])
+def test_missing_and_nonadvancing_photo_pages_fall_back_to_a_full_read(pages):
+    adapter = _adapter([])
+    adapter.photos.private_client.iter_changes = lambda **kw: iter(pages)
+    assert adapter.changes("before") is None
+
+
 def test_a_changed_photo_without_its_master_is_not_silently_skipped():
     adapter = _adapter([])
     reply = CKLookupResponse.model_validate({"records": [

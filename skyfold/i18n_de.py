@@ -413,6 +413,7 @@ DE: dict[str, str] = {
     'previous version': 'vorherige Version',
     'Quit': 'Beenden',
     'Reading Apple Notes…': 'Apple Notizen werden gelesen…',
+    'iCloud returned an incomplete Notes list. Skyfold will check again.': 'iCloud hat eine unvollständige Notizenliste gesendet. Skyfold prüft sie erneut.',
     'Reading iCloud Drive…': 'iCloud Drive wird gelesen…',
     'Reading iCloud Drive… {n}': 'iCloud Drive wird gelesen… {n}',
     'Reading your iCloud Drive folders…': 'iCloud Drive-Ordner werden gelesen …',

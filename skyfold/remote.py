@@ -29,6 +29,29 @@ class LookupIncomplete(Exception):
     """No definitive answer about at least one photo. Never infer deletion from this batch."""
 
 
+class IncompleteFeed(Exception):
+    """A change feed did not deliver a complete sequence of pages."""
+
+
+def checked_pages(pages, since: str | None):
+    """CloudKit can omit a zone or repeat a continuation. Never advance or loop on either."""
+    from pyicloud.common.cloudkit import CKErrorItem
+
+    more = True
+    tokens = {since}
+    for page in pages:
+        more = bool(getattr(page, "moreComing", False))
+        token = getattr(page, "syncToken", None)
+        if more and (not token or token in tokens):
+            raise IncompleteFeed("No progress in the change feed")
+        tokens.add(token)
+        if any(isinstance(r, CKErrorItem) or getattr(r, "serverErrorCode", None) for r in page.records):
+            raise IncompleteFeed("Record error in the change feed")
+        yield page
+    if more:  # no zone at all, or a continuation never arrived
+        raise IncompleteFeed("Missing change page")
+
+
 class UploadRejected(Exception):
     """No asset was registered. Retrying these bytes later is safe."""
 
@@ -452,11 +475,9 @@ class ICloudRemote:
             masters: dict[str, Any] = {}
             gone: set[str] = set()
             cursor = since
-            for zone in self.photos.private_client.iter_changes(zone_req=req):
+            for zone in checked_pages(self.photos.private_client.iter_changes(zone_req=req), since):
                 cursor = zone.syncToken or cursor
                 for rec in zone.records:
-                    if getattr(rec, "serverErrorCode", None):
-                        return None  # a partial answer must not advance the cursor
                     if isinstance(rec, CKTombstoneRecord):
                         self.hidden.discard(rec.recordName)
                         self._assets.pop(rec.recordName, None)

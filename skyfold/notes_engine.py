@@ -9,6 +9,7 @@ only listed in the index.
 
 from __future__ import annotations
 
+import copy
 import html
 import hashlib
 from html.parser import HTMLParser
@@ -33,7 +34,7 @@ from .engine import (Callbacks, Cancelled, SyncError, _is_link, create_marker, k
 from .i18n import language, t
 from .oled import OLED
 from .safelog import brief, value
-from .remote import AuthRequired, RemoteUnavailable, _translate
+from .remote import AuthRequired, IncompleteFeed, RemoteUnavailable, _translate, checked_pages
 
 log = logging.getLogger(__name__)
 
@@ -114,6 +115,29 @@ class NotesRemote(Protocol):
     def export(self, note_id: str, out_dir: Path, filename: str, assets_dir: Path) -> None: ...
 
 
+class _NowLocked(Exception):
+    """The individual lookup is newer than the change feed."""
+
+
+class _CheckedNotesClient:
+    """One reader's view of the pinned client. No changes to the shared service."""
+
+    def __init__(self, raw):
+        self._raw = raw
+
+    def __getattr__(self, name):
+        return getattr(self._raw, name)
+
+    def changes(self, *, zone_req):
+        # NotesService recognises PasswordProtectedNote but asks only for Note.
+        # Its iter_all() and folders() silently skip per-record errors.
+        types = zone_req.desiredRecordTypes or []
+        if "Note" in types and "PasswordProtectedNote" not in types:
+            zone_req = zone_req.model_copy(update={"desiredRecordTypes": [*types, "PasswordProtectedNote"]})
+        since = zone_req.syncToken  # pyicloud mutates its request during paging
+        yield from checked_pages(self._raw.changes(zone_req=zone_req), since)
+
+
 class ICloudNotes:
     def __init__(self, api: Any) -> None:
         self._api = api
@@ -129,12 +153,23 @@ class ICloudNotes:
         return self._svc
 
     def _call(self, fn, *a, **kw):
+        from pyicloud.services.notes.client import NotesAuthError
+
         try:
             return fn(*a, **kw)
-        except (AuthRequired, RemoteUnavailable):
+        except (AuthRequired, RemoteUnavailable, _NowLocked):
             raise
+        except NotesAuthError as exc:
+            raise AuthRequired(t("Not signed in to iCloud")) from exc
+        except IncompleteFeed as exc:
+            raise SyncError(t("iCloud returned an incomplete Notes list. Skyfold will check again.")) from exc
         except Exception as exc:  # noqa: BLE001
             raise _translate(exc) from exc
+
+    def _reader(self):
+        service = copy.copy(self.svc)
+        service._raw = _CheckedNotesClient(service._raw)
+        return service
 
     def cursor(self) -> str:
         return self._call(lambda: self.svc.sync_cursor())
@@ -145,13 +180,14 @@ class ICloudNotes:
                             bool(n.is_locked))
 
         def run() -> list[NoteInfo]:
+            reader = self._reader()
             if since is None:
-                return [info(n) for n in self.svc.iter_all()]
-            return [info(ev.note, ev.type == "deleted") for ev in self.svc.iter_changes(since=since)]
+                return [info(n) for n in reader.iter_all()]
+            return [info(ev.note, ev.type == "deleted") for ev in reader.iter_changes(since=since)]
         return self._call(run)
 
     def folders(self) -> dict[str, tuple[str, str | None]]:
-        return self._call(lambda: {f.id: (f.name or "", f.parent_id) for f in self.svc.folders()})
+        return self._call(lambda: {f.id: (f.name or "", f.parent_id) for f in self._reader().folders()})
 
     def export(self, note_id: str, out_dir: Path, filename: str, assets_dir: Path) -> None:
         _prefer_sharpest_previews()
@@ -161,6 +197,8 @@ class ICloudNotes:
             from pyicloud.services.notes.rendering.options import ExportConfig
 
             record = self.svc._lookup_note_record(note_id)
+            if str(getattr(record, "recordType", "")).lower() == "passwordprotectednote":
+                raise _NowLocked()
             _check_assets_dir(Path(assets_dir) / str(getattr(record, "recordName", "") or note_id))
             raw = self.svc._raw
             made: set[tuple[int, int]] = set()  # the files this export downloaded, by file identity
@@ -1200,7 +1238,27 @@ class NotesState:
 
     def set(self, key: str, value: str | None) -> None:
         with self._lock:
-            self._db.execute("INSERT OR REPLACE INTO notes_meta VALUES(?,?)", (key, value))
+            if value is None:
+                self._db.execute("DELETE FROM notes_meta WHERE key=?", (key,))
+            else:
+                self._db.execute("INSERT INTO notes_meta VALUES(?,?) ON CONFLICT(key) DO UPDATE "
+                                 "SET value=excluded.value WHERE value IS NOT excluded.value", (key, value))
+
+    def finish_read(self, cursor: str, folders: dict[str, str]) -> None:
+        """Commit the folder map and its token together, only after every page is safe."""
+        from .state import write_transaction
+
+        with self._lock, write_transaction(self._db):
+            self.set("folder_paths", json.dumps(folders, sort_keys=True))
+            self.set("cursor", cursor)
+            self.set("full_pending", None)
+
+    def hide_locked(self, updated: list[tuple[str, str, str]]) -> None:
+        """Hide all newly locked notes in the reader before any slow file operations."""
+        from .state import write_transaction
+
+        with self._lock, write_transaction(self._db):
+            self._db.executemany("UPDATE notes SET title=?, folder=?, modified=NULL, locked=1 WHERE id=?", updated)
 
     def count(self) -> int:
         with self._lock:
@@ -1637,6 +1695,30 @@ class NotesSyncer:
             self.state.set("note_lang", language())
         return done
 
+    def _hide_locks(self, notes: list[NoteInfo], known: dict, folders: dict[str, str]) -> None:
+        newly_locked = [(n.title, folders.get(n.folder_id or "", "Notes"), n.id) for n in notes
+                        if n.locked and not n.deleted and n.id in known and not known[n.id][5]]
+        if newly_locked:
+            self.state.hide_locked(newly_locked)
+            try:
+                self.write_index()  # all of them at once, before a long export or Stop
+            except Exception as exc:  # noqa: BLE001 - reported by the index written at the end
+                log.info("Notes: the index couldn't be updated right after a lock: %s", brief(exc))
+
+    def _withdraw_locked(self, n: NoteInfo, old: tuple | None, folder: str, modified: str | None,
+                         res: NotesResult) -> None:
+        files = self._known_assets(n.id, old[1] if old else None)
+        keep = None
+        if old and old[1] and not self._remove(old, res, forever=True):
+            keep = old[1]  # hidden, but remember the path and retry when the file is free
+        if files:
+            self._retire_assets(n.id, files, {}, forever=True)  # independent of a busy HTML page
+            if self.state.get(f"assets:{n.id}"):
+                res.held = True
+        row = (n.id, keep, n.title, folder, None if keep else modified, True)
+        if row != old:
+            self.state.put(*row)
+
     def run(self, full: bool = False) -> NotesResult:
         if self.closing.is_set() or self.cancel_flag.is_set():
             raise Cancelled()  # quitting, or Stop pressed in this round: this pass never starts
@@ -1660,6 +1742,10 @@ class NotesSyncer:
             self._restyle_pages()
         stored = self.state.get("cursor")
         cursor = self.remote.cursor()
+        if not cursor:
+            raise SyncError(t("iCloud returned an incomplete Notes list. Skyfold will check again."))
+        if self.state.get("full_pending"):
+            full = True  # a local repair can span passes even when the cloud cursor hasn't moved
         if stored and not full and self.state.items("missing:"):
             # a full read missed some notes once (deleted, or a read that came back short): the next
             # full read decides, instead of waiting for the daily one while the pages stay readable
@@ -1688,6 +1774,8 @@ class NotesSyncer:
             self.state.set("last_sync", now_iso())  # checked, nothing changed: still a check
             return res
         res.full = full or not stored
+        if res.full:
+            self.state.set("full_pending", "1")
         self.cb.status(t("Reading Apple Notes…"))
         folders = self._folder_paths()
         try:
@@ -1716,10 +1804,16 @@ class NotesSyncer:
             log.info("Notes: the change token expired; reading all notes once")
             res.full = True
             notes = self.remote.changes(None)
+        if res.full:
+            self.state.set("full_pending", "1")
         # The paged feed is oldest first. Export only the last event for each ID: an earlier
         # version has no separate owner in the database, and could stay readable after a lock.
         notes = list({note.id: note for note in notes}.values())
         known = self.state.all()
+        if self.cancel_flag.is_set() or self.closing.is_set():
+            raise Cancelled()
+        self._hide_locks(notes, known, folders)
+        notes.sort(key=lambda n: not n.locked)  # withdraw private pages before ordinary downloads
         seen: set[str] = set()
         taken = {r[1].lower() for r in known.values() if r[1]}
 
@@ -1740,23 +1834,9 @@ class NotesSyncer:
             folder = folders.get(n.folder_id or "", "Notes")
             modified = n.modified.isoformat() if n.modified else None
             if n.locked:
-                keep = None
-                files = self._known_assets(n.id, old[1] if old else None)
-                if old and old[1] and not self._remove(old, res, forever=True):
-                    keep = old[1]  # couldn't remove the readable copy yet: remember it, try again next time
-                elif files:
-                    self._retire_assets(n.id, files, {}, forever=True)  # its pictures are as private as its text
-                self.state.put(n.id, keep, n.title, folder, None if keep else modified, True)
-                if old and not old[5]:
-                    # Readable until now: Notes.html stops linking to it right here, not at the end of a
-                    # pass that may be stopped or fail before it gets there. (The Notes window reads the
-                    # database, which has just been told.)
-                    try:
-                        self.write_index()
-                    except Exception as exc:  # noqa: BLE001 - reported by the index written at the end
-                        log.info("Notes: the index couldn't be updated right after a lock: %s", brief(exc))
+                self._withdraw_locked(n, old, folder, modified, res)
                 continue
-            if old and old[4] == modified and old[1] and (self.root / old[1]).exists() and old[3] == folder \
+            if old and not old[5] and old[4] == modified and old[1] and (self.root / old[1]).exists() and old[3] == folder \
                     and old[2] == n.title:
                 continue  # unchanged
             if res.exported >= self.MAX_PER_RUN:
@@ -1792,8 +1872,11 @@ class NotesSyncer:
                 finally:
                     (self.root / staged_rel).unlink(missing_ok=True)
                     self._disown(self.root / staged_rel)
-            except (Cancelled, AuthRequired, RemoteUnavailable):
-                raise
+            except _NowLocked:
+                n.locked = True
+                self._hide_locks([n], known, folders)
+                self._withdraw_locked(n, old, folder, modified, res)
+                continue
             except Exception as exc:  # noqa: BLE001
                 # the pictures this attempt already downloaded belong to the note: written down, so a lock,
                 # a deletion or the next successful export takes them away again
@@ -1801,6 +1884,8 @@ class NotesSyncer:
                 if fresh:
                     self.state.set(f"assets:{n.id}", json.dumps({**self._known_assets(n.id, old[1] if old else None),
                                                                  **fresh}))
+                if isinstance(exc, (Cancelled, AuthRequired, RemoteUnavailable)):
+                    raise
                 key = f"failed:{n.id}"
                 if self.state.get(key) == (modified or "?") and not full:
                     res.held = True  # reported already; the cursor doesn't move, so it is tried again
@@ -1826,10 +1911,11 @@ class NotesSyncer:
             events.append((what, rel, (old[2] or "") if old else ""))
 
         if res.full and not res.more:  # notes that vanished entirely (e.g. purged) since the last full read
-            for nid in seen:
+            previous = {key.removeprefix("missing:") for key, _ in self.state.items("missing:")}
+            for nid in previous.intersection(seen) | (previous - known.keys()):
                 self.state.set(f"missing:{nid}", None)
             missing_now = [nid for nid in known if nid not in seen]
-            gone = [nid for nid in missing_now if self.state.get(f"missing:{nid}")]  # missing twice in a row
+            gone = [nid for nid in missing_now if nid in previous]  # missing twice in a row
             for nid in missing_now:
                 self.state.set(f"missing:{nid}", "1")
             if gone and (not seen or len(gone) > max(10, len(known) // 2)):
@@ -1848,8 +1934,7 @@ class NotesSyncer:
             self.state.set("orphan_sweep", "1")
         self.write_index()
         if not res.errors and not res.more and not res.held:
-            self.state.set("cursor", cursor)
-            self.state.set("folder_paths", json.dumps(folders, sort_keys=True))
+            self.state.finish_read(cursor, folders)
         self.state.set("last_sync", now_iso())
         if events and len(events) <= self.ACTIVITY_EACH:  # a few: one entry each, clicking opens that note
             for what, page, old_title in events:
