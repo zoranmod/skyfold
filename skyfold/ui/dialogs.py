@@ -501,7 +501,8 @@ class MessageDialog(OwnTitleBar, _Dialog):
 
     def __init__(self, parent, title: str, text: str, *, heading: str = "", detail: str = "",
                  kind: str = "info", icon: str | None = None, buttons=None, default: str | None = None,
-                 escape: str | None = None, palette: dict[str, str] | None = None) -> None:
+                 escape: str | None = None, palette: dict[str, str] | None = None,
+                 items: list[str] | None = None) -> None:
         super().__init__(title)
         self.c = palette or (_palette_of(parent) if parent is not None else _current_palette())
         # over the window it belongs to (never behind it, where the app would seem to hang); a
@@ -554,6 +555,21 @@ class MessageDialog(OwnTitleBar, _Dialog):
                 col.addSpacing(6)
             self.detail = _label(_breakable(detail), "MsgDetail", True)
             col.addWidget(self.detail)
+        self.items = None
+        if items:
+            # every item the answer covers, each on a line of its own, scrolled with mouse or keys (a
+            # joined line ended in "…" after six names; design review, finding 11)
+            col.addSpacing(6)
+            self.items = QListWidget()
+            self.items.setUniformItemSizes(True)
+            self.items.addItems(list(items))
+            self.items.setTextElideMode(Qt.ElideMiddle)
+            self.items.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+            self.items.setProperty("tipForClippedItems", True)
+            self.items.setAccessibleName(heading or title)
+            row = max(1, self.items.sizeHintForRow(0))
+            self.items.setFixedHeight(row * min(len(items), 6) + 2 * self.items.frameWidth() + 4)
+            col.addWidget(self.items)
         # (plain text always: messages name files and folders from iCloud, never read as HTML)
         self.text = _label(_breakable(shown), "MsgText", True)
         self.text.setVisible(bool(text))
@@ -719,8 +735,16 @@ class Toggle(QCheckBox):
         super().__init__(text)
         self.c = palette
         self.state = state  # (a setting card) "On"/"Off" written left of the switch, as in Windows' Settings
+        # asked before the switch goes on (by click, Space or a tap); False leaves it off and nothing is
+        # saved, since the switch never changed
+        self.ask_before_on = None
         self.setMinimumHeight(30)
         self.setAttribute(Qt.WA_Hover)
+
+    def nextCheckState(self) -> None:  # noqa: N802
+        if not self.isChecked() and self.ask_before_on is not None and not self.ask_before_on():
+            return
+        super().nextCheckState()
 
     def apply_palette(self, palette: dict[str, str]) -> None:
         self.c = palette
@@ -1073,8 +1097,11 @@ class LoginDialog(OwnTitleBar, _Dialog):
             self.api = step.api
             if step.needs_code:
                 self._bring_forward()  # Apple has just sent the code: this window must be in sight
-                self.code_info.setText(step.notice)
-                self.hero.set_text(t("Enter the code"), t("Apple sent a 6-digit code to your devices."), 2)
+                # one instruction, the step's own (devices, or a text to a number): the hero said
+                # "your devices" above an SMS notice too (design review, finding 22)
+                self.code_info.setText("")
+                self.code_info.hide()
+                self.hero.set_text(t("Enter the code"), step.notice or t("Apple sent a 6-digit code to your devices."), 2)
                 # only the code page is left in the stack
                 self._page1 = self.pages.widget(0)
                 self.pages.removeWidget(self._page1)
@@ -1587,6 +1614,18 @@ class SettingsDialog(_Dialog):
         row.title_label = name
         return row
 
+    def _confirm_upload(self) -> bool:
+        """Before uploads go on: which folder, and that what is already in it goes too. Cancel is the
+        answer Enter and Esc pick."""
+        folder = self.dir.text() if hasattr(self, "dir") else ""
+        got = choose(self, t("Upload to iCloud Photos"),
+                     t("Skyfold will upload photos and videos from this folder and its subfolders to iCloud "
+                       "Photos, including the ones that are already there:"),
+                     [("no", t("Cancel"), "cancel"), ("yes", t("Turn on uploads"), "primary")],
+                     heading=t("Upload to iCloud Photos"), detail=folder, kind="question", icon="upload",
+                     default="no")
+        return got == "yes"
+
     def _switch(self, value: bool) -> Toggle:
         sw = Toggle("", self.c, state=True)
         sw.setChecked(value)
@@ -1742,11 +1781,12 @@ class SettingsDialog(_Dialog):
         self.notif = Combo()
         self.notif.addItem(t("Skyfold's own"), "skyfold")
         self.notif.addItem(t("Windows' own"), "windows")
-        self.notif.addItem(t("Off"), "off")
+        self.notif.addItem(t("Important only"), "off")  # (sign-in, deletions to confirm, updates)
         self.notif.setCurrentIndex(max(0, self.notif.findData(
             self.s.notification_style if self.s.notifications else "off")))
         self._setting(win, "bell", t("Notifications"),
-                      t("Skyfold's own keep quiet during Do Not Disturb."), self._wide(self.notif))
+                      t("Skyfold's own keep quiet during Do Not Disturb. Important only still shows sign-in, "
+                        "deletions waiting for your OK and updates."), self._wide(self.notif))
         self.tray_style = Combo()
         self.tray_style.addItem(t("Blue, as the app"), "colour")
         self.tray_style.addItem(t("White or black"), "mono")
@@ -1818,10 +1858,16 @@ class SettingsDialog(_Dialog):
         self._setting(media, "download", t("Download the video part of Live Photos (.MOV)"), None, self.live)
         self.albums = self._switch(self.s.albums_as_folders)
         self._setting(media, "folder", t("Show albums as folders (Albums\\…)"),
-                      t("Album folders use no extra disk space. They mirror iCloud; deleting there doesn't delete photos."),
+                      t("Albums normally reuse the originals; a drive without hard links needs extra space. "
+                        "Deleting there doesn't delete photos."),
                       self.albums)
+        # its own group, with what it sends spelled out and a question before it goes on: it also sends
+        # photos and videos already in the folder and its subfolders (design review, finding 2)
+        sending = self._group(lay, t("Uploading"))
         self.upload = self._switch(self.s.photos_upload)
-        self._setting(media, "upload", t("Upload photos and videos I add to this folder to iCloud Photos"), None,
+        self.upload.ask_before_on = self._confirm_upload
+        self._setting(sending, "upload", t("Upload photos and videos I add to this folder to iCloud Photos"),
+                      t("Includes photos and videos that are already in this folder and its subfolders."),
                       self.upload)
 
         dele = self._group(lay, t("Deleting"))
@@ -2034,8 +2080,7 @@ class SettingsDialog(_Dialog):
                      [("cancel", t("Cancel"), "cancel"), ("trash", t("Move to Recycle Bin"), "danger"),
                       ("keep", t("Keep on this PC"), "primary")],
                      heading=t("{n} folders on this PC will no longer be synced.", n=len(gone)),
-                     detail=", ".join(gone[:6]) + (" …" if len(gone) > 6 else ""),
-                     kind="question", icon="folder", default="keep")
+                     items=list(gone), kind="question", icon="folder", default="keep")
         if got == "trash":
             self.drive_trash = gone
             return True
@@ -2934,6 +2979,7 @@ class PendingDialog(OwnTitleBar, _Dialog):
         self.setMinimumWidth(max(self.minimumWidth(), min(foot.sizeHint().width(), room)))
         self.adjustSize()
         self._fit(shrink=True)
+        self._step_mode()
 
     def _fit(self, shrink: bool = False) -> None:
         """Tall enough for the wrapped lines at this width, measured with the real fonts, but never
@@ -2975,10 +3021,19 @@ class PendingDialog(OwnTitleBar, _Dialog):
         self.c = palette
 
     def _section(self, lay, pending, ids, title, question, yes, no, pictures: bool) -> None:
+        holder = QWidget()
+        hold = QVBoxLayout(holder)
+        hold.setContentsMargins(0, 0, 0, 0)
+        hold.setSpacing(0)
+        lay.addWidget(holder, 1)
+        lay = hold
+        self._holders = getattr(self, "_holders", []) + [holder]
+        self._titles = getattr(self, "_titles", [])
         if getattr(self, "_sections", 0):  # a second question: set it clearly apart from the first
             lay.addSpacing(18)
             sep = QFrame()
             sep.setObjectName("Sep")
+            sep.setProperty("between", True)
             lay.addWidget(sep)
             lay.addSpacing(16)
         self._sections = getattr(self, "_sections", 0) + 1
@@ -2987,7 +3042,10 @@ class PendingDialog(OwnTitleBar, _Dialog):
         lay = QVBoxLayout(content)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(8)
-        lay.addWidget(_label(title, "Title", True))
+        head = _label(title, "Title", True)
+        head.setProperty("plain", title)
+        self._titles.append(head)
+        lay.addWidget(head)
         why = t("More than your limit ({n}) at once, so Skyfold asks first.", n=self.limit) if self.limit else \
             t("More than your limit at once, so Skyfold asks first.")
         lay.addWidget(_label(why + " " + question, "Lead", True))
@@ -3067,11 +3125,16 @@ class PendingDialog(OwnTitleBar, _Dialog):
         b_yes = QPushButton(yes)
         b_yes.setObjectName("Danger")
         b_no.setObjectName("Primary")  # keeping: the safe answer is the highlighted one
+        # after an answer: which one was sent, in words (both buttons said "Done" before, whichever was
+        # pressed; design review, finding 24)
+        sent = _label("", "Muted", True)
+        sent.hide()
         self._open_sections = getattr(self, "_open_sections", 0) + 1
-        b_no.clicked.connect(lambda: self._decide("reject", ids, (b_no, b_yes)))
-        b_yes.clicked.connect(lambda: self._decide("approve", ids, (b_no, b_yes)))
+        b_no.clicked.connect(lambda: self._decide("reject", ids, (b_no, b_yes), sent, no))
+        b_yes.clicked.connect(lambda: self._decide("approve", ids, (b_no, b_yes), sent, yes))
         if not self._one:
             row.addStretch(1)
+        row.addWidget(sent, 0, Qt.AlignVCenter)
         row.addWidget(b_yes)
         row.addWidget(b_no)
         if not self._one:
@@ -3087,15 +3150,50 @@ class PendingDialog(OwnTitleBar, _Dialog):
         shot.show()
         self._fit()  # (the strip appears after the window opened: room for it)
 
-    def _decide(self, decision: str, ids: list, buttons: tuple = ()) -> None:
+    def _decide(self, decision: str, ids: list, buttons: tuple = (), sent: QLabel | None = None,
+                answer: str = "") -> None:
         self.decided.emit(decision, list(ids))
         for b in buttons:
             b.setEnabled(False)
-        if buttons:
+            if sent is not None:
+                b.hide()
+        if sent is not None:
+            sent.setText(t("Answer sent: {answer}", answer=answer))
+            sent.setAccessibleName(sent.text())
+            sent.show()
+        elif buttons:
             buttons[0].setText(t("Done"))
         self._open_sections = getattr(self, "_open_sections", 1) - 1
         if self._open_sections <= 0:
             self.accept()
+        elif getattr(self, "_stepping", False):
+            self._next_step()
+
+    def _step_mode(self) -> None:
+        """Two questions on a screen too short for both (1366x768 at 200 %): one at a time, "1 of 2" and
+        "2 of 2", each with its answers and Decide later in view (design review, finding 3)."""
+        holders = getattr(self, "_holders", [])
+        if len(holders) != 2 or self._one:
+            return
+        self.layout().activate()
+        if self.minimumSizeHint().height() <= _room_for(self):
+            return
+        self._stepping = True
+        for n, head in enumerate(self._titles, 1):
+            head.setText(t("{n} of {total}", n=n, total=2) + " · " + head.property("plain"))
+        for sep in holders[1].findChildren(QFrame):
+            if sep.property("between"):
+                sep.hide()
+        holders[1].hide()
+        self._fit(shrink=True)
+
+    def _next_step(self) -> None:
+        self._holders[0].hide()
+        self._holders[1].show()
+        self._fit(shrink=True)
+        first = next((b for b in self._holders[1].findChildren(QPushButton) if b.objectName() == "Primary"), None)
+        if first is not None:
+            first.setFocus()
 
 
 # first run: where should the gallery live? -------------------------------------------

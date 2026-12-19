@@ -15,6 +15,21 @@ from tests.test_review27_codex_ui_probes import qapp  # noqa: F401
 def _english():
     yield
     i18n.set_language("en")
+    # the windows these tests opened are gone before the next file's tests run (a dialog closed but
+    # not deleted could be reached later from a queued event)
+    from PySide6.QtCore import QCoreApplication, QEvent
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance()
+    if app is not None:
+        for w in app.topLevelWidgets():
+            w.close()
+            w.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+        app.processEvents()
+    import gc
+
+    gc.collect()
 
 
 # --- 6. the panel, the tray menu and the tooltip give one answer about pending deletions -----------------
@@ -146,3 +161,141 @@ def test_sync_pass_cards_use_the_card_radius_in_both_places():
     assert tokens.RADIUS["card"] == 8 and activity_window._Rows.GAP == tokens.SPACE["s"]
     for src in (inspect.getsource(flyout), inspect.getsource(activity_window)):
         assert 'tokens.RADIUS["card"])' in src
+
+
+# --- 2. uploads say what they send and ask first ----------------------------------------------------------
+
+@pytest.mark.parametrize("answer", ["yes", "no", None])
+def test_turning_on_uploads_asks_with_the_folder_and_cancel_saves_nothing(qapp, tmp_path, monkeypatch, answer):  # noqa: F811
+    from skyfold.config import Settings
+    from skyfold.ui import dialogs, theme
+
+    monkeypatch.setattr(dialogs, "warn", lambda *a, **k: None)
+    s = Settings(photos_dir=str(tmp_path / "Photos"), photos_dir_confirmed=True, photos_upload=False)
+    d = dialogs.SettingsDialog(s, theme.DARK)
+    asked = []
+    monkeypatch.setattr(dialogs, "choose", lambda *a, **k: asked.append((a[2], k)) or answer)
+    saved = []
+    d.changed.connect(lambda: saved.append(d.result_settings().photos_upload))
+    try:
+        d.show()
+        d.upload.click()  # (click, Space and a tap all go through the switch's next state)
+        assert asked and asked[0][1]["detail"] == d.dir.text() and asked[0][1]["default"] == "no"
+        assert "already" in asked[0][0]
+        assert d.upload.isChecked() == (answer == "yes")
+        import time
+        end = time.monotonic() + 1.0
+        while time.monotonic() < end:
+            qapp.processEvents()
+        assert (saved[-1:] == [True]) if answer == "yes" else (True not in saved)
+        asked.clear()
+        if answer == "yes":
+            d.upload.click()  # turning it off asks nothing
+            assert not asked and not d.upload.isChecked()
+    finally:
+        d.close()
+
+
+# --- 3 / 24. both deletion questions reachable; the answer sent is named ---------------------------------
+
+def _two_way():
+    from tests.test_audit_dialogs import _pending
+
+    return _pending(7, 9, "drive")
+
+
+def test_a_short_screen_asks_one_deletion_question_at_a_time(qapp, monkeypatch):  # noqa: F811
+    from skyfold.ui import dialogs, theme
+
+    monkeypatch.setattr(dialogs, "_room_for", lambda w: 300)
+    d = dialogs.PendingDialog(_two_way(), theme.LIGHT, limit=5)
+    sent = []
+    d.decided.connect(lambda what, ids: sent.append((what, len(ids))))
+    try:
+        d.show()
+        first, second = d._holders
+        assert d._stepping and first.isVisibleTo(d) and not second.isVisibleTo(d)
+        assert d._titles[0].text().startswith(t("{n} of {total}", n=1, total=2))
+        keep = next(b for b in first.findChildren(dialogs.QPushButton) if b.objectName() == "Primary")
+        keep.click()
+        assert sent == [("reject", 7)] and second.isVisibleTo(d) and not first.isVisibleTo(d)
+        assert d.isVisible()  # the second question is still open
+    finally:
+        d.close()
+
+
+def test_a_tall_screen_shows_both_and_names_the_answer_sent(qapp, monkeypatch):  # noqa: F811
+    from skyfold.ui import dialogs, theme
+
+    monkeypatch.setattr(dialogs, "_room_for", lambda w: 4000)
+    d = dialogs.PendingDialog(_two_way(), theme.LIGHT, limit=5)
+    try:
+        d.show()
+        assert not getattr(d, "_stepping", False)
+        first = d._holders[0]
+        yes = next(b for b in first.findChildren(dialogs.QPushButton) if b.objectName() == "Danger")
+        yes.click()
+        label = next(lb for lb in first.findChildren(dialogs.QLabel) if lb.text().startswith(t("Answer sent: {answer}", answer="")))
+        assert yes.text() in label.text() and not yes.isVisible()
+    finally:
+        d.close()
+
+
+# --- 11. every folder that stops syncing is listed --------------------------------------------------------
+
+def test_a_message_lists_every_item(qapp):  # noqa: F811
+    from skyfold.ui import dialogs, theme
+
+    names = [f"Made-up folder {i}" for i in range(8)]
+    d = dialogs.MessageDialog(None, "iCloud Drive", "They stay in iCloud either way.", heading="8 folders",
+                              items=names, buttons=[("cancel", "Cancel", "cancel"), ("keep", "Keep", "primary")],
+                              palette=theme.DARK)
+    try:
+        assert d.items.count() == 8 and [d.items.item(i).text() for i in range(8)] == names
+    finally:
+        d.close()
+
+
+def test_unsynced_folders_go_to_the_question_whole(qapp, tmp_path, monkeypatch):  # noqa: F811
+    from skyfold import drive_engine
+    from skyfold.config import Settings
+    from skyfold.ui import dialogs, theme
+
+    gone = [f"Folder {i}" for i in range(8)]
+    monkeypatch.setattr(drive_engine, "unsynced_local_dirs", lambda *a: gone)
+    monkeypatch.setattr(dialogs, "warn", lambda *a, **k: None)
+    d = dialogs.SettingsDialog(Settings(photos_dir=str(tmp_path / "P"), photos_dir_confirmed=True), theme.DARK)
+    seen = {}
+    monkeypatch.setattr(dialogs, "choose", lambda *a, **k: seen.update(k) or "keep")
+    try:
+        assert d._ask_about_unsynced(str(tmp_path / "Drive"))
+        assert seen["items"] == gone and seen["default"] == "keep"
+    finally:
+        d.close()
+
+
+# --- 15 / 19 / 22 / 25. Settings words and the version under the tabs ------------------------------------
+
+def test_the_version_is_left_out_when_it_would_cover_the_last_tab(qapp):  # noqa: F811
+    from skyfold.ui import settings_parts, theme
+
+    tabs = settings_parts.SettingsTabs("Skyfold", "Settings", "1.5.2", theme.DARK)
+    for name in ("General", "Photos", "Drive", "Notes", "Bookmarks", "About"):
+        tabs.add(name, "info")
+    tabs.resize(200, tabs.needed_height() - 30)
+    assert not tabs.version_shown()
+    tabs.grab()  # (painted without it)
+    tabs.resize(200, tabs.needed_height() + 10)
+    assert tabs.version_shown()
+
+
+def test_notifications_off_is_named_for_what_it_still_shows(qapp, tmp_path, monkeypatch):  # noqa: F811
+    from skyfold.config import Settings
+    from skyfold.ui import dialogs, theme
+
+    monkeypatch.setattr(dialogs, "warn", lambda *a, **k: None)
+    d = dialogs.SettingsDialog(Settings(photos_dir=str(tmp_path / "P"), photos_dir_confirmed=True), theme.DARK)
+    try:
+        assert d.notif.itemText(d.notif.findData("off")) == t("Important only")
+    finally:
+        d.close()

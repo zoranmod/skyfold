@@ -304,6 +304,10 @@ class SettingsTabs(QWidget):
         """The column's height: down to the last tab, then the version under it."""
         return int(self.tab_rect(len(self.tabs) - 1).bottom()) + 56 if self.tabs else 120
 
+    def version_shown(self) -> bool:
+        """The version is drawn only where it fits under the last tab."""
+        return self.height() >= self.needed_height()
+
     def _at(self, pos) -> int:
         return next((i for i in range(len(self.tabs)) if self.tab_rect(i).contains(pos)), -1)
 
@@ -403,6 +407,10 @@ class SettingsTabs(QWidget):
         mono = QFont()
         mono.setFamilies(TOKENS["font"]["mono"][:3])
         mono.setPixelSize(round(TOKENS["type"]["mono"]["size"]))
-        p.setFont(mono)
-        p.setPen(QColor(c.get("muted2", c["muted"])))
-        p.drawText(QRectF(22, self.height() - 40, self.side - 30, 20), Qt.AlignLeft | Qt.AlignVCenter, self.version)
+        # the version only where it fits under the last tab (a short window drew it over the tab;
+        # About says it too; design review, finding 15)
+        if self.version_shown():
+            p.setFont(mono)
+            p.setPen(QColor(c.get("muted2", c["muted"])))
+            p.drawText(QRectF(22, self.height() - 40, self.side - 30, 20), Qt.AlignLeft | Qt.AlignVCenter,
+                       self.version)
