@@ -11,7 +11,7 @@ from skyfold import engine
 from skyfold.remote import AuthRequired, DeleteUnconfirmed, ICloudRemote, LookupIncomplete
 from skyfold.worker import SyncWorker
 from tests.test_engine import env  # noqa: F401
-from tests.test_photo_delete_retry import busy, remote_with
+from tests.test_photo_delete_retry import busy, refused, remote_with
 from tests.test_worker import pump, qt  # noqa: F401
 
 
@@ -219,6 +219,49 @@ def test_a_server_wait_longer_than_our_retry_goes_to_the_next_pass():
     with pytest.raises(DeleteUnconfirmed):
         remote.delete("A1")
     assert len(calls) == 1
+
+
+def _pending_delete(env, answers):
+    s, r, root, _ = env
+    r.add("A1", "pic.jpg", b"picture")
+    s.run()
+    (root / s.state.files()[0].rel_path).unlink()
+    remote, calls = remote_with(answers)
+    remote.cursor, remote.lookup = r.cursor, r.lookup
+    remote.list_assets, remote.albums = r.list_assets, r.albums
+    s.remote = remote
+    errors = []
+    s.cb.activity = lambda kind, text, *a, **kw: errors.append(text) if kind == "error" else None
+    return s, calls, errors
+
+
+@pytest.mark.parametrize("answers", [[busy(), refused()], [False, False]])
+def test_unconfirmed_after_a_busy_pass_never_counts_as_an_error(env, answers):
+    s, calls, errors = _pending_delete(env, [busy(), busy(), busy(), *answers])
+    assert not s.run().errors and len(calls) == 3
+    while len(calls) < 5:
+        before = len(calls)
+        result = s.run()
+        assert len(calls) > before
+        assert result.deletions_waiting and not result.errors and not errors
+        assert s.state.asset_ids() == {"A1"}
+    env[1].remove("A1")
+    assert not s.run(force_full=True).deletions_waiting
+    assert not s.state.asset_ids() and not errors
+
+
+def test_retry_after_only_counts_actual_busy_requests(env, monkeypatch):
+    now = 1000
+    monkeypatch.setattr("skyfold.remote.time", NS(monotonic=lambda: now))
+    answers = [CloudKitRateLimited("slow down", retry_after=300) for _ in range(2)]
+    s, calls, errors = _pending_delete(env, answers)
+    for now in (1000, 1120, 1240):
+        result = s.run()
+        assert result.deletions_waiting and not result.errors and not errors
+        assert len(calls) == 1
+    now = 1360
+    assert s.run().errors == 1 and len(calls) == 2 and len(errors) == 1
+    assert "Couldn't delete in iCloud" in errors[0]
 
 
 def test_a_busy_service_does_not_retry_every_photo_in_a_batch(env):

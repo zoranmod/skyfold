@@ -63,6 +63,10 @@ class DeleteUnconfirmed(Exception):
 class DeleteDeferred(DeleteUnconfirmed):
     """iCloud is still busy. Defer the rest of the batch, too."""
 
+    def __init__(self, reason: str = "", *, attempted: bool = True):
+        super().__init__(reason)
+        self.attempted = attempted
+
 
 @dataclass(frozen=True)
 class UploadReceipt:
@@ -552,7 +556,7 @@ class ICloudRemote:
     def delete(self, asset_id: str, *, before_send: Callable[[], None] | None = None,
                wait: Callable[[float], object] = time.sleep) -> None:
         if time.monotonic() < self._deletes_after:
-            raise DeleteDeferred("iCloud asked us to wait")
+            raise DeleteDeferred(attempted=False)
         if asset_id not in self._assets:
             self.lookup([asset_id])
         asset = self._assets.get(asset_id)

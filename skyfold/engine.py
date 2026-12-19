@@ -1664,18 +1664,27 @@ class Syncer:
                     except Exception as exc:  # noqa: BLE001
                         from .drive_remote import is_transient
 
-                        defer_batch = isinstance(exc, DeleteDeferred) or is_transient(exc)
-                        if isinstance(exc, DeleteUnconfirmed) or defer_batch:
-                            # One quiet retry. If the next pass still sees the photo and fails
-                            # again, report it until the deletion has actually settled.
-                            first = a not in self._busy_deletes
-                            self._busy_deletes.add(a)
+                        if isinstance(exc, DeleteDeferred):
+                            if not exc.attempted:
+                                # Retry-After is still in force. No new evidence about this photo.
+                                result.deletions_waiting = True
+                                log.info("Photos: still waiting for the deletion retry window")
+                                break
+                            defer_batch = True
+                        elif isinstance(exc, DeleteUnconfirmed):
+                            # The first request may have succeeded. Even after a busy pass
+                            # this is not a refusal to delete, nor a reason to stop the batch.
                             result.deletions_waiting = True
-                            if first:
-                                log.info("Photos: deletion not confirmed (%s); checked next pass", brief(exc))
-                                if defer_batch:
-                                    break
-                                continue
+                            log.info("Photos: deletion not confirmed (%s); checked next pass", brief(exc))
+                            continue
+                        else:
+                            defer_batch = is_transient(exc)
+                        if defer_batch:
+                            result.deletions_waiting = True
+                            if a not in self._busy_deletes:
+                                self._busy_deletes.add(a)
+                                log.info("Photos: iCloud busy while deleting (%s); tried again next pass", brief(exc))
+                                break
                         else:
                             self._busy_deletes.discard(a)
                         result.errors += 1

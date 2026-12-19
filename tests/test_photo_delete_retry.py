@@ -30,7 +30,7 @@ def remote_with(answers):
         outcome = answers[len(calls) - 1]
         if isinstance(outcome, Exception):
             raise outcome
-        return True
+        return outcome
 
     r = ICloudRemote(NS())
     r.retry_pause = 0
