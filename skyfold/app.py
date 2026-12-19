@@ -995,8 +995,10 @@ class Controller(QObject):
                 toasts = getattr(self, "toasts", None)
                 if toasts is not None:
                     toasts.close_all()
-                turned_off = [t("Photos")] + [name for on, name in ((previous.drive_enabled, t("iCloud Drive")),
-                                                                    (previous.notes_enabled, t("Notes"))) if on]
+                Controller._browser_link(self)
+                turned_off = [t("Photos")] + [name for on, name in (
+                    (previous.drive_enabled, t("iCloud Drive")), (previous.notes_enabled, t("Notes")),
+                    (previous.bookmarks_enabled, t("Safari bookmarks"))) if on]
                 if turned_off:
                     show, text = inform, t("You signed in with another Apple ID. Turned off: {services}. Their folders "
                                            "hold the other account's files; choose a new, empty folder in Settings to "
@@ -1137,6 +1139,7 @@ class Controller(QObject):
         _close_stale_settings(self)
         self.settings.disconnect_folders()
         Controller._save_or_retry(self)
+        Controller._browser_link(self)
         self.notices.clear()
         self.toasts.close_all()
         Controller._drop_bookmarks_copy(self)

@@ -441,7 +441,7 @@ DE: dict[str, str] = {
     "Safari bookmarks can't be read: iCloud answered {code}.": 'Safari-Lesezeichen können nicht gelesen werden: iCloud antwortete {code}.',
     "Safari bookmarks can't be read: iCloud didn't allow it ({code}).": 'Safari-Lesezeichen können nicht gelesen werden: iCloud hat es nicht erlaubt ({code}).',
     "Safari bookmarks can't be read: too many pages.": 'Safari-Lesezeichen können nicht gelesen werden: zu viele Seiten.',
-    'Safari bookmarks: {n} saved for Firefox and Chrome': 'Safari-Lesezeichen: {n} für Firefox und Chrome gespeichert',
+    'Safari bookmarks: {n} saved for Firefox, Chrome and Edge': 'Safari-Lesezeichen: {n} für Firefox, Chrome und Edge gespeichert',
     'Same as Windows': 'Wie Windows',
     'Saturday': 'Samstag',
     'Save': 'Speichern',

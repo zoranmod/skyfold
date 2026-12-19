@@ -98,6 +98,7 @@ def test_signing_in_as_someone_else_removes_the_copy(tmp_path, monkeypatch):
     try:
         c._dialogs["login"].loggedIn.emit(SimpleNamespace(account_name=SECOND), SECOND)
         assert c.settings.apple_id == SECOND
+        assert not c.settings.bookmarks_enabled and not Settings.load().bookmarks_enabled
         assert not native_host.cache_file().exists()
         assert ask() == REFUSED
     finally:

@@ -42,7 +42,7 @@ from PySide6.QtWidgets import (
 
 from .. import auth, store
 from ..config import (APP_IN_CLOUD, APP_NAME, FOLDER_STRUCTURES, PRIVATE_DIR, VERSION, Settings,
-                      check_photos_dir, default_photos_dir, folders_overlap, starts_with_windows)
+                      bookmarks_folder_error, check_photos_dir, default_photos_dir, folders_overlap, starts_with_windows)
 from ..i18n import LANGUAGES, t
 from ..safelog import brief, describe
 from .icons import app_icon, draw_logo, glyph
@@ -2296,6 +2296,10 @@ class SettingsDialog(_Dialog):
 
     def _try_apply(self) -> bool:
         self.drive_trash = []  # (worked out again from the choice saved now; an earlier attempt's is void)
+        if self.bookmarks_on.isChecked():
+            if error := bookmarks_folder_error(self.bookmarks_dir.text().strip()):
+                warn(self, t("Safari bookmarks"), error)
+                return False
         new_dir = self.dir.text().strip()
         changed = self._check_folder(new_dir, self.s.photos_dir, t("Photos folder"))
         if changed is None:

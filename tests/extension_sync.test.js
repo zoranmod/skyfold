@@ -36,7 +36,12 @@ function fakeBrowser(answers, otherId = "unfiled_____") {
         nodes.get(parentId).children.push(n);
         return n;
       },
-      remove: async (id) => { const n = nodes.get(id); assert.ok(n.url); removeFrom(n); nodes.delete(id); },
+      remove: async (id) => {
+        const n = nodes.get(id);
+        assert.ok(n.url || !n.children.length);
+        removeFrom(n);
+        nodes.delete(id);
+      },
       removeTree: async (id) => { const n = nodes.get(id); removeFrom(n); drop(n); },
     },
   };
@@ -56,7 +61,7 @@ const tree = [
   ]);
   const first = await ext.syncOnce(b);
   assert.ok(first.changed);
-  assert.strictEqual(first.count, 3);  // counted from the tree
+  assert.strictEqual(first.count, 2);  // only the links actually accepted by the browser
   const other = b.nodes.get("unfiled_____");
   const folder = other.children.find((c) => c.title === ext.FOLDER);
   assert.ok(folder, "the Safari Bookmarks folder is under Other Bookmarks");
@@ -81,5 +86,77 @@ const tree = [
   const fresh = await ext.syncOnce(chromium);
   assert.strictEqual(chromium.nodes.get(fresh.folderId).parentId, "profile-specific-other");
   assert.ok(chromium.nodes.has("own1"));
+
+  const old = { ok: true, tree: [{ t: "Saved", u: "https://saved.example/" }] };
+  const replacement = { ok: true, tree: [{ t: "Folder", c: [
+    { t: "First", u: "https://first.example/" }, { t: "Last", u: "https://last.example/" },
+  ] }] };
+  const retry = fakeBrowser([old, replacement, replacement]);
+  const saved = await ext.syncOnce(retry);
+  const copy = retry.nodes.get(saved.folderId);
+  const create = retry.bookmarks.create;
+  retry.bookmarks.create = async (n) => {
+    if (n.title === "Last") throw new Error("unexpected failure with https://private.example/");
+    return create(n);
+  };
+  await assert.rejects(ext.syncOnce(retry));
+  assert.deepStrictEqual(copy.children.map((c) => c.title), ["Saved"]);
+  assert.doesNotMatch((await retry.storage.local.get(["error"])).error, /private\.example/);
+  retry.bookmarks.create = create;
+  await ext.syncOnce(retry);
+  assert.deepStrictEqual(copy.children.map((c) => c.title), ["Folder"]);
+  assert.strictEqual(copy.children[0].children.length, 2);
+
+  const broken = fakeBrowser([old, { ok: true }, { ok: true, tree: [{ t: "missing URL" }] },
+                              { ok: true, tree: [] }]);
+  const original = broken.nodes.get((await ext.syncOnce(broken)).folderId);
+  for (let i = 0; i < 2; i++) {
+    await assert.rejects(ext.syncOnce(broken));
+    assert.deepStrictEqual(original.children.map((c) => c.title), ["Saved"]);
+  }
+  await ext.syncOnce(broken);
+  assert.deepStrictEqual(original.children, []);
+
+  const temporary = fakeBrowser([old, replacement, replacement]);
+  const stable = (await ext.syncOnce(temporary)).folderId;
+  const get = temporary.bookmarks.get;
+  temporary.bookmarks.get = async () => { throw new Error("Profile temporarily busy"); };
+  await assert.rejects(ext.syncOnce(temporary));
+  temporary.bookmarks.get = get;
+  assert.strictEqual((await ext.syncOnce(temporary)).folderId, stable);
+  assert.strictEqual(temporary.nodes.get("unfiled_____").children.length, 2);
+
+  // An interrupted first import leaves one discoverable folder, never a second copy on retry.
+  const firstAttempt = fakeBrowser([replacement, replacement]);
+  const create2 = firstAttempt.bookmarks.create;
+  firstAttempt.bookmarks.create = async (n) => {
+    if (n.title === "Last") throw new Error("Interrupted");
+    return create2(n);
+  };
+  await assert.rejects(ext.syncOnce(firstAttempt));
+  firstAttempt.bookmarks.create = create2;
+  await ext.syncOnce(firstAttempt);
+  assert.strictEqual(firstAttempt.nodes.get("unfiled_____").children.length, 2);
+
+  const renamed = fakeBrowser([old, replacement]);
+  const personal = renamed.nodes.get((await ext.syncOnce(renamed)).folderId);
+  personal.title = "My own copy";
+  const otherCopy = await ext.syncOnce(renamed);
+  assert.notStrictEqual(otherCopy.folderId, personal.id);
+  assert.strictEqual(personal.children[0].title, "Saved");
+  assert.ok(renamed.nodes.has("own1"));
+
+  // If the service worker disappears, the popup must not leave its only button disabled.
+  const status = { append: (n) => { status.last = n; } };
+  const button = { addEventListener: (event, listener) => { button.click = listener; } };
+  const popup = require("fs").readFileSync(require.resolve("../extension/popup.js"), "utf8");
+  require("vm").runInNewContext(popup, {
+    document: { getElementById: (id) => id === "status" ? status : button, createElement: () => ({}) },
+    browser: { storage: { local: { get: async () => ({}) } },
+               runtime: { sendMessage: async () => { throw new Error("Disconnected"); } } },
+  });
+  await button.click();
+  assert.strictEqual(button.disabled, false);
+  assert.match(status.last.textContent, /try again/);
   console.log("extension sync: ok");
 })().catch((e) => { console.error(e); process.exit(1); });

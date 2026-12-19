@@ -33,28 +33,55 @@ function count(tree) {
 }
 
 function safeUrl(u) {
-  return typeof u === "string" && /^(https?|ftp|file):|^mailto:/i.test(u);
+  return typeof u === "string" && /^(?:(?:https?|ftp):\/\/|(?:mailto|file):)/i.test(u);
+}
+
+function checkedTree(nodes) {
+  if (!Array.isArray(nodes)) throw new Error("unreadable");
+  const result = [];
+  for (const n of nodes) {
+    if (!n || typeof n.t !== "string" || ("c" in n) === ("u" in n)) throw new Error("unreadable");
+    if ("c" in n) result.push({ t: n.t, c: checkedTree(n.c) });
+    else if (typeof n.u !== "string" || !n.u) throw new Error("unreadable");
+    else if (safeUrl(n.u)) result.push({ t: n.t, u: n.u });
+  }
+  if (nodes.length && !result.length) throw new Error("unreadable");
+  return result;
 }
 
 async function ourFolder(b, savedId) {
   if (savedId) {
     try {
       const [node] = await b.bookmarks.get(savedId);
-      if (node && !node.url) return node;
-    } catch (e) { /* removed by the user: made again below */ }
+      if (node && !node.url && node.title === FOLDER && !node.folderType && !node.unmodifiable) return node;
+    } catch (e) {
+      // A temporary profile error isn't evidence the user deleted our copy.
+      if (!/not found|can't find bookmark|no bookmark|does not exist/i.test(String(e.message))) throw e;
+    }
   }
   // With no parentId the browser creates it in Other Bookmarks, including that profile's own root.
   return b.bookmarks.create({ title: FOLDER });
 }
 
-async function addAll(b, parentId, nodes) {
+async function addAll(b, parentId, nodes, created) {
   for (const n of nodes) {
     if (Array.isArray(n.c)) {
       const f = await b.bookmarks.create({ parentId, title: String(n.t || "Untitled") });
+      if (created) created.add(f.id);
       await addAll(b, f.id, n.c);
     } else if (safeUrl(n.u)) {
-      await b.bookmarks.create({ parentId, title: String(n.t || n.u), url: n.u });
+      const link = await b.bookmarks.create({ parentId, title: String(n.t || n.u), url: n.u });
+      if (created) created.add(link.id);
     }
+  }
+}
+
+async function removeChildren(b, parentId, ids) {
+  // Only delete direct children that were in this batch and are still in our folder.
+  for (const k of await b.bookmarks.getChildren(parentId)) {
+    if (!ids.has(k.id)) continue;
+    if (k.url) await b.bookmarks.remove(k.id);
+    else await b.bookmarks.removeTree(k.id);
   }
 }
 
@@ -67,7 +94,10 @@ function explain(err) {
   const text = String((err && err.message) || err || "");
   if (/no-bookmarks/.test(text)) return MESSAGES["no-bookmarks"];
   if (/native|host|not found|disconnected|No such/i.test(text)) return MESSAGES["no-host"];
-  return "Couldn't update: " + text.slice(0, 120);
+  if (text === "too-many") return "Too many Safari bookmarks for the browser connection. Import the HTML file instead.";
+  if (text === "unreadable") return "The bookmarks copy is incomplete. Choose Sync now in Skyfold and try again.";
+  // Browser exceptions can include private URLs and titles. Neither display nor store them.
+  return "Couldn't update Safari bookmarks. Please try again.";
 }
 
 let running = null;
@@ -77,17 +107,29 @@ async function syncOnce(b = api()) {
   running = (async () => {
     const res = await b.runtime.sendNativeMessage(HOST, { cmd: "bookmarks" });
     if (!res || !res.ok) throw new Error((res && res.error) || "no answer from Skyfold");
-    const tree = Array.isArray(res.tree) ? res.tree : [];
+    const tree = checkedTree(res.tree);
     const hash = hashOf(tree);
     const st = await b.storage.local.get(["folderId", "hash"]);
     const folder = await ourFolder(b, st.folderId);
     let changed = false;
     if (folder.id !== st.folderId || st.hash !== hash) {
-      for (const k of await b.bookmarks.getChildren(folder.id)) {  // only inside our folder
-        if (k.url) await b.bookmarks.remove(k.id);
-        else await b.bookmarks.removeTree(k.id);
+      // Record the folder before creating any links. An interrupted first import must reuse it.
+      // A null hash also forces a clean retry if the service worker stops during replacement.
+      try {
+        await b.storage.local.set({ folderId: folder.id, hash: null });
+      } catch (e) {
+        if (folder.id !== st.folderId) await b.bookmarks.remove(folder.id);  // only if still empty
+        throw e;
       }
-      await addAll(b, folder.id, tree);
+      const previous = new Set((await b.bookmarks.getChildren(folder.id)).map((k) => k.id));
+      const created = new Set();
+      try {
+        await addAll(b, folder.id, tree, created);
+      } catch (e) {
+        await removeChildren(b, folder.id, created);
+        throw e;
+      }
+      await removeChildren(b, folder.id, previous);
       changed = true;
     }
     const status = { folderId: folder.id, hash, updated: res.updated || null, count: count(tree),

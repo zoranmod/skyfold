@@ -28,8 +28,13 @@ b.storage.local.get(["count", "updated", "checked", "error"]).then(show);
 btn.addEventListener("click", async () => {
   btn.disabled = true;
   btn.textContent = "Updating…";
-  const res = await b.runtime.sendMessage({ cmd: "sync-now" });
-  show(res && res.ok ? res : { error: (res && res.error) || "Couldn't update." });
-  btn.disabled = false;
-  btn.textContent = "Update now";
+  try {
+    const res = await b.runtime.sendMessage({ cmd: "sync-now" });
+    show(res && res.ok ? res : { error: (res && res.error) || "Couldn't update." });
+  } catch {
+    show({ error: "Couldn't reach the extension. Please try again." });
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Update now";
+  }
 });

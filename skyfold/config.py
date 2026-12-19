@@ -395,6 +395,21 @@ def _root_error(path: str) -> str | None:
     return None
 
 
+def bookmarks_folder_error(path: str) -> str | None:
+    """This export writes one file. Documents can itself contain other Skyfold folders."""
+    if not path.strip():
+        return t("Choose a folder.")
+    p = Path(path)
+    if not p.is_absolute():
+        return t("Enter the full folder path.")
+    try:
+        if any(p.resolve().is_relative_to(root.resolve()) for root in (PRIVATE_DIR, APP_DIR)):
+            return t("Skyfold uses this folder internally. Choose another folder.")
+    except (ValueError, OSError, RuntimeError):
+        return t("Choose a folder.")
+    return None
+
+
 def check_photos_dir(path: str) -> tuple[str | None, str | None]:
     """Return (error, warning) for a proposed gallery folder."""
     error = _root_error(path)
@@ -529,7 +544,7 @@ class Settings:
     def disconnect_folders(self) -> None:
         """Keep paths and preferences, but never opt another Apple ID into these files."""
         self.photos_dir_confirmed = self.photos_upload = False
-        self.drive_enabled = self.notes_enabled = False
+        self.drive_enabled = self.notes_enabled = self.bookmarks_enabled = False
 
     def save(self) -> None:
         DATA_DIR.mkdir(parents=True, exist_ok=True)

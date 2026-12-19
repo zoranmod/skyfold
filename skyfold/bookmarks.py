@@ -20,9 +20,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from .config import save_text
+from .config import bookmarks_folder_error, save_text
 from .engine import SyncError
 from .i18n import t
+from .native_host import SAFE_SCHEMES
+from .safelog import code as safe_code
 
 log = logging.getLogger("skyfold.bookmarks")
 
@@ -31,7 +33,6 @@ ZONE = "Bookmarks"
 FILE_NAME = "Safari Bookmarks.html"
 MARK = "<!-- Skyfold: Safari bookmarks from iCloud -->"
 MAX_PAGES = 50
-SAFE_SCHEMES = ("http://", "https://", "ftp://", "mailto:", "file:")
 SAFARI_FOLDERS = {"BookmarksBar": "Favorites", "BookmarksMenu": "Bookmarks Menu"}  # internal name -> shown
 
 
@@ -40,7 +41,7 @@ class BookmarksUnavailable(SyncError):
 
 
 class NotCurrent(Exception):
-    """The account the bookmarks were read for signed out (or Skyfold is quitting): nothing written."""
+    """The user stopped the export, signed out or closed Skyfold."""
 
 
 @dataclass
@@ -77,7 +78,11 @@ def _order(field_: dict | None, added: int, title: str) -> tuple:
         raw = base64.b64decode(field_["value"])
         for wbits in (47, -15):  # zlib/gzip, then raw deflate
             try:
-                raw = zlib.decompress(raw, wbits)
+                decoder = zlib.decompressobj(wbits)
+                decoded = decoder.decompress(raw, 1 << 20)
+                if not decoder.eof:  # an incomplete or implausibly large position: use the fallback
+                    raise zlib.error
+                raw = decoded
                 break
             except zlib.error:
                 continue
@@ -94,7 +99,7 @@ def _order(field_: dict | None, added: int, title: str) -> tuple:
     return (1, 0.0, "", added, title.lower())
 
 
-def fetch(api) -> list[dict]:
+def fetch(api, current: Callable[[], bool] | None = None) -> list[dict]:
     """Every record of the bookmarks zone (all pages), or an error. Read-only requests only."""
     from .remote import _translate
 
@@ -105,6 +110,8 @@ def fetch(api) -> list[dict]:
     seen_tokens: set[str] = set()
     incomplete = t("Safari bookmarks can't be read right now ({code}).", code="INCOMPLETE_RESPONSE")
     for _ in range(MAX_PAGES):
+        if current is not None and not current():
+            raise NotCurrent()
         try:
             r = api.session.post(url, params=api.params, json=body, timeout=60, allow_redirects=False)
         except Exception as exc:  # noqa: BLE001
@@ -114,7 +121,10 @@ def fetch(api) -> list[dict]:
                                          code=r.status_code))
         if r.status_code != 200:
             raise BookmarksUnavailable(t("Safari bookmarks can't be read right now ({code}).", code=r.status_code))
-        reply = r.json()
+        try:
+            reply = r.json()
+        except ValueError:
+            raise BookmarksUnavailable(incomplete) from None
         zones = reply.get("zones") if isinstance(reply, dict) and not reply.get("serverErrorCode") else None
         if not isinstance(zones, list) or len(zones) != 1 or not isinstance(zones[0], dict):
             raise BookmarksUnavailable(incomplete)
@@ -126,12 +136,14 @@ def fetch(api) -> list[dict]:
         if code == "ZONE_NOT_FOUND" and not seen_tokens:
             return []  # Safari bookmarks aren't in iCloud (turned off on the devices)
         if code:
-            raise BookmarksUnavailable(t("Safari bookmarks can't be read: iCloud answered {code}.", code=code))
+            raise BookmarksUnavailable(t("Safari bookmarks can't be read: iCloud answered {code}.", code=safe_code(code)))
         batch = zone.get("records", [])
-        if not isinstance(batch, list) or (zone_id is None and "records" not in zone):
+        more = zone.get("moreComing", False)
+        if (not isinstance(batch, list) or (zone_id is None and "records" not in zone)
+                or not isinstance(more, int) or more not in (0, 1)):
             raise BookmarksUnavailable(incomplete)
         records.extend(batch)
-        if not zone.get("moreComing"):
+        if not more:
             return records
         token = zone.get("syncToken")
         if not isinstance(token, str) or not token or token in seen_tokens:
@@ -146,31 +158,49 @@ def build(records: list[dict]) -> list[Item]:
     Deleted items, tab groups and the Reading List are left out."""
     items: dict[str, Item] = {}
     skip: set[str] = set()
+    # The same record can change across pages. A later tombstone also hides children of
+    # that folder, which otherwise become apparent top-level bookmarks.
+    latest = {}
+    incomplete = t("Safari bookmarks can't be read right now ({code}).", code="INCOMPLETE_RESPONSE")
     for rec in records:
+        if (not isinstance(rec, dict) or rec.get("serverErrorCode")
+                or not isinstance(rec.get("recordName"), str) or not rec["recordName"]
+                or (not rec.get("deleted") and not isinstance(rec.get("recordType"), str))):
+            raise BookmarksUnavailable(incomplete)
+        latest[rec["recordName"]] = rec
+    for name, rec in latest.items():
         if rec.get("deleted"):
+            skip.add(name)
             continue
         kind = rec.get("recordType")
         if kind not in ("BookmarkLeaf", "BookmarkList"):
             continue
-        f = rec.get("fields") or {}
-        name = rec.get("recordName") or ""
+        f = rec.get("fields")
+        if not isinstance(f, dict):
+            raise BookmarksUnavailable(incomplete)
         if (f.get("Deleted") or {}).get("value"):
+            skip.add(name)
             continue
         title = _text(f.get("Title")).strip()
+        url = _text(f.get("URL")).strip()
+        if kind == "BookmarkLeaf" and not url:
+            raise BookmarksUnavailable(incomplete)
         added = (f.get("DateAdded") or {}).get("value") or 0
         parent = ((f.get("ParentFolder") or {}).get("value") or {}).get("recordName") or ""
-        item = Item(name, kind == "BookmarkList", title, _text(f.get("URL")).strip(), parent,
+        item = Item(name, kind == "BookmarkList", title, url, parent,
                     _order(f.get("Position"), added if isinstance(added, int) else 0, title),
                     added if isinstance(added, int) else 0)
-        plain = title.lower().replace(" ", "")
-        if item.is_folder and ((f.get("IsTabGroup") or {}).get("value") or "readinglist" in name.lower()
-                               or "readinglist" in plain):
+        if item.is_folder and ((f.get("IsTabGroup") or {}).get("value")
+                               or name.lower() in ("com.apple.readinglist", "com.apple.safari.readinglist")
+                               or title.lower() == "com.apple.readinglist"):
             skip.add(name)  # Safari's Reading List (titled "com.apple.ReadingList") and tab groups
         if item.is_folder and title in SAFARI_FOLDERS:  # Safari's own folders, by the names Safari shows
             item.title = t(SAFARI_FOLDERS[title])
         items[name] = item
     top: list[Item] = []
     for item in items.values():
+        if item.parent in skip:
+            continue
         if item.parent in items:
             items[item.parent].children.append(item)
         else:
@@ -266,22 +296,29 @@ def remove_cache() -> None:
 def export(api, folder: Path, current: Callable[[], bool] | None = None) -> tuple[Path, int, bool]:
     """Read the bookmarks and write the file. Returns (file, number of bookmarks, changed?).
     current: see save_cache; checked again before the file is written."""
-    nodes = build(fetch(api))
+    if problem := bookmarks_folder_error(str(folder)):
+        raise SyncError(problem)
+    nodes = build(fetch(api, current))
     # (the owner is the session these were read with, not the settings: they may have moved on meanwhile)
     save_cache(nodes, current, apple_id=str(getattr(api, "account_name", "") or ""))
     page = render(nodes, t("Safari Bookmarks"))
     folder.mkdir(parents=True, exist_ok=True)
     target = folder / FILE_NAME
-    if target.exists():
-        try:
-            head = target.read_text(encoding="utf-8", errors="replace")
-        except OSError as exc:
-            raise SyncError(t("Couldn't read {name}: {error}", name=str(target), error=str(exc))) from exc
-        if MARK not in head[:400]:
-            raise SyncError(t("{name} wasn't written by Skyfold; it is left as it is. Move it or choose another "
-                              "folder for Safari bookmarks.", name=str(target)))
-        if head == page:
-            return target, count(nodes), False
+    foreign = t("{name} wasn't written by Skyfold; it is left as it is. Move it or choose another "
+                "folder for Safari bookmarks.", name=str(target))
+    if target.is_symlink() or target.is_junction():
+        raise SyncError(foreign)
+    try:
+        with target.open(encoding="utf-8", errors="replace") as old:
+            head = old.read(400)
+            if MARK not in head:
+                raise SyncError(foreign)
+            if head + old.read(len(page) + 1) == page:
+                return target, count(nodes), False
+    except FileNotFoundError:
+        pass
+    except OSError as exc:
+        raise SyncError(t("Couldn't read {name}: {error}", name=str(target), error=str(exc))) from exc
     if current is not None and not current():
         raise NotCurrent()
     save_text(target, page)

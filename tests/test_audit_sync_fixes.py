@@ -286,7 +286,7 @@ def test_an_old_drive_thread_leaving_late_does_not_hide_the_new_pass():
 # --- 5. the bookmarks cache after Sign out ------------------------------------------------------------
 
 def _fake_bookmarks(monkeypatch, during_fetch=lambda: None):
-    def fetch(_api):
+    def fetch(_api, current=None):
         during_fetch()
         return []
 

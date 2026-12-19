@@ -199,6 +199,7 @@ class SyncWorker(QObject):
         self.drive: DriveSyncer | None = None
         self.notes: NotesSyncer | None = None
         self._bookmarks_last = 0.0  # when the Safari bookmarks file was last made (monotonic)
+        self._bookmarks_problem = ""
         self.notes_state: NotesState | None = None
         self.busy = False
         self._again: tuple[bool, bool] | None = None  # (full photos check, force drive)
@@ -605,6 +606,7 @@ class SyncWorker(QObject):
         self.pendingChanged.emit(None)
         self._storage = None
         self._storage_at = self._bookmarks_last = 0.0
+        self._bookmarks_problem = ""
         self._avatar_at = 0.0
         self._notes_more = False
         self._retire_drive()
@@ -655,6 +657,10 @@ class SyncWorker(QObject):
 
     def _configure(self, settings: Settings, reset_state: bool, reset_drive: bool) -> bool:
         old_folders = self.settings.drive_folders
+        if (settings.bookmarks_enabled != self.settings.bookmarks_enabled
+                or settings.bookmarks_dir != self.settings.bookmarks_dir):
+            self._bookmarks_last = 0.0  # the last export was for a different destination
+            self._bookmarks_problem = ""
         if self.settings.bookmarks_enabled and not settings.bookmarks_enabled:
             try:  # Safari bookmarks switched off: the copy for the browser extension goes too
                 from . import bookmarks
@@ -671,7 +677,7 @@ class SyncWorker(QObject):
             # FolderSetupDialog saves its choice before sending these settings.
             # This also handles setup immediately after a restart, before set_api.
             if self.state is not None and self.state.get("account_setup") == account_key(settings.apple_id):
-                if (settings.drive_enabled or settings.notes_enabled
+                if (settings.drive_enabled or settings.notes_enabled or settings.bookmarks_enabled
                         or (settings.photos_upload and not known_missing(Path(settings.photos_dir)))):
                     settings = settings.copy()
                     settings.disconnect_folders()  # an older Settings window sent its stale switches
@@ -1021,6 +1027,8 @@ class SyncWorker(QObject):
                 or time.monotonic() - self._bookmarks_last >= BOOKMARKS_INTERVAL):  # force_drive: Sync now
             if not self._run_bookmarks(problems):
                 return
+        elif self.settings.bookmarks_enabled and self._bookmarks_problem:
+            problems.append(self._bookmarks_problem)  # waiting for the next attempt isn't a success
         if self._halt():
             return  # (checked again right before Drive starts: Stop during the bookmarks)
         drive_due = self.drive is not None and (
@@ -1204,23 +1212,29 @@ class SyncWorker(QObject):
         def current() -> bool:
             # Sign out removes the extension's copy at once (window side): a read that ends after that,
             # or after Quit, must not put it back
-            return (not self._closing_now() and gen == self.account_gen and self.api is api
+            return (not self._closing_now() and not self._round_stopped()
+                    and (not self._paused() or getattr(self, "_sync_now_while_paused", False))
+                    and gen == self.account_gen and self.api is api
                     and not auth.signed_out())
 
         try:
             path, n, changed = bookmarks.export(api, Path(self.settings.bookmarks_dir), current)
         except bookmarks.NotCurrent:
-            log.info("Safari bookmarks: signed out or quitting meanwhile; nothing written")
+            log.info("Safari bookmarks: stopped, signed out or quitting")
             return True  # (the rest of the round ends at its next check)
         except bookmarks.BookmarksUnavailable as exc:
             self._bookmarks_last = time.monotonic()  # tried; not again before the next interval
-            problems.append(str(exc))
+            self._bookmarks_problem = str(exc)
+            problems.append(self._bookmarks_problem)
             return True
         except Exception as exc:  # noqa: BLE001
+            self._bookmarks_last = 0.0
             return self._handle(exc, problems, t("Safari bookmarks"))
         self._bookmarks_last = time.monotonic()
+        self._bookmarks_problem = ""
         if changed:
-            self.log("info", t("Safari bookmarks: {n} saved for Firefox and Chrome", n=n), str(path), "bookmarks")
+            self.log("info", t("Safari bookmarks: {n} saved for Firefox, Chrome and Edge", n=count_text(n)),
+                     str(path), "bookmarks")
         return True
 
     def _run_notes(self, full: bool, problems: list[str]) -> bool:

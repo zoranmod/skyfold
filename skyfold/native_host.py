@@ -2,7 +2,7 @@
 
 The Skyfold Safari Bookmarks extension (Firefox, Chrome, Edge) asks for the bookmarks; the browser
 starts Skyfold.exe with its own arguments, and Skyfold answers on stdin/stdout with the bookmarks it
-last read from iCloud (the cache written next to "Safari Bookmarks.html"). This process never signs in
+last read from iCloud (a cache in Skyfold's private directory). This process never signs in
 and never touches iCloud: it only hands over what the running Skyfold already saved.
 
 Only the extensions named here may start it: the browsers check that against the host manifest, which
@@ -24,6 +24,7 @@ CHROME_ID = "jnjmklnljkebbfbhkcjjjfcmmppfpdel"  # from the public key in extensi
 STORE_IDS: tuple[str, ...] = ("ggcdepiimncfgfelhikkbjpdfikmfhdj",)  # Edge Add-ons (Store ID 0RDCK9PBJ2DZ)
 CHROMIUM_IDS = (CHROME_ID, *STORE_IDS)
 MAX_MESSAGE = 1024 * 1024  # browsers accept at most 1 MB from a host
+SAFE_SCHEMES = ("http://", "https://", "ftp://", "mailto:", "file:")
 BROWSERS = {  # registry places where each browser looks for hosts (current user)
     "firefox": r"Software\Mozilla\NativeMessagingHosts",
     "chrome": r"Software\Google\Chrome\NativeMessagingHosts",
@@ -90,7 +91,7 @@ def read_message(stream) -> dict | None:
         return None
     try:
         msg = json.loads(data.decode("utf-8"))
-    except (ValueError, UnicodeDecodeError):
+    except (ValueError, RecursionError):
         return None
     return msg if isinstance(msg, dict) else None
 
@@ -99,8 +100,31 @@ def write_message(stream, obj: dict) -> None:
     data = json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     if len(data) > MAX_MESSAGE:
         data = json.dumps({"ok": False, "error": "too-many"}).encode("utf-8")
-    stream.write(struct.pack("<I", len(data)) + data)
+    remaining = memoryview(struct.pack("<I", len(data)) + data)
+    while remaining:
+        written = stream.write(remaining)
+        if not written:
+            raise BrokenPipeError
+        remaining = remaining[written:]
     stream.flush()
+
+
+def _valid_tree(tree) -> bool:
+    """A broken cache is not a request to empty the browser folder."""
+    if not isinstance(tree, list):
+        return False
+    stack = list(tree)
+    while stack:
+        node = stack.pop()
+        if not isinstance(node, dict) or not isinstance(node.get("t"), str):
+            return False
+        if "c" in node:
+            if not isinstance(node["c"], list) or "u" in node:
+                return False
+            stack.extend(node["c"])
+        elif not isinstance(node.get("u"), str) or not node["u"].lower().startswith(SAFE_SCHEMES):
+            return False
+    return True
 
 
 def answer(msg: dict) -> dict:
@@ -120,7 +144,7 @@ def answer(msg: dict) -> dict:
         data = json.loads(cache_file().read_text(encoding="utf-8"))
     except FileNotFoundError:
         return {"ok": False, "error": "no-bookmarks"}  # Skyfold hasn't read them yet (or it's turned off)
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return {"ok": False, "error": "unreadable"}
     # The copy is handed out only to the Apple ID it was read for. A session can expire and someone
     # else sign in without Sign out ever being pressed: the copy of the earlier account may still be
@@ -134,7 +158,9 @@ def answer(msg: dict) -> dict:
         return {"ok": False, "error": "no-bookmarks"}
     if not owner or not isinstance(data, dict) or data.get("owner") != owner:
         return {"ok": False, "error": "no-bookmarks"}
-    return {"ok": True, "updated": data.get("updated"), "tree": data.get("tree", [])}
+    if not _valid_tree(data.get("tree")):
+        return {"ok": False, "error": "unreadable"}
+    return {"ok": True, "updated": data.get("updated"), "tree": data["tree"]}
 
 
 def serve(inp=None, out=None) -> int:
@@ -144,7 +170,10 @@ def serve(inp=None, out=None) -> int:
         msg = read_message(inp)
         if msg is None:
             return 0
-        write_message(out, answer(msg))
+        try:
+            write_message(out, answer(msg))
+        except BrokenPipeError:
+            return 0
 
 
 # registration -------------------------------------------------------------------------
