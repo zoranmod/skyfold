@@ -1,34 +1,42 @@
 # Edge Add-ons: submitting "Skyfold – Safari Bookmarks"
 
-Package to upload: `dist/extension/skyfold-safari-bookmarks-store-1.0.0.zip` (made by `python extension/build.py`;
-the store version has no development `key`, the store gives the extension its own id).
+Build with `python extension/build.py`. The Edge package is
+`dist/extension/skyfold-safari-bookmarks-store-<version>.zip`. It has no development `key`.
+The store assigns its own ID. The portable app and the browser extension update separately.
+Before submitting a package update, check the published version and
+[increase the extension's manifest version](https://learn.microsoft.com/en-us/microsoft-edge/extensions-chromium/publish/update-extension).
+Only submit the store package from the reviewed extension source.
 
 Images (this folder): `logo-300x300.png`, `screenshot-1280x800.png`.
 Privacy policy URL: https://github.com/zoranmod/skyfold/blob/main/extension/PRIVACY.md
+
+After building, run `node packaging/edge/store-shot.cjs` from the repository root to refresh the two
+preview images. This optional step uses a development copy of `playwright-core` with bundled Chromium.
+It renders the packaged popup as a local page with sample counts, offline and without loading an extension.
 
 ## Store listing (English)
 
 **Name:** Skyfold – Safari Bookmarks
 
 **Short description** (shown in search):
-Your Safari bookmarks from iPhone, iPad and Mac in Edge, kept up to date in a "Safari Bookmarks" folder. Works with the free Skyfold app for Windows.
+See your Safari bookmarks in Edge. One-way updates from the free, portable Skyfold app for Windows.
 
 **Description:**
 Use Safari on your iPhone, iPad or Mac and Edge on Windows? This extension shows your Safari bookmarks in Edge, in a "Safari Bookmarks" folder under Other favorites, with the same folders and the same order as in Safari.
 
-It stays up to date by itself: every 30 minutes, when Edge starts, and when you click "Update now". No exporting, no importing, no duplicates.
+The extension checks the copy on this PC every 30 minutes, when Edge starts and when you click "Update now". For the latest changes, choose "Sync now" in Skyfold first. You can see both times in the extension.
 
 How it works
 • The free, open-source Skyfold app for Windows reads your Safari bookmarks from your own iCloud account (read-only).
 • This extension gets them from Skyfold on your PC through the browser's native messaging. It never connects to the internet.
-• It only manages its own "Safari Bookmarks" folder; your other favorites are never touched.
+• It manages only the "Safari Bookmarks" folder it creates.
 
 Requirements
-• Skyfold for Windows, 1.0.13 or later: https://github.com/zoranmod/skyfold
-• In Skyfold: Settings → Notes → Safari bookmarks turned on.
+• The portable version of Skyfold for Windows from https://github.com/zoranmod/skyfold. The Microsoft Store edition supports HTML import instead.
+• In Skyfold, turn on Settings → Bookmarks → Safari bookmarks and choose "Sync now".
 
 Good to know
-• One-way: Safari → Edge. The folder is replaced when your Safari bookmarks change, so add your own favorites elsewhere.
+• Changes in Edge do not go back to Safari. When Safari changes, the extension replaces everything inside its folder. Keep your own favorites outside it.
 • The Reading List and tab groups are left out.
 • Not affiliated with Apple. Safari, iCloud, iPhone, iPad and Mac are trademarks of Apple Inc.
 
@@ -43,11 +51,11 @@ This extension needs the companion desktop app Skyfold (open source, https://git
 Permissions:
 - bookmarks: to create and update its own "Safari Bookmarks" folder (only that folder is changed).
 - nativeMessaging: to receive the bookmarks from the Skyfold app on the same PC.
-- storage: to remember the id of its folder and when it last updated.
+- storage: to remember its folder ID, a fingerprint of the last copy, the count, timestamps and status.
 - alarms: to refresh every 30 minutes.
 
-Testing without an Apple account: the Skyfold app answers from a local cache file. To test, install Skyfold, then put a file %LOCALAPPDATA%\Skyfold\safari-bookmarks.json with the content
-{"updated":"2026-11-18T10:00:00+00:00","tree":[{"t":"Favorites","c":[{"t":"Example","u":"https://example.com/"}]}]}
-and turn on Settings → Notes → Safari bookmarks so Skyfold registers the native host. Then click the extension's "Update now".
+To check the setup message without an Apple account, use a fresh Edge profile on a test PC without the native host. Choose "Update now". The extension should explain that Skyfold needs setting up. It should create no folder.
+
+For a live one-way check, use a separate test account and disposable browser profile. Use portable Skyfold, enable Settings → Bookmarks → Safari bookmarks, run "Sync now" and choose "Update now" in Edge. Look under Other favorites. Do not edit or replace any Skyfold cache file. The desktop app checks the account that owns the saved copy.
 
 Source code of the extension: https://github.com/zoranmod/skyfold/tree/main/extension

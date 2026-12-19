@@ -1,5 +1,5 @@
 <!doctype html>
-<html><head><meta charset="utf-8">
+<html lang="en"><head><meta charset="utf-8"><title>Skyfold · Safari Bookmarks in Edge</title>
 <style>
   * { box-sizing: border-box; }
   body { margin: 0; width: 1280px; height: 800px; overflow: hidden; background: linear-gradient(135deg,#eaf1fd,#f7f9fc);
@@ -22,20 +22,18 @@
   .item.on { background: #3c3d41; }
   .item .arrow { margin-left: auto; opacity: .7; }
   .ico { width: 16px; height: 16px; border-radius: 3px; flex: none; }
-  .folder { width: 16px; height: 13px; border: 1.6px solid #c5c8cc; border-radius: 2px; flex: none; }
-  .popup { position: absolute; right: 24px; bottom: 26px; width: 300px; background: #191e25; border-radius: 10px;
-           padding: 16px; box-shadow: 0 12px 30px #0008; }
-  .popup h3 { margin: 0; font-size: 16px; } .popup .sub { color: #b0bac7; font-size: 12px; margin: 2px 0 12px; }
-  .popup .box { background: #222932; border-radius: 9px; padding: 10px 12px; font-size: 13px; margin-bottom: 12px; }
-  .popup button { width: 100%; padding: 9px; border: 0; border-radius: 8px; background: #99c2ff; color: #10223b; font-weight: 600; font: inherit; }
+  .folder { width: 16px; height: 13px; background: currentColor; opacity: .84; flex: none;
+            clip-path: polygon(0 0, 38% 0, 52% 19%, 100% 19%, 100% 100%, 0 100%); }
+  .popup { position: absolute; right: 24px; bottom: 26px; border-radius: 10px; box-shadow: 0 12px 30px #0008; }
 </style></head>
 <body>
 <div class="head">
   <div class="brand"><img src="../../extension/icons/128.png" alt=""><b>Skyfold</b></div>
-  <h1>Your Safari bookmarks, in Edge.</h1>
-  <p>The bookmarks from your iPhone, iPad and Mac appear in a “Safari Bookmarks” folder, with the same folders and order as in Safari.</p>
-  <p>They stay up to date by themselves. No importing, no duplicates.</p>
-  <span class="pill">Read-only</span><span class="pill">Works with the free Skyfold app</span><span class="pill">Open source</span>
+  <h1>Your Safari bookmarks in Edge</h1>
+  <p>Find <strong>Safari Bookmarks</strong> under Other favorites. Your folders keep their Safari order.</p>
+  <p>Every 30 minutes, the extension checks the copy Skyfold saved on this PC.</p>
+  <p>Changes in Edge do not go back to Safari. Keep your own favorites outside this folder.</p>
+  <span class="pill">Free and open source</span><span class="pill">Requires portable Skyfold</span>
 </div>
 <div class="win">
   <div class="bar"><span class="fav">Travel</span><span class="fav">Recipes</span><span style="margin-left:auto" class="fav on"><span class="folder"></span>Other favorites</span></div>
@@ -56,10 +54,6 @@
     <div class="item"><span class="folder"></span>Cooking<span class="arrow">›</span></div>
     <div class="item"><span class="ico" style="background:#8b5cf6"></span>Music</div>
   </div>
-  <div class="popup">
-    <h3>Safari Bookmarks</h3><div class="sub">From iCloud, through the Skyfold app</div>
-    <div class="box">48 bookmarks<br>Read from iCloud: today, 09:30<br>Checked: today, 09:41</div>
-    <button>Update now</button>
-  </div>
+  <img class="popup" src="popup-sample.png" alt="Skyfold shows when it read iCloud and when Edge checked the folder.">
 </div>
 </body></html>
