@@ -29,7 +29,7 @@ import time
 from contextlib import contextmanager
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from collections.abc import Callable
-from dataclasses import asdict, dataclass, field, replace
+from dataclasses import dataclass, field, fields, replace
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 
@@ -248,6 +248,32 @@ class Local:
     mtime: float
 
 
+def _cache_items(file: Path, account: str, root: Path | None = None) -> list[dict]:
+    """A cache is optional. On a different account or any bad row require a fresh listing."""
+    try:
+        data = json.loads(file.read_text(encoding="utf-8"))
+        if (not isinstance(data, dict) or data.get("account", "") != account
+                or (root is not None and data.get("root") != str(root))):
+            return []
+        items = data.get("items")
+        if not isinstance(items, list):
+            return []
+        seen = set()
+        for row in items:
+            if not isinstance(row, dict):
+                return []
+            path = row.get("path")
+            if (not isinstance(path, str) or path in seen or "\\" in path or "\x00" in path
+                    or (path and any(p in ("", ".", "..") or p[1:2] == ":" for p in path.split("/")))
+                    or type(row.get("is_dir")) is not bool or (not path and not row["is_dir"])
+                    or type(row.get("size", 0)) is not int or not -1 <= row.get("size", 0) < 2**63):
+                return []
+            seen.add(path)
+        return items
+    except (OSError, ValueError, RecursionError):
+        return []
+
+
 class DriveSyncer:
     # The worker clears cancel_flag itself when it decides to start a pass, under the same lock a Stop
     # takes: run() clearing it would undo a Stop pressed in between (and that pass would run to the end).
@@ -255,7 +281,7 @@ class DriveSyncer:
 
     def __init__(self, state: DriveState, remote: DriveRemote, root: Path, delete_threshold: int,
                  cb: Callbacks | None = None, delete_pc_to_cloud: bool = True,
-                 delete_cloud_to_pc: bool = True, cache_file: Path | None = None) -> None:
+                 delete_cloud_to_pc: bool = True, cache_file: Path | None = None, account: str = "") -> None:
         self.state = state
         self.remote = remote
         self.root = root
@@ -288,21 +314,34 @@ class DriveSyncer:
         self.side_gen = {"cloud": self.question_gen, "pc": self.question_gen}
         self._unanswered: dict[str, set[str]] = {}
         self.own_paths: dict[str, float] = {}
+        self._next_own_prune = 0.0
         self.cache: dict[str, DriveItem] = {}  # iCloud tree as of the last read
-        self.account = ""  # short fingerprint of the Apple ID this folder belongs to (set by the worker)
+        self.account = account  # short fingerprint of the Apple ID this folder belongs to
         self._prev: dict[str, DriveItem] = {}
         self.cache_file = cache_file  # kept on disk so quick passes work right after a restart
         self._load_cache()
 
     def _load_cache(self) -> None:
-        if not self.cache_file or not self.cache_file.exists():
+        if not self.cache_file:
+            return
+        rows = _cache_items(self.cache_file, self.account, self.root)
+        if not rows:
             return
         try:
-            raw = json.loads(self.cache_file.read_text(encoding="utf-8"))
-            if raw.get("root") == str(self.root):
-                self.cache = {d["path"]: DriveItem(**d) for d in raw["items"]}
-                self._saved_cache = self._cache_shape()
-        except (OSError, ValueError, KeyError, TypeError):
+            items = {}
+            for row in rows:
+                item = DriveItem(**row)
+                if (not isinstance(item.drivewsid, str) or not item.drivewsid
+                        or not isinstance(item.docwsid, str) or not isinstance(item.zone, str)
+                        or any(x is not None and not isinstance(x, str)
+                               for x in (item.etag, item.owner, item.item_id))
+                        or (item.share_id is not None and not isinstance(item.share_id, dict))
+                        or (item.mtime is not None and type(item.mtime) not in (float, int))):
+                    return
+                items[item.path] = item
+            self.cache = items
+            self._saved_cache = self._cache_shape()
+        except (ValueError, TypeError, RecursionError):
             self.cache = {}
 
     def _cache_shape(self) -> dict[str, tuple]:
@@ -318,8 +357,10 @@ class DriveSyncer:
         if shape == getattr(self, "_saved_cache", None):
             return  # nothing changed since it was written (a quick check of a quiet folder)
         try:
-            save_text(self.cache_file, json.dumps({"root": str(self.root),
-                                                   "items": [asdict(i) for i in self.cache.values()]}))
+            # No deep copy for each row: the sync thread owns the tree during serialization.
+            names = tuple(f.name for f in fields(DriveItem))
+            rows = [{n: getattr(i, n) for n in names} for i in self.cache.values()]
+            save_text(self.cache_file, json.dumps({"root": str(self.root), "account": self.account, "items": rows}))
             self._saved_cache = shape
         except OSError as exc:
             log.warning("Could not save Drive cache: %s", exc)
@@ -335,8 +376,9 @@ class DriveSyncer:
         reads the table while another thread adds to it.)"""
         now = time.monotonic()
         with self._own_lock:
-            if len(self.own_paths) > 2000:
-                self.own_paths = {k: v for k, v in list(self.own_paths.items()) if now - v < 10}
+            if len(self.own_paths) > 2000 and now >= self._next_own_prune:
+                self.own_paths = {k: v for k, v in self.own_paths.items() if now - v < 10}
+                self._next_own_prune = now + 1
             self.own_paths[str(p).lower()] = now
 
     def is_own_path(self, p: str) -> bool:
@@ -2920,13 +2962,12 @@ class DriveSyncer:
                 return send(path, parent, False)
 
             pool = ThreadPoolExecutor(UPLOAD_WORKERS)
-            futures = {pool.submit(send_new, path, parent): path for path, parent in fresh}
-            taken: set = set()
+            todo = iter(fresh)
+            futures = {}
 
             def take(f) -> None:
                 """A finished upload's outcome, on this thread. A network failure stops the batch."""
-                taken.add(f)
-                path = futures[f]
+                path = futures.pop(f)
                 with lock:
                     finished[0] += 1
                 try:
@@ -2943,28 +2984,35 @@ class DriveSyncer:
                     recorded(path, local[path], got)
 
             try:
-                waiting = set(futures)
-                while waiting:
-                    done, waiting = wait(waiting, timeout=0.5, return_when=FIRST_COMPLETED)
+                # Bound both the waiting set and the number of confirmations that can get
+                # ahead of SQLite. Repeatedly waiting on the entire library is quadratic.
+                while True:
+                    self._check_cancel()
+                    while len(futures) < UPLOAD_WORKERS and not self._stopped():
+                        job = next(todo, None)
+                        if job is None:
+                            break
+                        path, parent = job
+                        futures[pool.submit(send_new, path, parent)] = path
+                    if not futures:
+                        self._check_cancel()
+                        break
+                    done, _ = wait(futures, timeout=0.5, return_when=FIRST_COMPLETED)
                     for f in done:
                         take(f)
                     show()
-                    if self._stopped():
-                        abort.set()
-                        raise Cancelled()
             except BaseException:
                 abort.set()  # the uploads still running stop at their next piece, unregistered
-                pool.shutdown(wait=True, cancel_futures=True)
-                # ones iCloud confirmed meanwhile are written down all the same
-                for f in futures:
-                    if f not in taken and f.done() and not f.cancelled() and f.exception() is None:
-                        try:
-                            recorded(futures[f], local[futures[f]], f.result())
-                        except Exception:  # noqa: BLE001
-                            pass
                 raise
             finally:
                 pool.shutdown(wait=True, cancel_futures=True)
+                # After an interruption, still record every file confirmed by iCloud.
+                for f, path in futures.items():
+                    if not f.cancelled() and f.exception() is None:
+                        try:
+                            recorded(path, local[path], f.result())
+                        except Exception as exc:  # keep the original failure and drain the others
+                            log.warning("Could not record a confirmed Drive upload: %s", brief(exc))
 
         # replacements: one at a time
         for path, parent, existing in replacing:
@@ -3127,21 +3175,17 @@ def in_scope(path: str, is_dir: bool, folders: list[str] | None) -> bool:
     return DriveSelection(folders).includes(path, is_dir)
 
 
-def folder_sizes(cache_file: Path) -> dict[str, tuple[int, int]]:
+def folder_sizes(cache_file: Path, account: str = "") -> dict[str, tuple[int, int]]:
     """(files, bytes) per folder from the last full Drive read, for the folder chooser."""
-    try:
-        items = json.loads(cache_file.read_text(encoding="utf-8")).get("items", [])
-    except (OSError, ValueError, AttributeError):
-        return {}
     out: dict[str, list[int]] = {}
-    for it in items:
-        if it.get("is_dir"):
+    for it in _cache_items(cache_file, account):
+        if it["is_dir"]:
             continue
-        parts = str(it.get("path", "")).split("/")[:-1]
+        parts = it["path"].split("/")[:-1]
         for i in range(1, len(parts) + 1):
             acc = out.setdefault("/".join(parts[:i]), [0, 0])
             acc[0] += 1
-            acc[1] += int(it.get("size") or 0)
+            acc[1] += max(0, it.get("size", 0))
     return {k: (v[0], v[1]) for k, v in out.items()}
 
 

@@ -1951,14 +1951,17 @@ class SettingsDialog(_Dialog):
             self.folders_text.setText(t("{n} chosen: {names}", n=len(f), names=names))
 
     def _choose_folders(self) -> bool:
-        if self.get_api() is None:
+        api = self.get_api()
+        if api is None:
             inform(self, t("iCloud Drive"), t("Sign in first."))
             return False
         from ..config import STATE_DB
         from ..drive_engine import folder_sizes
+        from ..state import account_key
 
-        dlg = DriveFoldersDialog(self.drive_folders, self.c, self.get_api,
-                                 folder_sizes(STATE_DB.parent / "drive_cache.json"))
+        owner = str(getattr(api, "account_name", "") or self.s.apple_id or "")
+        sizes = folder_sizes(STATE_DB.parent / "drive_cache.json", account=account_key(owner)) if owner else {}
+        dlg = DriveFoldersDialog(self.drive_folders, self.c, self.get_api, sizes)
         if dlg.exec() != QDialog.Accepted:
             return False
         self.drive_folders = dlg.selection()

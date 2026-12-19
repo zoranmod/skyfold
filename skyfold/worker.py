@@ -251,11 +251,14 @@ class SyncWorker(QObject):
         if self._open_storage():
             self.restore_session()
 
-    def _storage_error(self, exc: Exception, service: str = "app") -> None:
+    def _storage_error(self, exc: Exception, service: str = "app", *, drive_problems: list[str] | None = None) -> None:
         # Bypass self.log: writing the error to the same database can fail again.
         log.error("Sync database unavailable (%s): %s", service, brief(exc))
-        self._set_state("error", t("Can't access the sync database. Check free disk space and try Sync now."),
-                        service)
+        message = t("Can't access the sync database. Check free disk space and try Sync now.")
+        if drive_problems is not None:
+            drive_problems.append(message)  # _drive_passes publishes it after checking the session
+        else:
+            self._set_state("error", message, service)
 
     def _open_storage(self) -> bool:
         try:
@@ -565,17 +568,16 @@ class SyncWorker(QObject):
             if self.drive is not None:
                 self.drive.cancel_flag.set()
             bridge = _Bridge(self, "drive")
+            # Check ownership before reading the saved tree, using the session actually in use.
+            owner = str(getattr(self.api, "account_name", "") or s.apple_id or "")
             self.drive = DriveSyncer(self.drive_state.for_sync(), ICloudDrive(self.api), Path(s.drive_dir),
-                                     s.delete_threshold, bridge,
+                                     s.delete_threshold, bridge, account=account_key(owner) if owner else "",
                                      cache_file=STATE_DB.parent / "drive_cache.json")
             import weakref
 
             bridge.source = source = weakref.ref(self.drive)
             self.drive.on_pending = lambda cloud, pc: self._drivePendingSeen.emit(cloud, pc, source())
             self.drive.cancel_cleared_by_caller = True  # (cleared in _drive_passes, under _drive_lock)
-            # whose Drive this is comes from the session actually in use, not from the settings
-            owner = str(getattr(self.api, "account_name", "") or s.apple_id or "")
-            self.drive.account = account_key(owner) if owner else ""
             self._drive_last = 0.0
         self.drive.delete_threshold = s.delete_threshold
         self.drive.folders = list(s.drive_folders) if s.drive_folders is not None else None
@@ -1073,7 +1075,9 @@ class SyncWorker(QObject):
         if isinstance(exc, sqlite3.Error):
             if svc == "drive":
                 self._drive_last = 0.0
-            self._storage_error(exc, svc)
+                self._storage_error(exc, svc, drive_problems=problems)
+            else:
+                self._storage_error(exc, svc)
             return False
         if not isinstance(exc, Cancelled) and self._stop_requested(service):
             # Quitting or pausing cut the pass short (e.g. Python refuses new work while shutting
