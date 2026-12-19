@@ -400,10 +400,13 @@ def commit_login(api: Any) -> None:
     """The user's sign-in is complete and accepted: it becomes the one in use."""
     global _SIGNED_OUT_NOW
     with _SAVE_LOCK:
-        _SIGNED_OUT_NOW = False
         SIGNED_OUT.unlink(missing_ok=True)
+        _SIGNED_OUT_NOW = False
         make_current(api)
-        _remove_other_sessions(api)
+        try:
+            _remove_other_sessions(api)
+        except OSError as exc:
+            log.warning("Couldn't list old session files: %s", type(exc).__name__)
 
 
 def _remove_other_sessions(api: Any) -> None:

@@ -665,7 +665,7 @@ class Controller(QObject):
                 self.open_update()
             elif self.settings.update_told != rel.version:  # told once per version
                 self.settings.update_told = rel.version
-                self.settings.save()
+                Controller._save_or_retry(self)
                 self._show_notice(t("Update available"),
                                   t("Skyfold {version} is available. Click to see what's new.", version=rel.version),
                                   icon="download", actions=("update",),
@@ -867,7 +867,7 @@ class Controller(QObject):
         self.worker.set_paused(self.settings.paused)  # at once: the settings reach the worker later
         if self.settings.paused:
             self.worker.cancel()  # thread-safe; the worker thread may be busy for a long time
-        self.settings.save()
+        Controller._save_or_retry(self)
         self.flyout.set_paused(self.settings.paused)
         self._sync_pause_label()
         self.req.applySettings.emit(self.settings.copy(), False, False)
@@ -931,9 +931,33 @@ class Controller(QObject):
 
         def commit(api, apple_id: str) -> None:
             _RedactEmails.remember(apple_id)
-            if apple_id.lower() != (self.settings.apple_id or "").lower():
-                _close_stale_settings(self)  # it shows the other account's settings
-            if self.settings.apple_id and apple_id.lower() != self.settings.apple_id.lower():
+            previous = self.settings
+            changed = apple_id.lower() != (previous.apple_id or "").lower()
+            switching = bool(previous.apple_id) and changed
+            candidate = previous.copy()
+            candidate.apple_id = apple_id
+            if switching:
+                candidate.drive_enabled = False
+                candidate.notes_enabled = False
+                candidate.photos_upload = False
+                candidate.photos_dir_confirmed = False
+            # A full disk or a busy settings file must not reset the old account's database,
+            # clear its session or publish the new account in just one part of the app.
+            candidate.save()
+            try:
+                auth.commit_login(api)
+            except Exception:
+                if candidate != previous:
+                    try:
+                        previous.save()
+                    except OSError as exc:
+                        log.error("Could not restore the previous settings: %s", type(exc).__name__)
+                raise
+            self.worker.cancel()
+            self.settings = candidate
+            if changed:
+                _close_stale_settings(self)
+            if switching:
                 Controller._drop_bookmarks_copy(self)  # the other account's bookmarks: never this one's
                 notices = getattr(self, "notices", None)
                 if notices is not None:
@@ -941,25 +965,15 @@ class Controller(QObject):
                 toasts = getattr(self, "toasts", None)
                 if toasts is not None:
                     toasts.close_all()
-                turned_off = [t("Photos")] + [name for on, name in ((self.settings.drive_enabled, t("iCloud Drive")),
-                                                                    (self.settings.notes_enabled, t("Notes"))) if on]
-                self.settings.drive_enabled = False
-                self.settings.notes_enabled = False
-                # a photos folder belongs to one Apple ID: the new one chooses its own
-                self.settings.photos_upload = False
-                self.settings.photos_dir_confirmed = False
-                self.req.applySettings.emit(self.settings.copy(), True, False)  # new account → fresh state
+                turned_off = [t("Photos")] + [name for on, name in ((previous.drive_enabled, t("iCloud Drive")),
+                                                                    (previous.notes_enabled, t("Notes"))) if on]
                 if turned_off:
                     show, text = inform, t("You signed in with another Apple ID. Turned off: {services}. Their folders "
                                            "hold the other account's files; choose a new, empty folder in Settings to "
                                            "turn them on again.", services=", ".join(turned_off))
                     QTimer.singleShot(300, lambda: show(None, APP_NAME, text))
-            auth.commit_login(api)  # the old session must not overwrite this one on disk
-            self.worker.cancel()  # so the worker switches to the new sign-in now, not after a long pass
-            self.settings.apple_id = apple_id
-            self.settings.save()
             self._login_api = api  # publish only after the session/settings have been saved
-            self.req.applySettings.emit(self.settings.copy(), False, False)
+            self.req.applySettings.emit(self.settings.copy(), switching, switching)
             self.req.setApi.emit(api)
             self.flyout.set_account(apple_id)
             if getattr(self, "_find_my_after_login", False):
@@ -1031,11 +1045,7 @@ class Controller(QObject):
             tray_changed = new.tray_icon != self.settings.tray_icon
             language_changed = new.language != self.settings.language
             self.settings = new
-            try:
-                self.settings.save()
-            except OSError as exc:  # (an antivirus or indexer holding settings.json for a moment)
-                log.warning("Settings could not be saved: %s", exc)
-                QTimer.singleShot(1500, self._save_settings_again)
+            saved_to_disk = Controller._save_or_retry(self)
             self.req.applySettings.emit(self.settings.copy(), dlg.reset_state, dlg.reset_drive)
             # The download limit at once, also during a long pass (the worker applies the rest after it):
             # a plain number the transfers read, as worker.cancel() is called from here too.
@@ -1052,7 +1062,7 @@ class Controller(QObject):
             icons.TRAY_STYLE = self.settings.tray_icon
             if tray_changed and not theme_changed:  # (a theme change draws the tray icon again by itself)
                 self._on_state(self.state, self.flyout.state_text)
-            if self.settings.notifications and self.settings.notification_style != "windows":
+            if saved_to_disk and self.settings.notifications and self.settings.notification_style != "windows":
                 self.toasts.saved(self.c)  # a quiet "Saved" (D18): Settings applies every change at once
             if language_changed:
                 # labels are built once at start-up, so another language needs a fresh start: offered now
@@ -1063,9 +1073,25 @@ class Controller(QObject):
         dlg.restoreExcluded.connect(lambda: self.req.restoreExcluded.emit())
         self._show_dialog("settings", dlg)
 
+    def _save_or_retry(self) -> bool:
+        """Apply immediately in this run. Coalesce failed writes into one retry of the latest values."""
+        try:
+            self.settings.save()
+        except OSError as exc:
+            log.warning("Settings could not be saved: %s", exc)
+            if not getattr(self, "_settings_retry_pending", False):
+                self._settings_retry_pending = True
+                QTimer.singleShot(1500, self._save_settings_again)
+            return False
+        self._settings_retry_pending = False
+        return True
+
     def _save_settings_again(self) -> None:
         """settings.json could not be written a moment ago: once more, and the user is told if it still fails
         (the change is in use now, but would be gone at the next start)."""
+        if not self._settings_retry_pending:
+            return
+        self._settings_retry_pending = False
         try:
             self.settings.save()
         except OSError as exc:
@@ -1273,10 +1299,18 @@ class Controller(QObject):
         dlg = FolderSetupDialog(self.settings.photos_dir, self.c)
 
         def chosen() -> None:
-            self.settings.photos_dir = dlg.chosen_path()
-            self.settings.folder_structure = dlg.chosen_layout()
-            self.settings.photos_dir_confirmed = True
-            self.settings.save()
+            candidate = self.settings.copy()
+            candidate.photos_dir = dlg.chosen_path()
+            candidate.folder_structure = dlg.chosen_layout()
+            candidate.photos_dir_confirmed = True
+            try:
+                candidate.save()
+            except OSError as exc:
+                warn(None, APP_NAME, t("The photos folder could not be saved. Sync has not started. "
+                                       "Please try again.\n\n{error}", error=exc))
+                QTimer.singleShot(0, dlg, dlg.show)
+                return
+            self.settings = candidate
             self.req.applySettings.emit(self.settings.copy(), False, False)
             if not self.settings.apple_id:
                 self._first_run_login = (dlg.size(), dlg.pos())  # signing in takes this window's place
