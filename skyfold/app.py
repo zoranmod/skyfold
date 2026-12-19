@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+import sqlite3
 import sys
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
@@ -277,7 +278,12 @@ def _may_read_library(controller) -> bool:
     """A remembered email is also present after Sign out. It alone never unlocks local data."""
     apple_id = getattr(controller.settings, "apple_id", "")
     state = controller.worker.state
-    return bool(apple_id and not auth.signed_out() and state is not None and state.belongs_to(apple_id))
+    if getattr(controller.worker, "_settings_waiting", None):
+        return False
+    try:
+        return bool(apple_id and not auth.signed_out() and state is not None and state.belongs_to(apple_id))
+    except sqlite3.Error:
+        return False  # the owner cannot be verified while the database is unavailable
 
 
 def _load_icloud_library() -> None:
@@ -757,7 +763,10 @@ class Controller(QObject):
         if not self.settings.notes_enabled or state is None or not _may_read_library(self):
             return None  # after Sign out the notes stay in their folder, but Skyfold doesn't show them
         root = Path(self.settings.notes_dir)
-        last = state.get("root")
+        try:
+            last = state.get("root")
+        except sqlite3.Error:
+            return None
         if last is not None and Path(last) != root:
             return None  # the list is still of another Notes folder (until the next sync)
         return state, root
@@ -790,9 +799,24 @@ class Controller(QObject):
 
     def _photos_source(self):
         """(photos database, photos folder) for the Photos window, or None when nobody is signed in."""
-        if not _may_read_library(self):
+        if not _may_read_library(self) or not self.settings.photos_dir_confirmed:
             return None
-        return self.worker.state, Path(self.settings.photos_dir)
+        root = Path(self.settings.photos_dir)
+        # Settings is applied on the UI thread first, the worker may still be
+        # finishing a sync of the old folder. A different volume may also be mounted.
+        if root != Path(self.worker.settings.photos_dir) or not self.worker.settings.photos_dir_confirmed:
+            return None
+        from .engine import photo_owner
+        from .state import account_key
+
+        state = self.worker.state
+        try:
+            library = state.get("library")
+        except sqlite3.Error:
+            return None
+        if library is None or photo_owner(root) != (account_key(self.settings.apple_id), library):
+            return None
+        return state, root
 
     def open_photos_or_folder(self) -> None:
         """The tray menu's Photos: the Photos window, or the photos folder if it was switched off."""

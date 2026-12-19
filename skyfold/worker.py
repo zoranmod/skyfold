@@ -10,6 +10,7 @@ from __future__ import annotations
 import copy
 import logging
 import os
+import sqlite3
 import threading
 import time
 from datetime import datetime
@@ -187,6 +188,9 @@ class SyncWorker(QObject):
         THROTTLE.rate = max(0, int(self.settings.speed_limit_mb or 0)) * 1_000_000
         _apply_upload_buffer(self.settings)
         self.state: State | None = None
+        self._open_failed = False
+        self._history_failed = False
+        self._settings_waiting: tuple[Settings, bool, bool] | None = None
         self.drive_state: DriveState | None = None
         self.api: Any = None
         self.syncer: Syncer | None = None
@@ -230,13 +234,8 @@ class SyncWorker(QObject):
     def start(self) -> None:
         if self._closing_now():
             return
-        self.state = State(STATE_DB)
-        self.drive_state = DriveState(STATE_DB)
-        self.notes_state = NotesState(STATE_DB)
-        st = self.state.stats()
-        log.info("Sync database %s: %d photos, %d videos tracked; %d notes; %d Drive items",
-                 STATE_DB, st["photos"], st["videos"], self.notes_state.count(),
-                 self.drive_state.stats()["files"])
+        # Keep the poll and Sync now available even when the database is temporarily
+        # locked. Retrying must not wire any timer or signal a second time.
         self.poll = QTimer(self)
         self.poll.timeout.connect(lambda: self.sync_now(False))
         self.debounce = _QuietTimer(self, lambda: self.sync_now(False))
@@ -245,15 +244,50 @@ class SyncWorker(QObject):
         self._driveChange.connect(self.drive_debounce.start)
         self._authLost.connect(self._on_auth_lost, Qt.QueuedConnection)  # after the current cycle
         self._drivePendingSeen.connect(self._on_drive_pending, Qt.QueuedConnection)
-        if self._closing_now():
-            return  # Quit came while the database was being opened
         self._apply_timers()
+        if self._open_storage():
+            self.restore_session()
+
+    def _storage_error(self, exc: Exception, service: str = "app") -> None:
+        # Bypass self.log: writing the error to the same database can fail again.
+        log.error("Sync database unavailable (%s): %s", service, brief(exc))
+        self._set_state("error", t("Can't access the sync database. Check free disk space and try Sync now."),
+                        service)
+
+    def _open_storage(self) -> bool:
+        try:
+            photos, drive, notes = State(STATE_DB), DriveState(STATE_DB), NotesState(STATE_DB)
+            st = photos.stats()
+            log.info("Sync database %s: %d photos, %d videos tracked; %d notes; %d Drive items",
+                     STATE_DB, st["photos"], st["videos"], notes.count(), drive.stats()["files"])
+            if self._closing_now():
+                return False
+            self.state, self.drive_state, self.notes_state = photos, drive, notes
+            self._emit_stats()
+            if self._history_is_this_accounts():
+                for ts, kind, text, target, area, pass_id in reversed(self.state.recent_activity(40)):
+                    self.activity.emit(ts, kind, text, target, area, pass_id)
+        except (sqlite3.Error, OSError) as exc:
+            self.state = self.drive_state = self.notes_state = None
+            self._open_failed = True
+            self._storage_error(exc)
+            return False
+        self._open_failed = False
         self._ensure_watchers()
-        self._emit_stats()
-        if self._history_is_this_accounts():
-            for ts, kind, text, target, area, pass_id in reversed(self.state.recent_activity(40)):
-                self.activity.emit(ts, kind, text, target, area, pass_id)
-        self.restore_session()
+        return True
+
+    def _storage_ready(self) -> bool:
+        if self._open_failed and not self._open_storage():
+            return False
+        if self._settings_waiting is not None:
+            self._try_settings(*self._settings_waiting, retry=True)
+        return self._settings_waiting is None
+
+    def _storage_interrupted(self, exc: Exception) -> None:
+        """An incomplete account or folder transition cannot use the old engines."""
+        self._forget_account_views()
+        self.api = self.syncer = self.notes = None
+        self._storage_error(exc)
 
     @Slot()
     def shutdown(self) -> None:
@@ -349,7 +383,13 @@ class SyncWorker(QObject):
         if on_drive and not area:
             area = "drive"
         if self.state:
-            self.state.log_activity(ts, kind, text, target, area, pass_id, count)
+            try:
+                self.state.log_activity(ts, kind, text, target, area, pass_id, count)
+                self._history_failed = False
+            except sqlite3.Error as exc:
+                if not self._history_failed:
+                    log.warning("Could not save activity history: %s", brief(exc))
+                    self._history_failed = True
         self.activity.emit(ts, kind, text, target, area, pass_id)
         log.info("[%s] %s", kind, text)
 
@@ -423,9 +463,23 @@ class SyncWorker(QObject):
 
     @Slot(object)
     def set_api(self, api: Any) -> None:
+        if not self._storage_ready():
+            return
         self._serialize_requests(api)
         auth.make_current(api)
-        self._check_account()
+        try:
+            self._check_account()
+            self._prepare_services(api)
+        except sqlite3.Error as exc:
+            self._storage_interrupted(exc)
+            return
+        self.accountChanged.emit(self.settings.apple_id)
+        if self.settings.paused:
+            self._set_state("paused", t("Syncing is paused."))
+        else:
+            self.sync_now(False)
+
+    def _prepare_services(self, api: Any) -> None:
         self.api = api
         for old in (self.drive, self.notes):  # they hold the previous session
             if old is not None:
@@ -438,11 +492,6 @@ class SyncWorker(QObject):
         self.syncer = Syncer(self.state, ICloudRemote(api), self.settings, _Bridge(self, area="photos"))
         self._make_drive()
         self._make_notes()
-        self.accountChanged.emit(self.settings.apple_id)
-        if self.settings.paused:
-            self._set_state("paused", t("Syncing is paused."))
-        else:
-            self.sync_now(False)
 
     def _history_is_this_accounts(self) -> bool:
         """Whether the saved activity was written for the Apple ID in the settings (shown at start-up
@@ -568,6 +617,33 @@ class SyncWorker(QObject):
     # settings ---------------------------------------------------------------
     @Slot(object, bool, bool)
     def apply_settings(self, settings: Settings, reset_state: bool, reset_drive: bool = False) -> None:
+        if self._settings_waiting is not None:
+            # The newest choices win, but an unfinished reset is still required.
+            _, photos, drive = self._settings_waiting
+            reset_state |= photos
+            reset_drive |= drive
+        self._try_settings(settings, reset_state, reset_drive, retry=False)
+
+    def _try_settings(self, settings: Settings, reset_state: bool, reset_drive: bool, *, retry: bool) -> None:
+        if self._open_failed and not self._open_storage():
+            self._settings_waiting = settings.copy(), reset_state, reset_drive
+            return
+        before = self.settings.copy()
+        self._settings_waiting = None
+        try:
+            more_videos = self._configure(settings, reset_state, reset_drive)
+        except sqlite3.Error as exc:
+            self.settings.__dict__.update(before.__dict__)
+            self._settings_waiting = settings.copy(), reset_state, reset_drive
+            self._storage_interrupted(exc)
+            return
+        if self.settings.paused:
+            self.cancel()
+            self._set_state("paused", t("Syncing is paused."))
+        elif not retry and (self._last_state[0] == "paused" or (self.drive and not self._drive_last) or more_videos):
+            self.sync_now(False)
+
+    def _configure(self, settings: Settings, reset_state: bool, reset_drive: bool) -> bool:
         old_folders = self.settings.drive_folders
         if self.settings.bookmarks_enabled and not settings.bookmarks_enabled:
             try:  # Safari bookmarks switched off: the copy for the browser extension goes too
@@ -610,16 +686,9 @@ class SyncWorker(QObject):
                        if not choice.includes(path, row.is_dir)}
             # (kept for a moment: if you chose to recycle those PC copies, only the ones that are
             # really what iCloud has may go; see trash_drive_paths)
-            try:
-                self.drive_state.drop_many(list(leaving))  # (all of them or, on a failure, none)
-            except Exception as exc:  # noqa: BLE001
-                # The rows are all still there, so the new choice must not apply yet: a narrower choice
-                # with the old rows kept could take the files outside it for deletions in iCloud.
-                log.warning("Drive: the new folder choice is not applied yet (%s)", type(exc).__name__)
-                self.settings.drive_folders = old_folders
-            else:
-                self._forgotten_drive_rows = leaving
-                self._drive_last = 0.0  # read Drive again with the new choice
+            self.drive_state.drop_many(list(leaving))  # all of them or retry the whole choice
+            self._forgotten_drive_rows = leaving
+            self._drive_last = 0.0  # read Drive again with the new choice
         if albums_changed and self.state and not reset_state:
             self.state.set("last_full_scan", None)  # next check reads the library and the albums
             self.state.set("albums_refreshed", None)
@@ -646,11 +715,7 @@ class SyncWorker(QObject):
         self._ensure_watchers()
         self._apply_timers()
         self._emit_stats()
-        if self.settings.paused:
-            self.cancel()
-            self._set_state("paused", t("Syncing is paused."))
-        elif self._last_state[0] == "paused" or (self.drive and not self._drive_last) or more_videos:
-            self.sync_now(False)
+        return more_videos
 
     def _apply_timers(self) -> None:
         self.poll.stop()
@@ -785,6 +850,10 @@ class SyncWorker(QObject):
     def _drive_loop(self) -> None:
         try:
             self._drive_passes()
+        except sqlite3.Error as exc:
+            if self._drive_mine():
+                self._drive_last = 0.0
+                self._storage_error(exc, "drive")
         finally:
             with self._drive_lock:
                 if self._drive_mine():
@@ -872,6 +941,8 @@ class SyncWorker(QObject):
     def _request(self, full: bool, manual: bool, force_drive: bool = False, everything: bool = False) -> None:
         if self._closing_now():
             return
+        if not self._storage_ready():
+            return
         if not self.settings.photos_dir_confirmed:
             self._set_state("setup", t("Choose where your photos should be kept before the first sync."))
             return
@@ -904,6 +975,8 @@ class SyncWorker(QObject):
                 self._start_round()
                 self._cycle_pass = _new_pass()
                 self._cycle(again_full, again_drive)
+        except sqlite3.Error as exc:
+            self._storage_error(exc)
         finally:
             self._cycle_pass = ""
             self.busy = False
@@ -972,6 +1045,11 @@ class SyncWorker(QObject):
         """Shared error handling. Returns False if the whole cycle must stop. `api` is the session the
         failing pass used (a pass may still finish after a new sign-in replaced it)."""
         failed_api = api if api is not None else self.api
+        if isinstance(exc, sqlite3.Error):
+            if svc == "drive":
+                self._drive_last = 0.0
+            self._storage_error(exc, svc)
+            return False
         if not isinstance(exc, Cancelled) and self._stop_requested(service):
             # Quitting or pausing cut the pass short (e.g. Python refuses new work while shutting
             # down): that is a stop, not a sync error to show in the panel.
@@ -1222,7 +1300,12 @@ class SyncWorker(QObject):
             sides = getattr(self.drive, "side_gen", {})
             pend.gen_side = {"to_cloud": sides.get("cloud", 0), "to_pc": sides.get("pc", 0)}  # per side
             if self.drive_state is not None:  # a folder counts with all the files inside it
-                rows = self.drive_state.all()
+                try:
+                    rows = self.drive_state.all()
+                except sqlite3.Error as exc:
+                    self._drive_last = 0.0
+                    self._storage_error(exc, "drive")
+                    return
 
                 pend.files_to_pc = affected_file_count(pend.to_pc, rows)
                 pend.files_to_cloud = affected_file_count(pend.to_cloud, rows)
@@ -1235,6 +1318,13 @@ class SyncWorker(QObject):
 
     @Slot(str, list)
     def resolve_pending(self, decision: str, ids: list) -> None:
+        try:
+            SyncWorker._resolve_pending(self, decision, ids)
+        except sqlite3.Error as exc:
+            self._storage_error(exc)
+            self.pendingChanged.emit(self._pending or self._drive_pending)
+
+    def _resolve_pending(self, decision: str, ids: list) -> None:
         # "approve:to_pc:7" = the answer, the side of the question it was given in, and which question
         # (its version). An answer to a question that changed since it was shown is never used.
         decision, _, rest = decision.partition(":")
@@ -1428,18 +1518,29 @@ class SyncWorker(QObject):
         """The panel's Clear: the panel starts empty from here (also after a restart); the history
         itself stays for the Activity window."""
         if self.state:
-            self.state.hide_activity_until_now()
+            try:
+                self.state.hide_activity_until_now()
+            except sqlite3.Error as exc:
+                self._storage_error(exc)
 
     def clear_history(self, through_id: int) -> None:
         """Activity → Clear history (confirmed): every entry up to the one the window showed last;
         anything newer that came meanwhile stays."""
         if self.state:
-            self.state.clear_activity(through_id)
+            try:
+                self.state.clear_activity(through_id)
+            except sqlite3.Error as exc:
+                self._storage_error(exc)
+                return
         self.historyCleared.emit()
 
     def restore_excluded(self) -> None:
         if self.state:
-            self.state.clear_exclusions()
+            try:
+                self.state.clear_exclusions()
+            except sqlite3.Error as exc:
+                self._storage_error(exc)
+                return
             self.log("info", t("Photos you deleted only on this PC will be downloaded again."))
         self.full_check()
 

@@ -189,6 +189,21 @@ def _regular_file(p: Path) -> bool:
 FileVersion = tuple[int, int, int, int]
 
 
+def photo_owner(folder: Path) -> tuple[str, str] | None:
+    """Owner and library id. None for unmarked folders, '?' for unknown ownership."""
+    try:
+        with (folder / OWNER_FILE).open("r", encoding="utf-8") as marker:
+            parts = marker.read(256).split()
+            return parts[0] if parts else "?", parts[1] if len(parts) > 1 else ""
+    except FileNotFoundError:
+        pass
+    except (OSError, UnicodeError):
+        return "?", ""
+    if any((folder / m).exists() for m in (MARKER, *LEGACY_MARKERS)):
+        return "?", ""
+    return None
+
+
 def file_version(st: os.stat_result) -> FileVersion:
     return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns
 
@@ -854,27 +869,13 @@ class Syncer:
             self.state.set(f"fid:{asset_id}#{key}", f"{st.st_dev}:{st.st_ino}")
             self.state.set(f"upload_file:{st.st_dev}:{st.st_ino}", None)
 
-    def _owner_of(self, folder: Path):
-        """(fingerprint, library id) from folder/.skyfold-account; ("?", "") for a photos folder of a
-        version before 1.0.16 (its marker only); None when folder isn't a photos folder."""
-        try:
-            parts = (folder / OWNER_FILE).read_text(encoding="utf-8").split()
-            return (parts[0] if parts else "?", parts[1] if len(parts) > 1 else "")
-        except FileNotFoundError:
-            pass
-        except OSError:
-            return ("?", "")  # can't be read: not taken for this user's
-        if any((folder / m).exists() for m in (MARKER, *LEGACY_MARKERS)):
-            return ("?", "")
-        return None
-
     def _refuse_foreign_root(self) -> None:
         """Another Apple ID's photos folder, or a folder inside one: stop before anything is written."""
         if not self.settings.apple_id:
             return
         me = self._owner_fp()
         for folder in self.root.parents:
-            owner = self._owner_of(folder)
+            owner = photo_owner(folder)
             if owner is not None and owner[0] != me:
                 raise SyncError(t("The photos folder is inside another Skyfold photos folder ({path}). Choose "
                                   "a folder outside it in Settings.", path=folder))
@@ -940,7 +941,7 @@ class Syncer:
             return
         me = self._owner_fp()
         for folder in self.root.parents:
-            owner = self._owner_of(folder)
+            owner = photo_owner(folder)
             if owner is not None and owner[0] != me:
                 raise SyncError(t("The photos folder is inside another Skyfold photos folder ({path}). Choose "
                                   "a folder outside it in Settings.", path=folder))
@@ -1033,7 +1034,7 @@ class Syncer:
         this Apple ID chosen before (e.g. a month folder) is just part of this one."""
         if folder == self.root:
             return False
-        owner = self._owner_of(folder)
+        owner = photo_owner(folder)
         return owner is not None and owner[0] != self._owner_fp()
 
     def _find_by_id(self, ident) -> str | None:

@@ -487,6 +487,7 @@ DE: dict[str, str] = {
     'Sign out': 'Abmelden',
     'Sign out of iCloud?': 'Von iCloud abmelden?',
     'Sign-in and sync database: {path}': 'Anmeldung und Sync-Datenbank: {path}',
+    "Can't access the sync database. Check free disk space and try Sync now.": 'Kein Zugriff auf die Sync-Datenbank. Prüfe den freien Speicherplatz und versuche „Jetzt synchronisieren“.',
     'Sign-in failed: {error}': 'Anmeldung fehlgeschlagen: {error}',
     'Sign-in required': 'Anmeldung erforderlich',
     'Signing in to iCloud is required to sync.': 'Zum Synchronisieren musst du dich bei iCloud anmelden.',
