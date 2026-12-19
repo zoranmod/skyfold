@@ -132,8 +132,8 @@ class FindMyNeedsSignIn(Exception):
 
 
 def sign_in_again_text() -> str:
-    return t("After a restart, Apple asks for your password once more before it shows your devices. "
-             "Photos, Drive and Notes keep syncing without it, and the password still isn't stored.")
+    return t("Sign in again to see your devices. Photos, Drive and Notes keep syncing without this step. "
+             "Skyfold does not save your password.")
 
 
 def _check_session(api: Any) -> None:

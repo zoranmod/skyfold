@@ -1889,17 +1889,18 @@ class SettingsDialog(_Dialog):
         lay = self._page(t("Notes"), "note")
         self.notes_on = self._service_head(
             lay, "note", t("Apple Notes"),
-            t("Keeps a copy of all your notes on this PC as web pages, updated automatically. "
-              "Editing stays on your iPhone, iPad or Mac."), self.s.notes_enabled)
+            t("Saves unlocked notes as web pages on this PC. Edit them on your iPhone, iPad or Mac."),
+            self.s.notes_enabled)
         fold = self._group(lay, t("Notes folder"))
         self.notes_card = fold.parentWidget()
         self.notes_dir = self._folder_card(fold, self.s.notes_dir, t("Choose a folder for your notes"))
         info = self._group(lay, t("Good to know"))
         self._info(info, (t("Click Notes in the panel to read and search your notes in Skyfold. Notes.html in "
                             "that folder shows them in your web browser."),
-                          t("Each note is an HTML file with its pictures and attachments, in the same folders as in Notes."),
+                          t("Pictures and attachments are saved alongside your notes in the Notes folder."),
                           t("Notes deleted on your devices are moved to the Recycle Bin here."),
-                          t("Locked notes can't be read; they are only listed.")))
+                          t("Locked notes show only their titles. When a note is locked, Skyfold removes its "
+                            "unchanged local copy without using the Recycle Bin. Other copies may remain.")))
         lay.addStretch(1)  # (the folder stays usable while Notes is off: chosen first, then Notes turned on)
 
     def _build_bookmarks(self) -> None:
@@ -1917,10 +1918,11 @@ class SettingsDialog(_Dialog):
         how = self._group(lay, t("Import it in your browser"))
         self._info(how, (t("Firefox: Ctrl+Shift+O → Import and Backup → Import Bookmarks from HTML…"),
                          t("Chrome or Edge: Bookmarks → Import bookmarks and settings → Bookmarks HTML file."),
-                         t("Your bookmarks appear in a \"Safari Bookmarks\" folder. Importing again adds a second "
-                           "copy, so delete the old folder first.")), icon="globe")
+                         t("Importing again creates another copy. Keep any personal bookmarks before "
+                           "removing the old folder.")), icon="globe")
         info = self._group(lay, t("Good to know"))
-        self._info(info, (t("One-way: bookmarks you add in your browser don't go to Safari."),
+        self._info(info, (t("Browser changes never go back to Safari. The Edge extension replaces the contents "
+                            "of its folder, so keep your own bookmarks outside it."),
                           t("Deleted bookmarks, tab groups and the Reading List are left out.")))
         lay.addStretch(1)  # (the folder stays usable while Bookmarks is off)
 
