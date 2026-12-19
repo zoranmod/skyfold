@@ -255,7 +255,7 @@ class Requests(QObject):
     clearActivity = Signal()
     clearHistory = Signal(int)  # Activity → Clear history, through this entry id
     trashDrivePaths = Signal(list)
-    setFavorites = Signal(list, bool, int)  # asset ids, favourite, account generation
+    setFavorites = Signal(list, bool, int, int)  # asset ids, favourite, account generation, window
 
 
 def _close_stale_settings(controller) -> None:
@@ -815,6 +815,7 @@ class Controller(QObject):
         from .ui.photos_window import PhotosWindow
 
         win = PhotosWindow(self.c, self._photos_source, lambda: self.settings)
+        self._photos_view = getattr(self, "_photos_view", 0) + 1
         win.favoriteRequested.connect(self._ask_favorites)
 
         def gone(*_args, w=win) -> None:
@@ -826,11 +827,13 @@ class Controller(QObject):
         self._show_dialog("photos", win)
 
     def _ask_favorites(self, ids: list, value: bool) -> None:
-        self.req.setFavorites.emit(list(ids), value, self.worker.account_gen)
+        self.req.setFavorites.emit(list(ids), value, self.worker.account_gen, self._photos_view)
 
-    def _favorites_set(self, ids: list, value: bool, failed: list, error: str) -> None:
+    def _favorites_set(self, ids: list, value: bool, failed: list, error: str, view: int) -> None:
         from shiboken6 import isValid
 
+        if view != self._photos_view:
+            return  # an answer to a click in a window that has since closed
         win = self._dialogs.get("photos")
         if win is not None and isValid(win):
             win.favorite_result(ids, value, failed, error)

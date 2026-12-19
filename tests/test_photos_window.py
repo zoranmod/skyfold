@@ -353,8 +353,8 @@ def test_worker_sets_the_favourites_in_icloud_then_in_the_database(tmp_path):
     remote = SimpleNamespace(set_favorite=lambda aid, v: calls.append((aid, v)))
     fake = SimpleNamespace(syncer=SimpleNamespace(remote=remote), state=st, account_gen=0,
                            favoritesSet=SimpleNamespace(emit=lambda *a: said.append(a)))
-    SyncWorker.set_favorites(fake, ["Q", "R"], True, 0)
-    assert calls == [("Q", True), ("R", True)] and said == [(["Q", "R"], True, [], "")]
+    SyncWorker.set_favorites(fake, ["Q", "R"], True, 0, 7)
+    assert calls == [("Q", True), ("R", True)] and said == [(["Q", "R"], True, [], "", 7)]
     assert st._db.execute("SELECT favorite FROM asset_info WHERE asset_id='Q'").fetchone() == (1,)
 
     def refuse(aid, v):

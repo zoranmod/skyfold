@@ -26,8 +26,8 @@ from pathlib import Path, PurePosixPath
 from .config import Settings
 from .i18n import t
 from .safelog import brief
-from .remote import (AuthRequired, DeleteDeferred, DeleteUnconfirmed, Remote, RemoteAsset, RemoteResource, RemoteUnavailable,
-                     LookupIncomplete, UploadRejected)
+from .remote import (AuthRequired, DeleteDeferred, DeleteUnconfirmed, LookupIncomplete, Remote,
+                     RemoteAsset, RemoteResource, RemoteUnavailable, UploadRejected, cloudkit_problem)
 from .state import FileRow, State, account_key
 
 log = logging.getLogger(__name__)
@@ -246,7 +246,7 @@ def transient(exc: BaseException) -> bool:
         if isinstance(cur, (requests.ConnectionError, requests.Timeout, requests.exceptions.ChunkedEncodingError,
                             ConnectionError, TimeoutError)):
             return True
-        if type(cur).__name__ == "PyiCloudConnectionException":
+        if type(cur).__name__ == "PyiCloudConnectionException" or cloudkit_problem(cur) == "busy":
             return True
         code = getattr(getattr(cur, "response", None), "status_code", None) or getattr(cur, "code", None)
         if code in (429, 500, 502, 503, 504):
@@ -1622,6 +1622,8 @@ class Syncer:
                     if self._original_is_back(rows_by_asset[a]):
                         continue  # restored on this PC since it was found missing: not deleted any more
                     try:
+                        if (i - 1) % 100 == 0 and (prepare := getattr(self.remote, "prepare_updates", None)):
+                            prepare(to_cloud[i - 1:i + 99])
                         self._delete_if_missing(a, rows_by_asset[a])
                     except (AuthRequired, RemoteUnavailable, Cancelled):
                         raise

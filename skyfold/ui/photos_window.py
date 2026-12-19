@@ -1432,6 +1432,7 @@ class PhotosWindow(LibraryDialog):
         self._loading = False
         self._loaded_at = 0.0
         self._pending_fav: dict[str, bool] = {}  # hearts iCloud hasn't confirmed yet
+        self._fav_waiting: dict[str, int] = {}  # the worker replies in request order, even for True/False/True
         self._fav_confirmed: dict[str, bool] = {}  # meanwhile: what iCloud has (a failure goes back to it)
         self._deleting = False
         self._gone: set[str] = set()  # deleted here: kept out of a list read before the delete finished
@@ -2669,6 +2670,7 @@ class PhotosWindow(LibraryDialog):
                 self._fav_confirmed[it.asset_id] = it.favorite  # what iCloud has, before this click
             it.favorite = value
             self._pending_fav[it.asset_id] = value
+            self._fav_waiting[it.asset_id] = self._fav_waiting.get(it.asset_id, 0) + 1
         if changed:
             self.favoriteRequested.emit([it.asset_id for it in changed], value)
         self._fill_side()
@@ -2684,10 +2686,14 @@ class PhotosWindow(LibraryDialog):
         failed_set = set(failed)
         changed = False
         for aid in ids:
+            if aid not in self._fav_waiting:
+                continue
             if aid not in failed_set:
                 self._fav_confirmed[aid] = value
-            if self._pending_fav.get(aid) != value:
-                continue  # clicked again meanwhile: that later answer decides
+            self._fav_waiting[aid] -= 1
+            if self._fav_waiting[aid]:
+                continue
+            self._fav_waiting.pop(aid)
             self._pending_fav.pop(aid, None)
             confirmed = self._fav_confirmed.pop(aid, not value)
             it = self.by_id.get(aid)

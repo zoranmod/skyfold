@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import time
+from collections import OrderedDict
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -157,7 +158,7 @@ def _translate(exc: Exception) -> Exception:
     return exc
 
 
-def _delete_problem(exc: Exception) -> str:
+def cloudkit_problem(exc: BaseException) -> str:
     """The typed Photos client wraps CloudKitApiError without copying its HTTP status."""
     from pyicloud.common.cloudkit.client import CloudKitApiError, CloudKitRateLimited
 
@@ -213,11 +214,13 @@ def _info(asset: Any) -> AssetInfo | None:
 class ICloudRemote:
     retry_pause = 2.0  # seconds before asking iCloud again (times the try)
     guarded_deletes = True
+    guarded_favorites = True
+    RECORD_LIMIT = 256  # enough for two CloudKit lookup batches and some recent actions
 
     def __init__(self, api: Any) -> None:
         self._api = api
         self._photos: Any = None
-        self._assets: dict[str, Any] = {}
+        self._assets: OrderedDict[str, Any] = OrderedDict()
         self._deletes_after = 0.0
         self.hidden: set[str] = set()  # photos last seen hidden in iCloud (not deleted): kept on the PC
 
@@ -238,15 +241,36 @@ class ICloudRemote:
         except Exception as exc:  # noqa: BLE001
             raise _translate(exc) from exc
 
+    def _remember(self, name: str, asset: Any) -> None:
+        """Only writes need the heavy raw records. Downloads use RemoteResource."""
+        self._assets[name] = asset
+        self._assets.move_to_end(name)
+        if len(self._assets) > self.RECORD_LIMIT:
+            self._assets.popitem(last=False)
+
+    def prepare_updates(self, ids: list[str]) -> None:
+        """Bring one batch of up to 100 writes into the cache, keeping existing hits."""
+        missing = []
+        for aid in ids:
+            if aid in self._assets:
+                self._assets[aid] = self._assets.pop(aid)
+            else:
+                missing.append(aid)
+        if missing:
+            try:
+                self.lookup(missing)
+            except LookupIncomplete:
+                pass  # an individual check at write time can still succeed
+
     def list_assets(self, on_page: Callable[[int], None] | None = None) -> Iterator[RemoteAsset]:
-        self._assets = {}
+        self._assets.clear()
         try:
             count = 0
             for asset in self.photos.all.photos:
                 count += 1
                 if on_page and count % 100 == 0:
                     on_page(count)
-                self._assets[asset.id] = asset
+                self._remember(asset.id, asset)
                 yield self._convert(asset)
         except (AuthRequired, RemoteUnavailable):
             raise
@@ -413,7 +437,7 @@ class ICloudRemote:
             if master is None:
                 continue
             asset = PhotoAsset(self.photos, master, rec, library=lib)
-            self._assets[name] = asset
+            self._remember(name, asset)
             out.append(self._convert(asset))
         return out
 
@@ -508,6 +532,8 @@ class ICloudRemote:
                wait: Callable[[float], object] = time.sleep) -> None:
         if time.monotonic() < self._deletes_after:
             raise DeleteDeferred("iCloud asked us to wait")
+        if asset_id not in self._assets:
+            self.lookup([asset_id])
         asset = self._assets.get(asset_id)
         if asset is None:
             raise KeyError(asset_id)
@@ -524,7 +550,7 @@ class ICloudRemote:
                 translated = _translate(exc)
                 if isinstance(translated, (AuthRequired, RemoteUnavailable)):
                     raise translated from exc
-                problem = _delete_problem(exc)
+                problem = cloudkit_problem(exc)
                 if problem == "busy":
                     retry_after = getattr(exc, "retry_after", 0) or 0
                     if retry_after > self.retry_pause * n or (retry_after > 0 and n == RETRIES):
@@ -548,7 +574,7 @@ class ICloudRemote:
                 raise translated from exc
         self._assets.pop(asset_id, None)
 
-    def set_favorite(self, asset_id: str, value: bool) -> None:
+    def set_favorite(self, asset_id: str, value: bool, *, before_send: Callable[[], None] | None = None) -> None:
         """Mark or unmark a photo as a favourite in iCloud (as the heart on the iPhone does). KeyError
         if iCloud no longer has it."""
         asset = self._assets.get(asset_id)
@@ -557,9 +583,14 @@ class ICloudRemote:
             asset = self._assets.get(asset_id)
         if asset is None:
             raise KeyError(asset_id)
+        from .drive_remote import _before_send
+
         try:
-            asset.set_favorite(bool(value))
+            with _before_send(getattr(self._api, "session", None), before_send):
+                if asset.set_favorite(bool(value)) is False:
+                    raise LookupIncomplete("Favourite was not confirmed")
         except Exception as exc:  # noqa: BLE001
+            self._assets.pop(asset_id, None)  # a conflict needs a fresh version on the next click
             raise _translate(exc) from exc
 
     def _whole_file_stream(self, url: str) -> Iterator[bytes] | None:

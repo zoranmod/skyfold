@@ -168,7 +168,7 @@ class SyncWorker(QObject):
     accountChanged = Signal(str)
     activityForgotten = Signal()  # the history was another Apple ID's: the panel drops what it shows
     historyCleared = Signal()  # Activity → Clear history is done: the window reads again
-    favoritesSet = Signal(list, bool, list, str)  # asked ids, value asked, ids that failed, why
+    favoritesSet = Signal(list, bool, list, str, int)  # ids, requested value, failed ids, reason, window
     _localChange = Signal()
     _driveChange = Signal()
     _drivePendingSeen = Signal(object, object, object)  # to_cloud, to_pc, originating Drive engine
@@ -1269,20 +1269,33 @@ class SyncWorker(QObject):
 
     account_gen = 0  # raised by the window side, at once, when the account changes or signs out
 
-    @Slot(list, bool, int)
-    def set_favorites(self, asset_ids: list, value: bool, gen: int) -> None:
+    @Slot(list, bool, int, int)
+    def set_favorites(self, asset_ids: list, value: bool, gen: int, view: int = 0) -> None:
         """The heart in the Photos window: mark or unmark the photos in iCloud too (between syncs, on
         this thread like every other iCloud request), then keep it in the database. Stops as soon as
         the account changed or signed out after the click: nothing goes to an account no longer here."""
         failed: list[str] = []
         error = ""
-        for aid in asset_ids:
-            if gen != self.account_gen or not self.syncer:
-                failed.append(aid)
-                error = error or t("Not signed in to iCloud")
-                continue
+        def check_account() -> None:
+            if gen != self.account_gen or not self.syncer or getattr(self, "_closing", False):
+                raise AuthRequired(t("Not signed in to iCloud"))
+
+        for index, aid in enumerate(asset_ids):
             try:
-                self.syncer.remote.set_favorite(aid, value)
+                check_account()
+                remote = self.syncer.remote
+                if index % 100 == 0 and (prepare := getattr(remote, "prepare_updates", None)):
+                    prepare(asset_ids[index:index + 100])
+                    check_account()  # a batch lookup may have taken a while
+                if getattr(remote, "guarded_favorites", False):
+                    remote.set_favorite(aid, value, before_send=check_account)
+                else:
+                    remote.set_favorite(aid, value)
+                check_account()
+            except AuthRequired:
+                failed.extend(asset_ids[index:])
+                error = error or t("Not signed in to iCloud")
+                break
             except KeyError:
                 failed.append(aid)
                 error = error or t("This photo is no longer in iCloud")
@@ -1293,15 +1306,15 @@ class SyncWorker(QObject):
                 error = error or brief(exc)
                 from .engine import transient
 
-                if transient(exc):  # no connection: the rest would only wait for it too
-                    failed += [a for a in asset_ids[asset_ids.index(aid) + 1:] if a not in failed]
+                if transient(exc) or isinstance(exc, RemoteUnavailable):
+                    failed.extend(asset_ids[index + 1:])
                     break
                 continue
             try:
                 self.state.set_favorite(aid, value)
             except Exception:  # noqa: BLE001
                 log.warning("Couldn't keep the favourite in the database", exc_info=True)
-        self.favoritesSet.emit(list(asset_ids), value, failed, error)
+        self.favoritesSet.emit(list(asset_ids), value, failed, error, view)
 
     @Slot(list)
     def trash_drive_paths(self, paths: list) -> None:
