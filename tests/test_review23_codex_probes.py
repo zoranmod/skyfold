@@ -130,7 +130,7 @@ def test_old_settings_dialog_cannot_restore_previous_account(tmp_path, monkeypat
     # The user returns to the still-open Settings window and presses Save, minutes later if desired.
     stale._save()
     observed = (c.settings.apple_id, worker.settings.apple_id, worker.api.account_name)
-    for dlg in c._dialogs.values():
+    for dlg in list(c._dialogs.values()):
         dlg.close()
     assert observed == ('bob@example.invalid',) * 3, observed
 
@@ -178,6 +178,7 @@ def test_stale_settings_cannot_upload_alices_drive_into_bobs_account(tmp_path, m
                         flyout=SimpleNamespace(hide=lambda: None, set_account=lambda _: None, show_at=lambda _: None))
     c._show_dialog = lambda key, dlg: Controller._show_dialog(c, key, dlg)
     c.sign_out = lambda: None; c._on_theme_changed = lambda: None; c.restart = lambda: None
+    c._browser_link = lambda: None
     Controller.open_settings(c); stale = c._dialogs['settings']
     Controller.open_login(c)
     c._dialogs['login'].loggedIn.emit(api_b, 'bob@example.invalid')
@@ -196,7 +197,7 @@ def test_stale_settings_cannot_upload_alices_drive_into_bobs_account(tmp_path, m
         worker.drive.cancel_flag.clear()  # (as the worker does when it starts a pass)
         worker.drive.run()  # the normal next pass against the fake account B
     observed = (c.settings.apple_id, worker.api.account_name, remote_b.uploads)
-    for dlg in c._dialogs.values(): dlg.close()
+    for dlg in list(c._dialogs.values()): dlg.close()
     assert not remote_b.uploads, observed
 
 

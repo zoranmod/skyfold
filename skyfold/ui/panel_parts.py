@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Property, QEvent, QObject, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import Property, QEvent, QObject, QRectF, QSize, Qt, Signal, Slot
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QImage, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QFrame, QLabel, QScrollArea, QSizePolicy, QToolButton, QWidget
 
@@ -132,6 +132,9 @@ class Thumbs(QObject):
         super().__init__(parent)
         self._loader = None
         self._asked: set[str] = set()
+        if parent is not None:
+            # Before Qt deletes the child pool (which would wait for an image).
+            parent.destroyed.connect(self.forget)
 
     @staticmethod
     def wanted(target: str) -> bool:
@@ -145,11 +148,27 @@ class Thumbs(QObject):
             from .photo_images import ImageLoader
 
             self._loader = ImageLoader(self, threads=2)
-            self._loader.loaded.connect(lambda key, _size, _full, img: self.ready.emit(key, img))
+            self._loader.loaded.connect(self._deliver)
         self._loader.request(target, Path(target), 80)
 
+    @Slot(str, int, bool, QImage)
+    def _deliver(self, key: str, _size: int, _full: bool, img: QImage) -> None:
+        if self.sender() is self._loader and key in self._asked:
+            self.ready.emit(key, img)
+
+    def keep_only(self, targets: set[str]) -> None:
+        self._asked.intersection_update(targets)
+        if self._loader is not None:
+            self._loader.keep_only(self._asked)
+
+    @Slot()
     def forget(self) -> None:
         self._asked.clear()
+        loader, self._loader = self._loader, None
+        if loader is not None:
+            loader.stop()  # busy loaders move to the app and retire when finished
+            if loader.parent() is self:
+                loader.deleteLater()
 
 
 class FootTime(QWidget):

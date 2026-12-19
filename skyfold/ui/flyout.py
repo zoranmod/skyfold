@@ -1624,9 +1624,10 @@ class Flyout(QWidget):
         self._rows.insertWidget(at, row)
         if Thumbs.wanted(target):
             self.thumbs.request(target)
-        while self._rows.count() - 1 > 60:  # keep the newest 60 (the last item is the stretch)
+        if self._rows.count() - 1 > 60:  # keep the newest 60 (the last item is the stretch)
             old = self._rows.takeAt(self._rows.count() - 2).widget()
             old.deleteLater()
+            self.thumbs.keep_only({r.target for r in self._activity_rows()})
         self._regroup()
         self.list.show()
         self.empty.hide()

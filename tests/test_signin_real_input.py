@@ -4,9 +4,10 @@ import threading
 from types import SimpleNamespace
 
 import pytest
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QEvent, Qt, QTimer
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QPushButton, QMessageBox, QListWidget
+from shiboken6 import isValid
 
 from skyfold import auth
 from skyfold.ui import dialogs
@@ -201,8 +202,11 @@ def test_cancel_is_keyboard_accessible_but_enter_never_cancels(flow, stage):
 def test_cancel_by_deliberate_mouse_click(flow, stage):
     f = flow; set_stage(f, stage)
     QTest.mouseClick(f.d.cancel, Qt.LeftButton)
+    assert f.d._cancelled and not f.d.isVisible()
+    assert not f.d.password.text() and not f.d.code.text()
     f.gate.set(); f.code_gate.set(); QTest.qWait(30)
-    assert f.d._cancelled and not f.d.isVisible() and not f.accepted
+    f.app.sendPostedEvents(None, QEvent.DeferredDelete)
+    assert not isValid(f.d) and 'login' not in f.c._dialogs and not f.accepted
 
 
 def test_fake_server_failure_is_visible_without_secret_logging(flow, monkeypatch, caplog):

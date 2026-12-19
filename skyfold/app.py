@@ -265,6 +265,14 @@ class Requests(QObject):
     setFavorites = Signal(list, bool, int, int)  # asset ids, favourite, account generation, window
 
 
+def _release_dialog(controller, key, dlg) -> None:
+    """Release a finished tray dialog, including children with running timers.
+    A later window may have taken its place in the meantime."""
+    if controller._dialogs.get(key) is dlg:
+        controller._dialogs.pop(key, None)
+    dlg.deleteLater()
+
+
 def _close_stale_settings(controller) -> None:
     """The account changed: windows still open show the previous one's settings, devices and waiting
     deletions. They are closed; nothing in them may be applied to the new account."""
@@ -275,7 +283,11 @@ def _close_stale_settings(controller) -> None:
                 if key in ("notes", "photos"):
                     dlg.clear()  # a normal close retains the last view or a thumbnail cache
                 else:
+                    if key == "settings":
+                        dlg.discard_changes()
                     dlg.close()
+                    if key in ("settings", "pending"):
+                        dlg.deleteLater()  # even before the delayed show, when close emits no finished
             except RuntimeError:
                 pass  # already destroyed
 
@@ -955,7 +967,10 @@ class Controller(QObject):
         panel_was_open = bool(getattr(self.flyout, "isVisible", lambda: False)())
         self.flyout.hide()  # the topmost tray panel must also yield to an existing window
         old = self._dialogs.get(key)
+        transient = key in ("login", "settings", "update", "pending")
         if old is not None and isValid(old) and old.isVisible():
+            if dlg is not old:
+                dlg.deleteLater()  # e.g. a second click on the same update
             log.info("Window %s is already open: brought to the front", key)
             if old.isMinimized():  # back as it was: a maximized window comes back maximized
                 old.setWindowState((old.windowState() & ~Qt.WindowMinimized) | Qt.WindowActive)
@@ -963,6 +978,13 @@ class Controller(QObject):
             old.raise_()
             old.activateWindow()
             return
+        if old is not dlg:
+            if (transient or key == "setup") and old is not None and isValid(old):
+                old.deleteLater()  # a second request before the delayed show
+            if transient:
+                # Login hides on Esc/X so an attempt can be resumed. Only a real
+                # finish (Cancel or success) releases it. Setup may retry a save.
+                dlg.finished.connect(lambda _result: _release_dialog(self, key, dlg))
         self._dialogs[key] = dlg
 
         def show() -> None:
@@ -1101,7 +1123,7 @@ class Controller(QObject):
         opened_for = (self.settings.apple_id or "").lower()
 
         def saved() -> None:
-            if (self.settings.apple_id or "").lower() != opened_for:
+            if self._dialogs.get("settings") is not dlg or (self.settings.apple_id or "").lower() != opened_for:
                 # Another Apple ID signed in (or out) while this window was open: what it shows belongs
                 # to the other account - its folders, its choices. Nothing of it is applied.
                 return
@@ -1161,6 +1183,7 @@ class Controller(QObject):
                 QTimer.singleShot(0, self, self._offer_restart)
 
         dlg.changed.connect(saved)
+        dlg.finished.connect(lambda _result: dlg.flush_changes())
         dlg.signIn.connect(lambda: self.open_login())
         dlg.signOut.connect(self.sign_out)
         dlg.restoreExcluded.connect(lambda: self.req.restoreExcluded.emit())
@@ -1431,8 +1454,10 @@ class Controller(QObject):
                 QTimer.singleShot(200, self.open_login)
             else:
                 self.req.syncNow.emit(True)
+            _release_dialog(self, "setup", dlg)
 
         dlg.accepted.connect(chosen)
+        dlg.rejected.connect(lambda: _release_dialog(self, "setup", dlg))
         self._show_dialog("setup", dlg)
 
     def _browser_link(self) -> None:

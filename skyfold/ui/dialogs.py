@@ -1987,9 +1987,12 @@ class SettingsDialog(_Dialog):
         owner = str(getattr(api, "account_name", "") or self.s.apple_id or "")
         sizes = folder_sizes(STATE_DB.parent / "drive_cache.json", account=account_key(owner)) if owner else {}
         dlg = DriveFoldersDialog(self.drive_folders, self.c, self.get_api, sizes)
-        if dlg.exec() != QDialog.Accepted:
-            return False
-        self.drive_folders = dlg.selection()
+        try:
+            if dlg.exec() != QDialog.Accepted:
+                return False
+            self.drive_folders = dlg.selection()
+        finally:
+            dlg.deleteLater()
         self.folders_chosen = True
         self._show_folders()
         return True
@@ -2273,6 +2276,16 @@ class SettingsDialog(_Dialog):
     def _schedule(self, ms: int = 0) -> None:
         if not self._loading:
             self._soon.start(ms)  # (after the control has finished its own change: a switch its slide)
+
+    def flush_changes(self) -> None:
+        """Closing normally also commits the last valid number typed just before closing."""
+        if self._soon.isActive():
+            self._apply()
+
+    def discard_changes(self) -> None:
+        """Closing for a different account: no delayed edit belongs to it."""
+        self._loading = True
+        self._soon.stop()
 
     def _apply(self) -> bool:
         """Apply what the controls say now. A change that was refused or cancelled (a folder that can't
@@ -2564,6 +2577,8 @@ class DriveFoldersDialog(OwnTitleBar, _Dialog):
         return Qt.Unchecked
 
     def _load(self, parent) -> None:
+        from shiboken6 import isValid
+
         from ..drive_remote import ROOT_ID, DriveItem, ICloudDrive
 
         api = self.get_api()
@@ -2583,10 +2598,14 @@ class DriveFoldersDialog(OwnTitleBar, _Dialog):
                           key=lambda it: it.path.casefold()), path in drive.incomplete
 
         def done(answer) -> None:
+            if not isValid(self):
+                return
             children, incomplete = answer
             self.add_children(parent, children, incomplete=incomplete)
 
         def fail(msg: str) -> None:
+            if not isValid(self):
+                return
             if parent is None:
                 self.info.setText(t("Couldn't read iCloud Drive: {error}", error=msg))
             else:
