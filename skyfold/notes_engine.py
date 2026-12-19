@@ -36,6 +36,7 @@ from .engine import (Callbacks, Cancelled, SyncError, _is_link, create_marker, k
 from .i18n import language, t
 from .oled import OLED
 from .safelog import brief, value
+from .state import meta_rows, write_transaction
 from .remote import AuthRequired, IncompleteFeed, RemoteUnavailable, _translate, checked_pages
 
 log = logging.getLogger(__name__)
@@ -1280,8 +1281,6 @@ class NotesState:
 
     def record_page(self, nid: str, page: dict) -> None:
         """The reader must never see the new row with the old page's fingerprint."""
-        from .state import write_transaction
-
         with self._lock, write_transaction(self._db):
             self.put(nid, page["rel"], page["title"], page["folder"], page["modified"], False)
             self.set(f"page:{nid}", page["digest"])
@@ -1299,9 +1298,16 @@ class NotesState:
     def items(self, prefix: str) -> list[tuple[str, str]]:
         """(key, value) of every entry whose key starts with prefix and that has a value."""
         with self._lock:
-            rows = self._db.execute("SELECT key, value FROM notes_meta WHERE substr(key, 1, ?)=? AND value IS NOT NULL",
-                                    (len(prefix), prefix)).fetchall()
-        return [(r[0], r[1]) for r in rows]
+            return meta_rows(self._db, "notes_meta", prefix)
+
+    def retired_attachments(self) -> list[tuple[str, str, int | None]]:
+        """Only gone or locked notes need attachment cleanup on an otherwise quiet check."""
+        with self._lock:
+            return self._db.execute(
+                "SELECT m.key, m.value, n.locked FROM notes_meta m "
+                "LEFT JOIN notes n ON n.id=substr(m.key, 8) "
+                "WHERE m.key GLOB 'assets:*' AND m.value IS NOT NULL AND (n.id IS NULL OR n.locked=1)"
+            ).fetchall()
 
     def set(self, key: str, value: str | None) -> None:
         with self._lock:
@@ -1313,8 +1319,6 @@ class NotesState:
 
     def finish_read(self, cursor: str, folders: dict[str, str]) -> None:
         """Commit the folder map and its token together, only after every page is safe."""
-        from .state import write_transaction
-
         with self._lock, write_transaction(self._db):
             self.set("folder_paths", json.dumps(folders, sort_keys=True))
             self.set("cursor", cursor)
@@ -1322,8 +1326,6 @@ class NotesState:
 
     def hide_locked(self, updated: list[tuple[str, str, str]]) -> None:
         """Hide all newly locked notes in the reader before any slow file operations."""
-        from .state import write_transaction
-
         with self._lock, write_transaction(self._db):
             self._db.executemany("UPDATE notes SET title=?, folder=?, modified=NULL, locked=1 WHERE id=?", updated)
 
@@ -1332,8 +1334,6 @@ class NotesState:
             return self._db.execute("SELECT COUNT(*) FROM notes").fetchone()[0]
 
     def reset(self) -> None:
-        from .state import write_transaction
-
         with self._lock, write_transaction(self._db):
             self._db.execute("DELETE FROM notes")
             self._db.execute("DELETE FROM notes_meta")
@@ -1632,21 +1632,15 @@ class NotesSyncer:
     def _retry_attachment_cleanup(self) -> None:
         """Pictures of a note that is gone or locked now, which couldn't go to the Recycle Bin then
         (open in a viewer, say): tried again on every check until they are gone or changed by you."""
-        rows = None
-        for key, value in self.state.items("assets:"):
-            if rows is None:
-                rows = self.state.all()
+        for key, value, locked in self.state.retired_attachments():
             nid = key.removeprefix("assets:")
-            row = rows.get(nid)
-            if row is not None and not row[5]:
-                continue  # an exported note: its pictures are in use
             try:
                 files = json.loads(value)
             except ValueError:
                 self.state.set(key, None)
                 continue
             if isinstance(files, dict) and files:
-                self._retire_assets(nid, files, {}, forever=row is not None and bool(row[5]))
+                self._retire_assets(nid, files, {}, forever=bool(locked))
 
     def _own(self, p: Path, kind: str) -> None:
         """Write down a private file before it is created: only files on this list are ever tidied up."""

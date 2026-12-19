@@ -809,9 +809,12 @@ class Syncer:
     def _mark_key(self, st: os.stat_result, rel: str) -> str:
         return f"upload_file:{st.st_dev}:{st.st_ino}" if st.st_ino else "upload_file:p:" + rel.lower()
 
-    def _mark(self, st: os.stat_result, rel: str, digest: str | None, kind: str) -> None:
+    def _file_mark(self, st: os.stat_result, rel: str, digest: str | None, kind: str) -> tuple[str, str]:
         """digest None: the file couldn't be read; its size and time stand in until it can be."""
-        self.state.set(self._mark_key(st, rel), json.dumps([digest or f"?{st.st_size}:{st.st_mtime_ns}", kind]))
+        return self._mark_key(st, rel), json.dumps([digest or f"?{st.st_size}:{st.st_mtime_ns}", kind])
+
+    def _mark(self, st: os.stat_result, rel: str, digest: str | None, kind: str) -> None:
+        self.state.set(*self._file_mark(st, rel, digest, kind))
 
     def _marked(self, st: os.stat_result, rel: str) -> list | None:
         value = self.state.get(self._mark_key(st, rel))
@@ -2280,18 +2283,26 @@ class Syncer:
 
     def reject_to_cloud(self, ids: list[str]) -> None:
         """User wants files deleted on the PC back: forget them so they download again."""
-        rows = self.state.files()
-        for a in ids:
-            self._keep_on_pc(a, [r for r in rows if r.asset_id == a])
-            self.state.unexclude_parts(a)  # its Live Photo video comes back too
+        self._keep_group(ids, restore_parts=True)
 
     def reject_to_pc(self, ids: list[str]) -> None:
         """User wants to keep local copies of photos deleted in iCloud: stop tracking them."""
-        rows = self.state.files()
-        for a in ids:
-            self._keep_on_pc(a, [r for r in rows if r.asset_id == a])
+        self._keep_group(ids, restore_parts=False)
 
-    def _keep_on_pc(self, asset_id, rows):
+    def _keep_group(self, ids: list[str], *, restore_parts: bool) -> None:
+        by_asset: dict[str, list[FileRow]] = {asset_id: [] for asset_id in ids}
+        for row in self.state.files():
+            if row.asset_id in by_asset:
+                by_asset[row.asset_id].append(row)
+        # Reading files (possibly large videos) must never hold SQLite's write lock.
+        marks = [mark for rows in by_asset.values() for mark in self._kept_marks(rows)]
+        self.state.keep_assets(list(by_asset), marks, restore_parts=restore_parts)
+
+    def _keep_on_pc(self, asset_id: str, rows: list[FileRow]) -> None:
+        self.state.keep_assets([asset_id], self._kept_marks(rows), restore_parts=False)
+
+    def _kept_marks(self, rows: list[FileRow]) -> list[tuple[str, str]]:
+        marks = []
         rows = [r for r in rows if f"{r.asset_id}#{r.resource_key}" not in getattr(self, "_displaced", ())]
         for row in rows:
             p = self._abs(row.rel_path)
@@ -2304,7 +2315,7 @@ class Syncer:
                 except OSError:
                     pass
             try:
-                self._mark(os.lstat(p), row.rel_path, digest, "kept")
+                marks.append(self._file_mark(os.lstat(p), row.rel_path, digest, "kept"))
             except OSError:
                 pass
-        self.state.remove_asset(asset_id)
+        return marks

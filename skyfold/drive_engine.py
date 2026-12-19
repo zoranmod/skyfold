@@ -39,7 +39,7 @@ from .engine import (Callbacks, Cancelled, SyncError, THROTTLE, check_free_space
                      marker_present, now_iso, question_start, transfer_text)
 from .i18n import t
 from .safelog import brief
-from .state import write_transaction
+from .state import meta_rows, write_transaction
 from .remote import AuthRequired, RemoteUnavailable
 
 log = logging.getLogger(__name__)
@@ -179,9 +179,7 @@ class DriveState:
     def meta_items(self, prefix: str) -> dict[str, str]:
         """key -> value of every meta entry whose key starts with prefix and that has a value."""
         with self._lock:
-            rows = self._db.execute("SELECT key, value FROM drive_meta WHERE substr(key, 1, ?)=? AND value IS NOT NULL",
-                                    (len(prefix), prefix)).fetchall()
-        return {r[0]: r[1] for r in rows}
+            return dict(meta_rows(self._db, "drive_meta", prefix))
 
     def drop_one(self, path: str) -> None:
         """Forget only this row, not what is below it."""
@@ -415,9 +413,10 @@ class DriveSyncer:
         Each full pass therefore re-reads a bounded amount of files that look in sync (in turn, so
         all of them come round) and compares them with their fingerprints; a file that differs is a
         change made on this PC and goes up."""
+        queued = set(uploads)
         cands = sorted(p for p, b in base.items()
                        if not b.is_dir and b.hash and not b.pending and b.etag is not None
-                       and p in remote and remote[p].etag == b.etag and p in local and p not in uploads
+                       and p in remote and remote[p].etag == b.etag and p in local and p not in queued
                        and (local[p].size, round(local[p].mtime, 2)) == (b.lsize, round(b.lmtime or 0, 2)))
         if not cands:
             return
@@ -2003,8 +2002,11 @@ class DriveSyncer:
             return False
 
     def _forget_cached(self, path: str) -> None:
+        item = self.cache.pop(path, None)
+        if item is not None and not item.is_dir:
+            return
         prefix = path + "/"
-        for p in [p for p in self.cache if p == path or p.startswith(prefix)]:
+        for p in [p for p in self.cache if p.startswith(prefix)]:
             del self.cache[p]
 
     def _pc_move(self, old: str, new: str, res: DriveResult, remote: dict[str, DriveItem]) -> bool:
