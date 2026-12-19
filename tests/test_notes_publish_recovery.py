@@ -1,5 +1,6 @@
 """An OS restart between publishing HTML and saving its row must not orphan the page."""
 
+import json
 import os
 import sqlite3
 from pathlib import Path
@@ -93,6 +94,45 @@ def test_unreadable_page_keeps_recovery_record_until_next_try(env, monkeypatch):
     ne.NotesSyncer(s.state, r, root).run()
     assert list(page.parent.glob("*.html")) == [page]
     assert s.state.get("page:A") == digest(page) and not s.state.items("publish:")
+
+
+@pytest.mark.parametrize("bad", ["{", "null", "[]", '{"rel":"../outside.html"}', '{"rel":"Notes/test.html"}'])
+def test_bad_publish_entry_does_not_block_a_fresh_export(env, bad):
+    s, r, root, _ = env
+    s.state.set("publish:broken", bad)
+    r.put("B", "Healthy")
+    assert s.run().exported == 1
+    assert not s.state.items("publish:") and (root / "Notes/Healthy.html").exists()
+    assert not s.run().errors
+
+
+def test_invalid_entry_beside_a_good_publication_does_not_lose_the_good_one(env, monkeypatch):
+    s, r, _, _ = env
+    page = interrupt_after_publication(s, r, monkeypatch)
+    entry = json.loads(s.state.get("publish:A"))
+    s.state.set("publish:other", json.dumps(dict(entry, assets=None)))
+    assert not s.run().errors
+    assert page.is_file() and r.exports == 1 and set(s.state.all()) == {"A"}
+    assert not s.state.items("publish:")
+
+
+def test_publish_folder_replaced_by_a_link_is_left_alone(env, tmp_path, monkeypatch):
+    s, r, _, trashed = env
+    page = interrupt_after_publication(s, r, monkeypatch)
+    outside = tmp_path / "outside"
+    page.parent.rename(outside)
+    if os.name == "nt":
+        import _winapi
+
+        _winapi.CreateJunction(str(outside), str(page.parent))
+    else:
+        page.parent.symlink_to(outside, target_is_directory=True)
+    before = (outside / page.name).read_bytes()
+    r.delete("A")
+    r.put("B", "Healthy", folder="F2")
+    assert s.run().exported == 1 and not s.run().errors
+    assert set(s.state.all()) == {"B"} and not s.state.items("publish:")
+    assert not trashed and (outside / page.name).read_bytes() == before
 
 
 def test_original_page_returns_after_crash_before_replacement_even_offline(env, monkeypatch):

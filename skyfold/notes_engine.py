@@ -1455,8 +1455,8 @@ class NotesSyncer:
         self.cancel_flag = threading.Event()
         self.closing = threading.Event()  # the app is quitting: never cleared
 
-    def _check_root(self) -> None:
-        has = self.state.count() > 0 or bool(self.state.items("publish:"))
+    def _check_root(self, has_pending: bool = False) -> None:
+        has = self.state.count() > 0 or has_pending
         if not self.root.exists():
             if has:
                 raise SyncError(t("Notes folder is not available: {path}", path=self.root))
@@ -1846,8 +1846,9 @@ class NotesSyncer:
             raise Cancelled()  # quitting, or Stop pressed in this round: this pass never starts
         res = NotesResult()
         events: list[tuple[str, str, str]] = []  # (what happened, page, old title) per exported note
-        self._check_root()
-        self._recover_pages(res)  # before tidying a moved-aside page, even when iCloud is offline
+        pending = self._pending_pages()
+        self._check_root(bool(pending))
+        self._recover_pages(res, pending)  # before tidying a moved-aside page, even when iCloud is offline
         for key, value in self.state.items("style_tx:"):
             self._finish_restyle(key, json.loads(value))
         self._tidy_leftovers()
@@ -2168,21 +2169,53 @@ class NotesSyncer:
         self._retire_assets(nid, before, entry["assets"])
         self.state.set(f"publish:{nid}", None)  # last: both row and attachments can be replayed
 
-    def _recover_pages(self, res: NotesResult) -> None:
+    def _pending_pages(self) -> list[tuple[str, dict]]:
+        """Only a valid publication can require an existing folder or authorize recovery."""
+        pending = []
+        for key, value in self.state.items("publish:"):
+            try:
+                entry = json.loads(value)
+                rel = entry["rel"]
+                path = PurePosixPath(rel)
+                identity, aside = entry["file"], entry["aside"]
+                if (path.suffix.lower() != ".html" or len(path.parts) < 2 or path.parent.as_posix() != entry["folder"]
+                        or any(not _valid_asset_id(part) for part in rel.split("/"))):
+                    raise ValueError
+                if (not _valid_asset_id(key.removeprefix("publish:")) or not isinstance(entry["title"], str)
+                        or not isinstance(entry["assets"], dict) or not re.fullmatch("[a-f0-9]{64}", entry["digest"])):
+                    raise ValueError
+                if identity is not None and (not isinstance(identity, list) or len(identity) != 2
+                                             or not all(type(i) is int for i in identity)):
+                    raise ValueError
+                if aside is not None and not re.fullmatch(re.escape(STAGE_PREFIX) + r"old-[a-f0-9]{32}\.html", aside):
+                    raise ValueError
+                if entry["modified"] is not None:
+                    datetime.fromisoformat(entry["modified"])
+                pending.append((key, entry))
+            except (ValueError, KeyError, TypeError, RecursionError):
+                log.warning("Notes: discarded an invalid page recovery record; no page adopted")
+                self.state.set(key, None)
+        return pending
+
+    def _recover_pages(self, res: NotesResult, pending: list[tuple[str, dict]]) -> None:
         """An interrupted rename either left the original aside, or published the new page
         before SQLite could record it. Never adopt a page someone has edited or replaced."""
-        pending = self.state.items("publish:")
         if not pending:
             return
         known = self.state.all()
-        for key, value in pending:
+        for key, entry in pending:
             nid = key.removeprefix("publish:")
-            entry = json.loads(value)
             rel = Path(entry["rel"])
             target = self.root / rel
-            if (rel.anchor or ".." in rel.parts or rel.suffix.lower() != ".html"
-                    or not inside_root(self.root, target.parent)):
-                raise SyncError(t("{name} leads outside the notes folder; left alone", name=rel))
+            try:
+                safe = (not any(_is_link(self.root / p) for p in reversed(rel.parents) if p.parts)
+                        and inside_root(self.root, target.parent))
+            except (OSError, SyncError, RuntimeError):
+                safe = False
+            if not safe:
+                log.warning("Notes: discarded a page recovery record for an unsafe folder")
+                self.state.set(key, None)
+                continue
             if not known_missing(target):
                 st = os.lstat(target)  # an I/O error keeps the journal for the next run
                 if (stat.S_ISREG(st.st_mode) and not _is_link(target)
@@ -2191,7 +2224,7 @@ class NotesSyncer:
                     row = known.get(nid)
                     self._accept_page(nid, entry, self._known_assets(nid, row[1] if row else None))
                     continue
-            elif entry["aside"] and re.fullmatch(re.escape(STAGE_PREFIX) + r"old-[a-f0-9]{32}\.html", entry["aside"]):
+            elif entry["aside"]:
                 aside = target.with_name(entry["aside"])
                 if (self.state.get("tmp:" + aside.relative_to(self.root).as_posix()) == "old"
                         and not known_missing(aside) and stat.S_ISREG(os.lstat(aside).st_mode) and not _is_link(aside)):
