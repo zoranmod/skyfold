@@ -75,7 +75,9 @@ class _RedactEmails(logging.Filter):
 
     import re as _re
 
-    _EMAIL = _re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
+    # Start only once per potential address. A long malformed address must not make
+    # logging retry the same match at every character on the UI thread.
+    _EMAIL = _re.compile(r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
     _PHONE = _re.compile(r"\+\d[\d ]{7,16}\d")  # an Apple ID can be a phone number
     # whole header lines: every cookie on it, and bearer tokens
     _HEADER = _re.compile(r"(?im)\b((?:set-)?cookie\d?\s*:|authorization\s*:)[^\r\n]*")
@@ -84,10 +86,14 @@ class _RedactEmails(logging.Filter):
     # '<file>': '<line>'"), whatever the value looks like: keep only what kind of error it was
     _BAD_COOKIE = _re.compile(r"(?i)((?:invalid|bad)\b[^\r\n]{0,40}?cookie[^\r\n]{0,80}?(?:file|format)(?:\s+file)?\b)"
                               r"[^\r\n]*")
-    # key=value, or "key": "value" (only as a key: "the session: disk full" stays readable)
-    _KEYED = _re.compile(r"""(?i)(\b(?:x-apple-[\w-]{1,40}|scnt|(?:\w{1,20}[_-]){0,3}token|session[_-]?id|password"""
-                         r"""|dsid)["']?\s*(?:=|:\s*["']))[^\s;,"'&]+""")
-    _NAMES = _re.compile(r"""(?i)(\b(?:full|first|last|display)_?name["']?\s*[:=]\s*["'])[^"']*""")  # people's names
+    # Keep ordinary prose ("change token: unchanged") readable. A quoted value can
+    # include spaces, separators, apostrophes and escaped quotes, or end at truncation.
+    _KEYED = _re.compile(
+        r"""(?i)(\b(?:x-apple-[\w-]{1,40}|scnt|(?:\w{1,20}[_-]){0,3}token|session[_-]?id|password|dsid"""
+        r"""|(?:dsweb)?authToken|(?:access|trust|session|refresh)Token|authorization|(?:set-)?cookie\d?"""
+        r"""|(?:full|first|last|display)_?name)["']?[ \t]*(?:=|:(?=[ \t]*["'0-9]))[ \t]*)"""
+        r"""(?:"(?:\\[^\r\n]|[^"\\\r\n])*"?|'(?:\\[^\r\n]|[^'\\\r\n])*'?|[^\r\n;,&]+)"""
+    )
     _SESSION_FILE = _re.compile(r"(?i)([\\/]session[\\/])[^\\/\s'\"]+")
     _LONG = _re.compile(r"[\w+/=-]{80,}")  # a long token-like run of characters
     known: set[str] = set()  # the Apple ID as typed and as pyicloud spells it in file names
@@ -109,7 +115,6 @@ class _RedactEmails(logging.Filter):
         text = cls._PHONE.sub("<apple-id>", text)
         text = cls._HEADER.sub(r"\1 <redacted>", text)
         text = cls._KEYED.sub(r"\1<redacted>", text)
-        text = cls._NAMES.sub(r"\1<redacted>", text)
         text = cls._SESSION_FILE.sub(r"\1<redacted>", text)
         text = cls._HEX.sub("<redacted>", text)
         text = cls._BAD_COOKIE.sub(r"\1<redacted>", text)
@@ -156,7 +161,7 @@ class _RedactEmails(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
         from .safelog import brief, describe
 
-        if not record.name.startswith("skyfold"):
+        if record.name != "skyfold" and not record.name.startswith("skyfold."):
             record.msg = self._foreign(record)
             record.args, record.exc_info, record.exc_text = (), None, None
         elif isinstance(record.msg, BaseException):  # an error used as the message itself
@@ -988,8 +993,9 @@ class Controller(QObject):
             if changed:
                 _close_stale_settings(self)
             if switching:
-                from . import avatar
+                from . import avatar, netdiag
 
+                netdiag.stop()  # consent to record requests belongs to the previous sign-in
                 avatar.forget(previous.apple_id)
                 Controller._drop_bookmarks_copy(self)  # the other account's bookmarks: never this one's
                 notices = getattr(self, "notices", None)

@@ -24,6 +24,7 @@ MAX_BYTES = 512 * 1024  # each of the two files
 
 _lock = threading.Lock()
 _until = 0.0  # wall-clock time it stops (so a PC that slept doesn't go on recording)
+_generation = 0  # requests already in flight belong only to the recording they started in
 _file: Path | None = None
 
 # iCloud service names (the host's first label, without the account's pNN- partition)
@@ -51,16 +52,28 @@ def file_path() -> Path:
     return _file or (PRIVATE_DIR / "connections.log")
 
 
-def files() -> list[Path]:
+def _paths() -> tuple[Path, Path]:
     p = file_path()
-    return [q for q in (p, p.with_name(p.name + ".1")) if q.exists()]
+    return p, p.with_name(p.name + ".1")
+
+
+def files() -> list[Path]:
+    present = []
+    for path in _paths():
+        try:
+            if path.is_file():
+                present.append(path)
+        except OSError:
+            continue
+    return present
 
 
 def start(minutes: int = MINUTES) -> None:
-    global _until
+    global _until, _generation
     with _lock:
+        _generation += 1
         _until = time.time() + minutes * 60
-    _write(f"--- recording started, {minutes} min ---")
+        _write_locked(f"--- recording started, {minutes} min ---")
 
 
 def stop() -> None:
@@ -68,8 +81,8 @@ def stop() -> None:
     with _lock:
         was = _until > time.time()
         _until = 0.0
-    if was:
-        _write_now("--- recording stopped ---")
+        if was:
+            _write_locked("--- recording stopped ---")
 
 
 def on() -> bool:
@@ -81,14 +94,19 @@ def until() -> float:
     return _until if on() else 0.0
 
 
-def delete() -> None:
-    stop()
+def delete() -> bool:
+    """Stop and try both files, even if one is busy. The user can retry a failure."""
+    global _until
     with _lock:
-        for p in files():
+        _until = 0.0
+        removed = True
+        for p in _paths():
             try:
-                p.unlink()
-            except OSError:
-                pass
+                p.unlink(missing_ok=True)
+            except OSError as exc:
+                log.warning("Could not delete connection diagnostics: %s", type(exc).__name__)
+                removed = False
+        return removed
 
 
 def describe(method: str, url: str) -> tuple[str, str, str, str]:
@@ -149,19 +167,20 @@ def _failure(exc: BaseException | None) -> str:
 def timed(send, session, request, kwargs):
     """Session.send with a diagnostic line when recording is on (one line per request, and per
     step of a redirect). The reply itself is never read here."""
+    generation = _generation
     if not on():
         return send(session, request, **kwargs)
     t0 = time.monotonic()
     try:
         r = send(session, request, **kwargs)
     except BaseException as exc:
-        _record(request, None, t0, exc, kwargs)
+        _record(request, None, t0, exc, kwargs, generation)
         raise
-    _record(request, r, t0, None, kwargs)
+    _record(request, r, t0, None, kwargs, generation)
     return r
 
 
-def _record(request, response, t0: float, exc: BaseException | None, kwargs) -> None:
+def _record(request, response, t0: float, exc: BaseException | None, kwargs, generation: int) -> None:
     try:
         ms = int((time.monotonic() - t0) * 1000)
         verb, group, service, words = describe(str(getattr(request, "method", "") or ""),
@@ -169,7 +188,8 @@ def _record(request, response, t0: float, exc: BaseException | None, kwargs) -> 
         status = getattr(response, "status_code", None)
         status = str(status) if isinstance(status, int) and 100 <= status <= 599 else "-"
         timing = "ms-to-headers" if kwargs.get("stream") else "ms"
-        _write(f"{verb} {group} {service} {words} status={status} {timing}={ms} failure={_failure(exc)}")
+        _write(f"{verb} {group} {service} {words} status={status} {timing}={ms} failure={_failure(exc)}",
+               generation)
     except Exception:  # noqa: BLE001 - a diagnostic never breaks a request
         pass
 
@@ -180,27 +200,26 @@ def blocked() -> None:
         _write("BLOCKED unknown - - status=- ms=0 failure=policy-blocked")
 
 
-def _write(line: str) -> None:
-    if not on():
-        return
-    _write_now(line)
+def _write(line: str, generation: int | None = None) -> None:
+    with _lock:
+        if on() and (generation is None or generation == _generation):
+            _write_locked(line)
 
 
-def _write_now(line: str) -> None:
+def _write_locked(line: str) -> None:
     global _until
     stamp = time.strftime("%Y-%m-%d %H:%M:%S")
     data = f"{stamp} {line}\n".encode("utf-8")
-    with _lock:
-        p = file_path()
+    p = file_path()
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
         try:
-            p.parent.mkdir(parents=True, exist_ok=True)
-            try:
-                size = p.stat().st_size
-            except OSError:
-                size = 0
-            if size + len(data) > MAX_BYTES:
-                os.replace(p, p.with_name(p.name + ".1"))  # the older half; the one before it goes
-            with open(p, "ab") as fh:
-                fh.write(data)
-        except OSError:
-            _until = 0.0  # e.g. a full disk: recording stops, syncing goes on
+            size = p.stat().st_size
+        except FileNotFoundError:
+            size = 0
+        if size + len(data) > MAX_BYTES:
+            os.replace(p, p.with_name(p.name + ".1"))  # the older half; the one before it goes
+        with open(p, "ab") as fh:
+            fh.write(data)
+    except OSError:
+        _until = 0.0  # e.g. a full disk: recording stops, syncing goes on

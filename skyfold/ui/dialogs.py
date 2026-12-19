@@ -2155,12 +2155,19 @@ class SettingsDialog(_Dialog):
 
             got = netdiag.files()
             if got:
-                subprocess.Popen([os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "explorer.exe"),
-                                  "/select,", str(got[0])])
+                try:
+                    subprocess.Popen([os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "explorer.exe"),
+                                      "/select,", str(got[0])])
+                except OSError:
+                    inform(self, t("Connection diagnostics"), t("Couldn't open File Explorer. Try again."))
+            refresh()
 
         def wipe() -> None:
-            netdiag.delete()
+            removed = netdiag.delete()
             refresh()
+            if not removed:
+                inform(self, t("Connection diagnostics"),
+                       t("Couldn't delete all diagnostic files. Close any open copies and try again."))
 
         toggle.clicked.connect(flip)
         show.clicked.connect(reveal)
