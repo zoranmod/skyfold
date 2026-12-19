@@ -22,6 +22,7 @@ from ..ui_text import count_text
 from .dialogs import Combo, ask, run_async
 from .library_frame import LibraryDialog, count_font
 from .panel_parts import SoftCard
+from . import tokens
 
 AREAS = ("photos", "drive", "notes", "bookmarks")
 PAGE = 500  # entries read at a time; older ones follow when the list is scrolled near its end
@@ -256,7 +257,7 @@ class _Rows(QStyledItemDelegate):
     def clear(self) -> None:
         self._glyphs.clear()
 
-    GAP = 8  # between one sync pass's card and the next
+    GAP = tokens.SPACE["s"]  # between one sync pass's card and the next (space.s)
 
     def sizeHint(self, option, index) -> QSize:  # noqa: N802
         kind, data = index.data(ROLE) or ("entry", None)
@@ -287,7 +288,7 @@ class _Rows(QStyledItemDelegate):
         if starts and not first:
             r = r.adjusted(0, self.GAP, 0, 0)  # (the gap above the next sync pass's card)
         # each sync pass is a card of its own: rounded at its first and last entry
-        card = group_card(QRectF(r.adjusted(10, 0, -10, 0)), starts, ends, 10)
+        card = group_card(QRectF(r.adjusted(10, 0, -10, 0)), starts, ends, tokens.RADIUS["card"])
         layer = QColor(c["text"])
         layer.setAlphaF(0.055)
         p.setPen(Qt.NoPen)
@@ -416,7 +417,7 @@ class ActivityDialog(LibraryDialog):
                           ("deleted", t("Deleted")), ("problems", t("Problems")), ("other", t("Other changes"))):
             self.kind.addItem(text, key)
         self.kind.setAccessibleName(t("Kind of change"))
-        self.clear_btn = QPushButton(t("Clear history…"))
+        self.clear_btn = QPushButton(t("Clear all history…"))
         self.clear_btn.setObjectName("ListLink")
         self.clear_btn.setCursor(Qt.PointingHandCursor)
         self.clear_btn.clicked.connect(self._ask_clear)
@@ -573,7 +574,8 @@ class ActivityDialog(LibraryDialog):
             reveal(e.target)
 
     def _ask_clear(self) -> None:
-        if ask(self, t("Clear history"), t("Delete the whole activity history on this PC, with its totals? "
+        if ask(self, t("Clear history"), t("Delete the whole activity history on this PC, with its totals? It "
+                                            "covers all services and dates, also entries the filter hides. "
                                             "Your files are not touched."),
                heading=t("Clear history"), yes=t("Clear history"), no=t("Cancel"), danger=True) != QMessageBox.Yes:
             return

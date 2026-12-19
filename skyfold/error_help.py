@@ -32,7 +32,7 @@ def _status(message: str) -> int | None:
     return int(found[-1]) if found else None
 
 
-def _why(message: str) -> tuple[str, bool] | None:
+def _why(message: str) -> tuple[str, bool | str] | None:
     """(what most likely happened, whether it fixes itself) for the line, or None if not known."""
     low = message.lower()
     code = _status(message)
@@ -56,6 +56,9 @@ def _why(message: str) -> tuple[str, bool] | None:
     if code == 400:
         return t("iCloud refused this request (error 400). This happens with an item iCloud handles "
                  "differently, such as a folder someone else shares, or briefly on Apple's side."), False
+    if "sync database" in low or "disk space" in low:
+        return t("Skyfold couldn't open its own sync data on this PC. The disk is most likely full, or "
+                 "another program holds the file."), "disk"
     if any(w in low for w in ("timed out", "timeout", "connection", "network", "reach")):
         return t("The connection to Apple dropped or was too slow."), True
     if "denied" in low or "permission" in low or "being used" in low or "in use" in low:
@@ -75,6 +78,9 @@ def explain(message: str) -> str:
     why = _why(message)
     if why is not None:
         parts.append(why[0])
+        if why[1] == "disk":
+            parts.append(t("Nothing was lost. Free some space on the disk, then choose Try again now."))
+            return "\n\n".join(parts)
         parts.append(t("Nothing was lost. Skyfold tries again by itself; you don't need to do anything.")
                      if why[1] else
                      t("Skyfold tries again by itself. If it keeps coming back, copy the text and report it "

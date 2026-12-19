@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
 from ..config import APP_NAME
 from ..i18n import t
 from ..worker import fmt_time
-from . import placement
+from . import placement, tokens
 from .icons import STATE_COLORS, glyph
 from .panel_parts import (CenteredButton, LogoTile, RowScroll, SoftCard, StateBadge, Thumbs, TintTile, TwoLineLabel,
                           rounded, tint)
@@ -497,28 +497,41 @@ class ServiceRow(QFrame):
         self.icon.set_palette(palette, service_color(palette, self.glyph_name) or palette["muted"])
         self.chevron.setPixmap(glyph("chevron", palette.get("muted2", palette["muted"]), 14).pixmap(QSize(14, 14)))
 
-    def set(self, detail: str, state: str | None, checked: str = "", when: str = "") -> None:
+    def set(self, detail: str, state: str | None, checked: str = "", when: str = "", shorter: str = "") -> None:
         """detail: the one quiet line; checked: when it was last checked (tooltip and screen readers);
-        when: the same, short, shown at the right."""
+        when: the same, short, shown at the right; shorter: the line without its last part (the size),
+        shown when the whole one doesn't fit, so the counts are never cut in the middle ("86.4 …")."""
         self._checked = checked
+        self._detail_full, self._detail_short = detail, shorter
         self.when.setText(when)
         self.when.setVisible(bool(when))
         self.detail.setText(detail)
-        self._tip()
-        self.setAccessibleName(f"{self.name.text()}: {detail}" + (f", {checked}" if checked else ""))
+        self._fit_detail()
+        flag = f", {t('Sync problem')}" if state == "error" else ""  # (the dot alone is colour only)
+        self.setAccessibleName(f"{self.name.text()}: {detail}" + (f", {checked}" if checked else "") + flag)
         if state in (None, "idle", "syncing"):  # nothing to flag: the row stays quiet
             self.dot.setStyleSheet("background: transparent;")
         else:
             self.dot.setStyleSheet(f"background: {state_color(self.c, state)}; border-radius: 4px;")
 
+    def _fit_detail(self) -> None:
+        """The whole line where it fits; else the shorter one (design review, finding 40)."""
+        full, shorter = getattr(self, "_detail_full", None), getattr(self, "_detail_short", "")
+        if full is not None:
+            self.detail.setText(full)
+            if shorter and self.detail.clipped():
+                self.detail.setText(shorter)
+        self._tip()
+
     def _tip(self) -> None:
         """The detail in full when it is cut short, then when the service was last checked."""
-        lines = [self.detail.text()] if self.detail.clipped() else []
+        full = getattr(self, "_detail_full", None) or self.detail.text()
+        lines = [full] if self.detail.clipped() or full != self.detail.text() else []
         self.setToolTip(plain_tip("\n".join(lines + ([self._checked] if self._checked else []))))
 
     def resizeEvent(self, e) -> None:  # noqa: N802
         super().resizeEvent(e)
-        self._tip()  # (more or less room: the detail may be cut short now, or fit again)
+        self._fit_detail()  # (more or less room: the detail may be cut short now, or fit again)
 
     def mousePressEvent(self, e) -> None:  # noqa: N802
         if e.button() == Qt.LeftButton:  # (a middle or right click opened the service too)
@@ -771,7 +784,8 @@ class ActivityRow(QFrame):
             self.refresh()
             self.update()
 
-    CARD_GAP = 3  # each side of the gap between two cards: inside the rows, so every row keeps one height
+    CARD_GAP = 3  # each side of the gap between two cards, inside the rows so every row keeps one height (the
+    # panel's compact variant of space.s: 6 px between two cards, where the Activity window has 8)
 
     def paintEvent(self, e) -> None:  # noqa: N802
         from .activity_window import group_card
@@ -783,7 +797,7 @@ class ActivityRow(QFrame):
         layer = QColor(self.c.get("text", "#888888"))
         layer.setAlphaF(0.055)
         p.fillPath(group_card(QRectF(self.rect()).adjusted(0, top, 0, -bottom), self.group_start,
-                              getattr(self, "group_end", True), 9), layer)
+                              getattr(self, "group_end", True), tokens.RADIUS["card"]), layer)
         p.end()
         super().paintEvent(e)
 
@@ -1011,6 +1025,13 @@ class Flyout(QWidget):
         self.review_btn.clicked.connect(self.reviewPending)
         self.review_btn.hide()
         row.addWidget(self.review_btn, 0, Qt.AlignVCenter)
+        # a problem: its whole text, what it means and Try again, by mouse or by Tab (the card's line is
+        # cut short; a tooltip alone can't be reached with the keyboard; design review, finding 14)
+        self.details_btn = QPushButton(t("Details"))
+        self.details_btn.setCursor(Qt.PointingHandCursor)
+        self.details_btn.clicked.connect(self._problem_details)
+        self.details_btn.hide()
+        row.addWidget(self.details_btn, 0, Qt.AlignVCenter)
         cl.addLayout(row)
         self._progress: float | None = None
         self.bar = QProgressBar()
@@ -1075,10 +1096,13 @@ class Flyout(QWidget):
         lbl.setObjectName("ListHead")
         self.last_sync = QLabel("")
         self.last_sync.setObjectName("Hint")
-        self.clear_btn = QPushButton(t("Clear"))
+        # "Hide": the list is emptied here only; the history in All activity and the files stay
+        # (each Clear says what it clears; design review, finding 23)
+        self.clear_btn = QPushButton(t("Hide"))
         self.clear_btn.setObjectName("ListLink")
         self.clear_btn.setCursor(Qt.PointingHandCursor)
-        self.clear_btn.setToolTip(t("Clear the activity list. Your files are not touched."))
+        self.clear_btn.setAccessibleName(t("Hide recent activity"))
+        self.clear_btn.setToolTip(t("Hides these entries here. The history in All activity and your files stay."))
         self.clear_btn.clicked.connect(self._clear_activity)
         keep = self.clear_btn.sizePolicy()
         keep.setRetainSizeWhenHidden(True)  # its line is as tall without it: an empty list, the same panel
@@ -1361,6 +1385,8 @@ class Flyout(QWidget):
         self.badge.set_state(state, self._progress if self.state == "syncing" else None)
         pending = state == "attention"
         self.review_btn.setVisible(pending)
+        self.details_btn.setVisible(not pending and self.state == "error" and bool(self.state_text))
+        self.details_btn.setAccessibleName(f"{t('Details')}: {self.state_text}" if self.state == "error" else t("Details"))
         if pending:
             self.status_title.setText(t("Deletion needs your OK"))
             self.status_text.setText(getattr(self, "_pending_short", "") or self._pending_text, self._pending_text)
@@ -1507,11 +1533,26 @@ class Flyout(QWidget):
         self._last_sync_ts = max((x for x in times if x), default=None, key=_iso_key)
         self.refresh_times()
 
+    def set_error_areas(self, areas: list) -> None:
+        """The services the error shown belongs to; [] = the whole app (every row is marked)."""
+        self._error_areas = list(areas or [])
+        self._render_services()
+
+    def _row_state(self, area: str) -> str:
+        """A service row's dot: an error only on the rows it belongs to (design review, finding 13)."""
+        if self.state == "idle":
+            return "idle"
+        areas = getattr(self, "_error_areas", [])
+        if self.state == "error" and areas and area not in areas:
+            return "idle"
+        return self.state
+
     def _render_services(self) -> None:
         s = getattr(self, "_stats", {}) or {}
         from ..ui_text import count_text as n
         detail = t("{photos} photos · {videos} videos · {size}", photos=n(s.get("photos", 0)),
                    videos=n(s.get("videos", 0)), size=fmt_bytes(s.get("bytes", 0)))
+        shorter = t("{photos} photos · {videos} videos", photos=n(s.get("photos", 0)), videos=n(s.get("videos", 0)))
         when = s.get("last_sync")
 
         def checked(ts) -> str:
@@ -1522,20 +1563,23 @@ class Flyout(QWidget):
 
         if not when:
             detail += " · " + t("first sync in progress")
+            shorter = ""
         waiting = {"auth": t("Waiting for sign-in"), "setup": t("Not set up yet")}.get(self.state)
         if waiting and not when:
-            detail = waiting
-        self.row_photos.set(detail, "idle" if self.state == "idle" else self.state, checked(when), short(when))
+            detail, shorter = waiting, ""
+        self.row_photos.set(detail, self._row_state("photos"), checked(when), short(when), shorter)
         self.folder_btn.setEnabled(self.state not in ("auth", "setup"))
         self.pause_btn.setEnabled(self.state not in ("auth", "setup"))
         if s.get("drive_enabled"):
             when = s.get("drive_last_sync")
             detail = t("{files} files · {size}", files=n(s.get("drive_files", 0)), size=fmt_bytes(s.get("drive_bytes", 0)))
+            shorter = t("{n} files", n=n(s.get("drive_files", 0)))
             if not when:
                 detail += " · " + t("first sync in progress")
+                shorter = ""
             if waiting and not when:
-                detail = waiting
-            self.row_drive.set(detail, "idle" if self.state == "idle" else self.state, checked(when), short(when))
+                detail, shorter = waiting, ""
+            self.row_drive.set(detail, self._row_state("drive"), checked(when), short(when), shorter)
         else:
             self.row_drive.set(t("Off · click to turn on"), None)
         if s.get("notes_enabled"):
@@ -1545,7 +1589,7 @@ class Flyout(QWidget):
                 detail += " · " + t("first read pending")
             if waiting and not when:
                 detail = waiting
-            self.row_notes.set(detail, "idle" if self.state == "idle" else self.state, checked(when), short(when))
+            self.row_notes.set(detail, self._row_state("notes"), checked(when), short(when))
         else:
             self.row_notes.set(t("Off · click to turn on"), None)
 
@@ -1653,6 +1697,25 @@ class Flyout(QWidget):
         for row in self._activity_rows():
             if row.target == target:
                 row.set_thumb(img)
+
+    def _problem_details(self) -> None:
+        """The status card's problem in full: what Skyfold was doing, why, and what to do."""
+        from PySide6.QtWidgets import QApplication
+
+        from .dialogs import choose
+
+        from ..error_help import explain
+
+        message = self.state_text
+        self.hide()
+        got = choose(None, t("Sync problem"), explain(message),
+                     [("copy", t("Copy text"), ""), ("close", t("Close"), "cancel"),
+                      ("again", t("Try again now"), "primary")],
+                     heading=t("Sync problem"), detail=message, kind="warning", palette=self.c)
+        if got == "again":
+            self.syncNow.emit()
+        elif got == "copy":
+            QApplication.clipboard().setText(message)
 
     def _error_details(self, row: "ActivityRow") -> None:
         from PySide6.QtWidgets import QApplication
@@ -1786,6 +1849,12 @@ class Flyout(QWidget):
     def _fit(self) -> None:
         self._fit_width()
         limit = self._limit()
+        # The body is as tall as the panel's sizing says (Ignored), but never below what its own rows need:
+        # on a short screen (1366x768 at 150 or 200 %) the services kept their height and drew over one
+        # another. Now the body scrolls under the fixed footer instead (design review, finding 1).
+        lay = self._body.layout()
+        lay.activate()
+        self._body.setMinimumHeight(lay.totalMinimumSize().height())
         self.setMinimumHeight(0)
         self.setMaximumHeight(limit)
         self.resize(self.WIDTH, min(self._needed_height(), limit))

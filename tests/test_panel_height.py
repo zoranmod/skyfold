@@ -271,3 +271,23 @@ def test_the_panel_tests_hold_at_every_display_scale(scale):
                           "banner_comes or on_any_screen or long_service_details", str(Path(__file__))],
                          cwd=Path(__file__).resolve().parents[1], env=env, capture_output=True, text=True, timeout=300)
     assert run.returncode == 0, run.stdout[-3000:] + run.stderr[-1000:]
+
+
+@pytest.mark.parametrize("lang", ["en", "de"])
+@pytest.mark.parametrize("size", [(911, 512), (683, 384), (960, 540)])
+def test_service_rows_never_overlap_on_a_short_screen(qapp, panel, size, lang):  # noqa: F811
+    """1366x768 at 150 % and 200 %, 1920x1080 at 200 %: the body scrolls; the three services keep their own
+    height and never draw over one another (design review, finding 1)."""
+    i18n.set_language(lang)
+    f = panel(3)
+    screen = _Screen(*size)
+    f._screen = lambda: screen
+    f.show_at(None)
+    _pump(qapp)
+    rows = [f.row_photos, f.row_drive, f.row_notes]
+    for a, b in zip(rows, rows[1:]):
+        assert b.y() >= a.y() + a.minimumSizeHint().height(), (a.y(), a.height(), b.y())
+        assert a.height() >= a.minimumSizeHint().height()
+    assert f._body.height() >= f._body.layout().totalMinimumSize().height()
+    assert f.height() <= screen.availableGeometry().height() - 20
+    f.hide()

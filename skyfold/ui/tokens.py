@@ -74,6 +74,9 @@ LOGO_MONO_COLOUR: str = TOKENS["logo"]["mono"]
 
 # The tray icon's status badge (D10 B): colours by the taskbar's theme ("dark"/"light"), a shape per state.
 TRAY_STATE: dict = _strip(TOKENS["tray_state"])
+# corner radii and spacing steps, in logical pixels (radius.card, space.s, …)
+RADIUS: dict = _strip(TOKENS["radius"])
+SPACE: dict = _strip(TOKENS["space"])
 
 # The Theme setting's choices, in the family's order, with their English names.
 THEME_NAMES: dict[str, str] = {k: TOKENS["theme_names"]["labels"][k] for k in TOKENS["theme_names"]["order"]}

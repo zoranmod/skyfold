@@ -327,7 +327,7 @@ class NoticesPage(QWidget):
         self.clear_button.setObjectName("ListLink")
         self.clear_button.setCursor(Qt.PointingHandCursor)
         self.clear_button.setToolTip(t("Empty this list. Nothing else changes."))
-        self.clear_button.setAccessibleName(t("Clear all"))
+        self.clear_button.setAccessibleName(t("Clear notifications"))
         self.clear_button.clicked.connect(log.clear)
         head.addWidget(self.back_button)
         head.addWidget(title, 1)

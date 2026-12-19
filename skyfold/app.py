@@ -502,6 +502,7 @@ class Controller(QObject):
         # Everything the worker emits touches widgets, so it must run on the UI thread:
         # every connection is explicitly queued, and only to UI-thread QObjects.
         q = Qt.QueuedConnection
+        w.errorAreas.connect(self.flyout.set_error_areas, q)  # (before the state it belongs to)
         w.stateChanged.connect(self._on_state, q)
         w.progress.connect(self._on_progress, q)
         w.activity.connect(self._on_activity, q)
@@ -556,6 +557,9 @@ class Controller(QObject):
         # it is a window of its own)
         m = Menu(self.c, tray=True)
         self.m_status = m.header(APP_NAME, t("Everything is in sync"))
+        # pending deletions: the menu asks for the decision too, not only the panel (design review, finding 6)
+        self.m_review = m.add("trash", t("Review deletions…"), self.open_pending)
+        self.m_review.setVisible(False)
         m.addSeparator()
         m.add("window", t("Show"), lambda: self.flyout.show_at(self.tray.geometry()))
         m.add("sync", t("Sync now"), lambda: self.req.syncNow.emit(True))
@@ -609,10 +613,16 @@ class Controller(QObject):
             # a pass that ended for a reason ("Sync stopped.", uploads waiting): the menu says so too
             first = text.split(". ")[0].rstrip(".")
             title = first if len(first) <= 48 else first[:47].rstrip() + "…"
+        waiting = state == "idle" and getattr(self, "_pending", None)
+        if waiting:  # one answer in the panel, the menu and the tooltip (design review, finding 6)
+            title = t("Waiting for your OK")
+            text = ""
         self.m_status.setText(title)
+        review = getattr(self, "m_review", None)
+        if review is not None:
+            review.setVisible(bool(getattr(self, "_pending", None)) and state not in ("auth", "setup"))
         menu = getattr(self, "menu", None)
         if hasattr(menu, "set_state"):  # the header's line in the state's colour, as on the panel
-            waiting = state == "idle" and getattr(self, "_pending", None)
             plain = state != "idle" or title == STATE_TITLES.get("idle")
             menu.set_state("attention" if waiting else state if plain else "note")
         self.tray.setToolTip(f"{APP_NAME}\n{text or title}"[:120])

@@ -164,6 +164,9 @@ def _apply_upload_buffer(settings) -> None:
 
 class SyncWorker(QObject):
     stateChanged = Signal(str, str)  # state, text  (idle|syncing|paused|error|auth|offline|setup)
+    # the services an error shown belongs to (photos, notes, bookmarks, drive); [] = the whole app. Sent
+    # right before stateChanged, so the panel marks only those rows (design review, finding 13)
+    errorAreas = Signal(list)
     progress = Signal(object, object, str)  # done, total (may exceed 2^31), text
     # iso time, kind, text, file/folder it is about ("" = none), area (photos/drive/notes/bookmarks, "" = app),
     # the sync pass it happened in ("" = outside one)
@@ -357,13 +360,15 @@ class SyncWorker(QObject):
                     s.closing.set()  # quitting: a pass that is just starting can't clear this one
                 s.cancel_flag.set()
 
-    def _set_state(self, state: str, text: str, service: str = "app") -> None:
-        """Photos/app and Drive run side by side; the panel shows the one that matters most."""
+    def _set_state(self, state: str, text: str, service: str = "app", areas: list[str] | None = None) -> None:
+        """Photos/app and Drive run side by side; the panel shows the one that matters most.
+        areas: for an app-side error, the services it came from (None: the whole app)."""
         with self._state_lock:
             if service == "drive":
                 self._drive_ui = (state, text)
             else:
                 self._last_state = (state, text)
+                self._app_error_areas = list(areas or []) if state == "error" else []
             app, drive = self._last_state, self._drive_ui
             if app[0] in ("auth", "setup", "paused", "offline"):
                 shown = app
@@ -377,9 +382,18 @@ class SyncWorker(QObject):
                 shown = drive
             else:
                 shown = app
+            if shown[0] != "error":
+                where: list[str] = []
+            elif shown is drive:
+                where = ["drive"]
+            else:
+                where = list(getattr(self, "_app_error_areas", []))
+                if where and drive[0] == "error":
+                    where.append("drive")
             # Sent while still holding the lock: Drive's thread and this one set states at the same
             # time, and a state worked out earlier must never arrive after a newer one (the panel
             # stayed at "Checking for changes…" after everything had finished).
+            self.errorAreas.emit(where)
             self.stateChanged.emit(*shown)
 
     def log(self, kind: str, text: str, target: str = "", area: str = "", count: int = 1) -> None:
@@ -1009,21 +1023,32 @@ class SyncWorker(QObject):
 
     def _cycle(self, full: bool, force_drive: bool) -> None:
         problems: list[str] = []
+        areas: list[str] = []  # which service each problem came from (one entry per service)
+
+        def came_from(area: str, before: int) -> None:
+            if len(problems) > before and area not in areas:
+                areas.append(area)
+
         self._notes_more = False
         if self._closing_now():
             return
+        before = len(problems)
         if not self._run_photos(full, problems):
             return  # session/auth state already shown
+        came_from("photos", before)
         if self._halt():
             return
         self._refresh_storage(force=full)
         self._refresh_avatar()
         if self._halt():
             return  # quitting or paused: no further service starts (a new pass would clear the stop)
+        before = len(problems)
         if self.notes is not None and not self._run_notes(full, problems):
             return
+        came_from("notes", before)
         if self._halt():
             return
+        before = len(problems)
         if self.settings.bookmarks_enabled and self.api is not None and (
                 full or force_drive or not self._bookmarks_last
                 or time.monotonic() - self._bookmarks_last >= BOOKMARKS_INTERVAL):  # force_drive: Sync now
@@ -1031,6 +1056,7 @@ class SyncWorker(QObject):
                 return
         elif self.settings.bookmarks_enabled and self._bookmarks_problem:
             problems.append(self._bookmarks_problem)  # waiting for the next attempt isn't a success
+        came_from("bookmarks", before)
         if self._halt():
             return  # (checked again right before Drive starts: Stop during the bookmarks)
         drive_due = self.drive is not None and (
@@ -1041,7 +1067,7 @@ class SyncWorker(QObject):
         self._ensure_watchers()
         self._emit_stats()
         if problems:
-            self._set_state("error", problems[0])
+            self._set_state("error", problems[0], areas=areas)
         elif self.settings.paused:
             self._set_state("paused", t("Syncing is paused."))
         elif getattr(self, "_photos_deletions_waiting", False):
