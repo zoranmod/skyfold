@@ -1491,16 +1491,32 @@ class Syncer:
             raise OSError(t("{name} leads outside the photos folder; left alone", name=path))
         self._trash(path)
 
-    def _load_deletion_checks(self) -> set[str]:
+    def _load_deletion_checks(self) -> set[str] | None:
         """An unanswered question stays a question, including across app restarts.
 
         Keep only ids, never an approval. Once a token advances an uncertain lookup
         may not be in the change feed again, so it must be retried independently.
         """
         raw = self.state.get("photo_deletion_checks")
-        if not raw:
+        if raw is None:
             return set()
-        checks = json.loads(raw)
+        try:
+            checks = json.loads(raw)
+            if not isinstance(checks, dict) or any(
+                side not in ("pc", "cloud", "lookup") or not isinstance(ids, list)
+                or not all(isinstance(a, str) and a for a in ids)
+                for side, ids in checks.items()
+            ):
+                raise ValueError
+        except (ValueError, TypeError, RecursionError):
+            # We cannot tell which deletions had an unanswered question. Hold both
+            # sides until a full listing narrows this down to the actual candidates.
+            log.warning("Photos: unreadable deletion checks; rebuilding from a full listing")
+            known = self.state.asset_ids()
+            for ids in self.held_side.values():
+                ids.update(known)
+            self.held.update(known)
+            return None
         for side in ("pc", "cloud"):
             self.held_side[side].update(checks.get(side, ()))
             self.held.update(self.held_side[side])
@@ -1525,6 +1541,9 @@ class Syncer:
         self._id_index = None
         self._check_owner()
         recheck = self._load_deletion_checks()
+        if recheck is None:
+            force_full = True
+            recheck = set()
         self._migrate_upload_records()  # (only does something for records of an earlier version)
         if not getattr(self, "_temps_cleaned", False):  # once per start of Skyfold
             self._temps_cleaned = True

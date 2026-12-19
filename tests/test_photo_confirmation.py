@@ -117,6 +117,29 @@ def test_unconfirmed_absence_on_both_sides_does_not_forget_the_pc_deletion(env):
     assert s.run().deleted_cloud == 1 and r.deleted == ["A"]
 
 
+@pytest.mark.parametrize("raw", ["{", "null", '{"lookup":[{}]}', '{"pc":"A"}'])
+def test_bad_deletion_checks_rebuild_both_sides_without_assuming_approval(env, raw):
+    s, r, root, recycled = env
+    for aid in ("A", "B"):
+        r.add(aid, f"{aid}.jpg", aid.encode())
+    s.run()
+    paths = {row.asset_id: root / row.rel_path for row in s.state.files()}
+    paths["A"].unlink()
+    r.remove("B")
+    s.state.set("photo_deletion_checks", raw)
+    s = engine.Syncer(s.state, r, s.settings)
+    result = s.run()
+    assert result.full_scan and not result.errors
+    assert result.pending.to_cloud == ["A"] and result.pending.to_pc == ["B"]
+    assert not recycled and not r.deleted and paths["B"].exists()
+    assert not s.run().full_scan  # the saved question is readable again
+    s.approve(["A"], "cloud")
+    s.approve(["B"], "pc")
+    assert not s.run().pending
+    assert r.deleted == ["A"] and len(recycled) == 1
+    assert s.state.get("photo_deletion_checks") is None
+
+
 @pytest.mark.parametrize("record", [
     {"recordName": "A", "deleted": True},
     {"recordName": "A", "serverErrorCode": "NOT_FOUND"},
