@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Skyfold · Bookmark Lab</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="sync.js"></script>
+  <script defer src="page.js"></script>
+</head>
+<body>
+<main>
+  <header>
+    <div class="brand"><img src="icon-96.png" alt=""><strong>Skyfold</strong><span>Bookmark Lab</span></div>
+    <span class="badge">Offline test</span>
+  </header>
+  <h1>Two-way bookmarks</h1>
+  <p id="intro">Test changes between a PC and a simulated Safari library. Nothing is sent to Apple.</p>
+  <noscript>This local test needs JavaScript.</noscript>
+  <section class="setup" id="setup" hidden>
+    <h2>Start in a disposable browser profile</h2>
+    <p>This test creates a real folder in Other bookmarks or Other favorites. Only use an empty, signed-out profile with browser sync off. The browser's bookmarks permission covers the full profile.</p>
+    <p>The lab only works in the folder it creates. It uses example.com test addresses and stores the simulation in this profile. It never removes bookmarks.</p>
+    <label class="consent"><input id="consent" type="checkbox"> I'm using a separate, empty test profile with sync off.</label>
+    <button id="start" class="primary" disabled>Create test folder</button>
+  </section>
+  <div id="problem" class="warning" role="alert" hidden></div>
+  <div id="workspace" hidden>
+    <div class="bar" id="bar">
+      <div aria-live="polite" aria-atomic="true"><h2 id="summary"></h2><p id="hint"></p></div>
+      <button class="primary" id="sync">Sync changes</button>
+    </div>
+    <div id="preview" aria-label="Planned changes"></div>
+    <button id="both" hidden>Keep both as separate bookmarks</button>
+    <div class="grid">
+      <section aria-labelledby="pc-title">
+        <div class="cap">
+          <div class="identity">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 17v4M8 21h8"/>
+            </svg>
+            <div><span class="over" id="pc-mode">Preview</span><h2 id="pc-title">Chrome / Edge</h2></div>
+          </div>
+          <button data-side="pc" aria-label="Add PC bookmark">+ Add</button>
+        </div>
+        <div id="pc"></div>
+      </section>
+      <section aria-labelledby="safari-title">
+        <div class="cap">
+          <div class="identity">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M6 3h12a1 1 0 0 1 1 1v17l-7-5-7 5V4a1 1 0 0 1 1-1z"/>
+            </svg>
+            <div><span class="over">Simulator</span><h2 id="safari-title">Safari</h2></div>
+          </div>
+          <button data-side="safari" aria-label="Add simulated Safari bookmark">+ Add</button>
+        </div>
+        <div id="safari"></div>
+      </section>
+    </div>
+    <div class="actions">
+      <button id="rename">Rename in simulator</button>
+      <button id="hide">Simulate a deletion</button>
+      <button id="reload">Refresh</button>
+      <button id="reset" hidden>Restart demo</button>
+    </div>
+    <p id="scope"></p>
+    <details>
+      <summary>How to test the return trip and a conflict</summary>
+      <ol>
+        <li>Click <b>Sync changes</b> to copy the PC bookmark into the simulator.</li>
+        <li>Choose <b>Rename in simulator</b>, then sync again. Check the new title on the left.</li>
+        <li>Edit the same bookmark on both sides before syncing. Match the values or choose to keep both, then review the transfers.</li>
+        <li>Simulate a deletion. The PC copy stays put. Restore the simulated entry to continue.</li>
+      </ol>
+    </details>
+    <details>
+      <summary>Try a manual round trip with a test Mac</summary>
+      <p>Use a separate, empty Apple test account only. Importing can change other devices through iCloud. This optional test uses a manual file transfer.</p>
+      <ol>
+        <li>Start with the original, unchanged PC test link. Choose <b>Save HTML</b>. Keep this page open.</li>
+        <li>On a test Mac, use Safari's File menu to import the HTML once. A second import may add duplicates.</li>
+        <li>Keep the test folder and address. Change only the title to <b id="return-title"></b>.</li>
+        <li>After Safari syncs, use Skyfold's existing Safari bookmarks export on the test PC. Select only the resulting single-link <b>Safari Bookmarks.html</b> here.</li>
+        <li>Check the proposed title in the simulator. Choose <b>Sync changes</b> to apply it to the PC side.</li>
+      </ol>
+      <p>Only the expected test rename is recognized. The file stays local. Never select a personal export.</p>
+      <input type="file" id="return-file" accept=".html" hidden>
+      <button id="return-button">Check test export</button>
+      <p id="return-result" role="status"></p>
+    </details>
+  </div>
+  <p id="notice" role="status" aria-live="polite"></p>
+  <button id="retry" hidden>Read again</button>
+  <dialog id="editor" aria-labelledby="edit-title">
+    <form id="form" autocomplete="off">
+      <h2 id="edit-title">Edit bookmark</h2>
+      <label>Title<input id="title" maxlength="100" required autofocus></label>
+      <label>Test link ending<input id="slug" required maxlength="48" spellcheck="false" pattern="[a-z0-9][a-z0-9_\-]{0,47}" aria-describedby="slug-help"></label>
+      <p id="slug-help">Use lowercase letters, digits, hyphens or underscores after the first letter or digit. Only test addresses on example.com are allowed.</p>
+      <label>Folder<select id="folder"><option>Inbox</option><option>Projects</option></select></label>
+      <div class="actions"><button type="button" id="cancel">Cancel</button><button class="primary" type="submit">Save</button></div>
+    </form>
+  </dialog>
+</main>
+</body>
+</html>

@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "Skyfold Bookmark Lab (offline)",
+  "version": "0.1.0",
+  "description": "Test a new, isolated browser folder against a Safari simulator. No connection to Apple.",
+  "permissions": ["bookmarks", "storage"],
+  "incognito": "not_allowed",
+  "icons": { "48": "icon-48.png", "96": "icon-96.png" },
+  "background": { "service_worker": "open.js" },
+  "action": { "default_title": "Open Skyfold Bookmark Lab" },
+  "content_security_policy": {
+    "extension_pages": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; object-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'"
+  }
+}
