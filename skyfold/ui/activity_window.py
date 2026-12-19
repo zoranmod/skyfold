@@ -377,7 +377,7 @@ class ActivityDialog(LibraryDialog):
         self._closed = False
         self._entries: list[Entry] = []
         self._more = False
-        self.setMinimumSize(520, 420)
+        self.set_floor(520, 420)
         frame = QVBoxLayout(self)
         frame.setContentsMargins(0, 0, 0, 0)
         frame.setSpacing(0)

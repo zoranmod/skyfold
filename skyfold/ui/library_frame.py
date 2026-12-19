@@ -32,6 +32,32 @@ class LibraryDialog(OwnTitleBar, _Dialog):
         self.title_bar = None
         self._chrome = None
 
+    def set_floor(self, width: int, height: int) -> None:
+        """The smallest size the window is useful at, but never more than the screen's work area: a
+        short screen (1366x768 at 200 %: 336 px) had Delete, Done and the film strip under the taskbar
+        (design review, finding 7). Checked again when the window moves to another screen."""
+        self._floor = (width, height)
+        self._apply_floor()
+
+    def _apply_floor(self) -> None:
+        floor = getattr(self, "_floor", None)
+        if floor is None:
+            return
+        width, height = floor
+        screen = self.screen()
+        if screen is not None:
+            area = screen.availableGeometry()
+            width, height = min(width, area.width()), min(height, area.height())
+        self.setMinimumSize(width, height)
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        self._apply_floor()
+        handle = self.windowHandle()
+        if handle is not None and not getattr(self, "_floor_watch", False):
+            self._floor_watch = True
+            handle.screenChanged.connect(lambda _s: self._apply_floor())
+
     def _glass_style(self) -> None:
         # _Dialog owns the native backdrop. These windows have their own pane and controls.
         # Their stylesheet is also rebuilt by apply_palette, including for Notes' local theme.

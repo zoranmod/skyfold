@@ -44,7 +44,9 @@ def _tokens(c: dict, glass: bool) -> dict:
         t = {"mica": _qc(244, 245, 248, .84), "solid": _qc(244, 245, 248), "layer": _qc(255, 255, 255, .72),
              "layer2": _qc(255, 255, 255, .92), "hover": _qc(0, 0, 0, .04), "stroke": _qc(0, 0, 0, .06),
              "stroke2": _qc(0, 0, 0, .11), "shadow1": _qc(0, 0, 0, .07), "shadow2": _qc(20, 30, 60, .13),
-             "text2": _alpha(text, .72), "text3": _alpha(text, .52)}
+             # small counts and labels: the theme's quiet-text role, 5.2:1 on the light material (the
+             # text at 52 % gave 3.4:1; design review, finding 26)
+             "text2": _alpha(text, .72), "text3": QColor(c.get("muted2", c["muted"]))}
     else:
         solid = QColor(c["surface"]) if oled_solid else _qc(30, 33, 39)
         t = {"mica": _alpha(solid, .84), "solid": solid, "layer": _qc(255, 255, 255, .045),

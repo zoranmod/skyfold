@@ -35,6 +35,7 @@ from .icons import glyph
 from .library_frame import LibraryDialog, PaneCorners, SearchField, count_font
 from .panel_parts import SoftCard
 from .settings_parts import NavDelegate, pressable
+from . import tokens
 from .theme import service_color
 from .photo_images import ImageLoader, fit_short_side
 from .pills import (ZoomPill, _alpha, _css_colour, _is_light, _Pill, _PillButton, _qc, _round, _shadow,  # noqa: F401
@@ -1421,7 +1422,7 @@ class PhotosWindow(LibraryDialog):
     def __init__(self, palette: dict[str, str], source, settings, *, context=None) -> None:
         super().__init__(t("Photos") + " – Skyfold")
         self.setWindowFlags(self.windowFlags() | Qt.WindowMaximizeButtonHint)
-        self.setMinimumSize(520, 420)  # (narrower than the sidebar needs: it then steps aside, see NARROW)
+        self.set_floor(520, 420)  # (narrower than the sidebar needs: it then steps aside, see NARROW)
         self.setAttribute(Qt.WA_DeleteOnClose)
         self.c = palette
         self.source = source
@@ -1493,6 +1494,9 @@ class PhotosWindow(LibraryDialog):
         self.side.setIconSize(QSize(18, 18))
         self.side.setFixedWidth(224)
         self.side.setFrameShape(QFrame.NoFrame)
+        # never a horizontal bar: names are cut short with "…" to the room left (a vertical scroll bar
+        # took 2 px and Qt added a bar for them; design review, finding 29)
+        self.side.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.side.setAccessibleName(t("Collections"))
         self.side.setItemDelegate(SideDelegate(self))
         self.side.setMouseTracking(True)
@@ -1605,6 +1609,8 @@ class PhotosWindow(LibraryDialog):
             sl.addWidget(b)
             if fn in (self.show_selected, self.copy_selected):
                 self._sel_extra.append(b)
+            if fn == self.favorite_selected:
+                self.fav_btn = b  # says what it will do, as the menu does (design review, finding 5)
         self.del_btn = _PillButton(t("Delete"), danger=True)
         self.del_btn.clicked.connect(lambda: self.delete_items(self.chosen_items()))
         sl.addWidget(self.del_btn)
@@ -1682,12 +1688,38 @@ class PhotosWindow(LibraryDialog):
         self.picture = Picture(self)
         self.picture.tapped.connect(self._toggle_bare)
         mid.addWidget(self.picture, 1)
-        self.info = QLabel()
-        self.info.setObjectName("PhotosInfo")
-        self.info.setWordWrap(True)
-        self.info.setAlignment(Qt.AlignTop | Qt.AlignLeft)
-        self.info.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        # Info: the details scroll when they are taller than the window (a small screen, seven albums,
+        # a long path), the text can be selected by mouse and keys, and Copy path takes the file's
+        # place on this PC (design review, finding 10)
+        self.info = QScrollArea()
+        self.info.setObjectName("PhotosInfoArea")
+        self.info.setFrameShape(QFrame.NoFrame)
+        self.info.setWidgetResizable(True)
+        self.info.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.info.setFixedWidth(300)
+        self.info.viewport().setAutoFillBackground(False)
+        holder = QWidget()
+        holder.setAutoFillBackground(False)
+        il = QVBoxLayout(holder)
+        il.setContentsMargins(0, 0, 0, 0)
+        il.setSpacing(0)
+        self.info_text = QLabel()
+        self.info_text.setObjectName("PhotosInfo")
+        self.info_text.setWordWrap(True)
+        self.info_text.setAlignment(Qt.AlignTop | Qt.AlignLeft)
+        self.info_text.setTextInteractionFlags(Qt.TextSelectableByMouse | Qt.TextSelectableByKeyboard)
+        self.info_text.setFocusPolicy(Qt.StrongFocus)
+        il.addWidget(self.info_text)
+        self.copy_path_btn = QPushButton(t("Copy path"))
+        self.copy_path_btn.setCursor(Qt.PointingHandCursor)
+        self.copy_path_btn.clicked.connect(self._copy_info_path)
+        copy_row = QHBoxLayout()
+        pad = tokens.SPACE["l"]  # in line with the text's own padding
+        copy_row.setContentsMargins(pad, 0, pad, pad)
+        copy_row.addWidget(self.copy_path_btn, 0, Qt.AlignLeft)
+        il.addLayout(copy_row)
+        il.addStretch(1)
+        self.info.setWidget(holder)
         self.info.hide()
         mid.addWidget(self.info)
         vl.addLayout(mid, 1)
@@ -1769,8 +1801,10 @@ class PhotosWindow(LibraryDialog):
             f"QLabel#PhotosSelCount {{color:{_css(u['text2'])};background:transparent;font-size:13px;font-weight:600}}"
             f"QLabel#PhotosDate {{font-family:'Segoe UI Variable Display','Segoe UI';font-size:14px;font-weight:600}}"
             f"QLabel#PhotosDateSub {{{mono};font-size:12px;color:{_css(u['text3'])}}}"
-            f"QLabel#PhotosInfo{{background:{_css(u['layer'])};border:none;border-left:1px solid {_css(u['stroke'])};"
-            f"padding:16px}}"
+            f"QScrollArea#PhotosInfoArea{{background:{_css(u['layer'])};border:none;"
+            f"border-left:1px solid {_css(u['stroke'])}}}"
+            f"QScrollArea#PhotosInfoArea > QWidget > QWidget{{background:transparent}}"
+            f"QLabel#PhotosInfo{{background:transparent;border:none;padding:16px}}"
             f"QScrollBar#PhotoOverlayBar {{background:transparent;width:14px;margin:2px 0}}"
             f"QScrollBar#PhotoOverlayBar::handle:vertical {{background:transparent;min-height:30px}}")
         self.empty.setStyleSheet(f"color:{_css(u['text2'])};font-size:15px;background:transparent")
@@ -2630,12 +2664,38 @@ class PhotosWindow(LibraryDialog):
             self.select_btn.setText(t("Done"))
         self.sel_count.setText(t("1 selected") if n == 1 else t("{n} selected", n=n) if n else
                                t("Click photos to select them"))
+        self._fav_label()
         show = self.selecting and self.inner.currentWidget() is self.grid
         self.selbar.setVisible(show)
         self.pill.setVisible(not show and self.set_key == "library" and not self.query)
         self.zoom_pill.setVisible(not show and self.inner.currentWidget() is self.grid and bool(self.current))
         self._place_overlays()
         self.grid.viewport().update()
+
+    def _all_chosen_favourite(self) -> bool:
+        """Every selected photo is a favourite (none selected: False). Stops at the first that isn't."""
+        items = self.model.items
+        found = False
+        for r in self.grid.selectionModel().selection():
+            if not r.isValid():
+                continue
+            for it in items[r.top():r.bottom() + 1]:
+                if not it.favorite:
+                    return False
+                found = True
+        return found
+
+    def _fav_label(self) -> None:
+        """The selection bar's heart button says what it will do: Remove from Favourites when every
+        selected photo is one already, else Add to Favourites (the same rule as the right-click menu)."""
+        btn = getattr(self, "fav_btn", None)
+        if btn is None:
+            return
+        text = t("Remove from Favourites") if self._all_chosen_favourite() else t("Add to Favourites")
+        if btn.text() != text:
+            btn.setText(text)
+            btn.setAccessibleName(text)
+            self._place_overlays()
 
     def chosen_items(self) -> list[lib.PhotoItem]:
         ranges = sorted((r.top(), r.bottom() + 1) for r in self.grid.selectionModel().selection() if r.isValid())
@@ -2733,6 +2793,7 @@ class PhotosWindow(LibraryDialog):
             self._fav_waiting[it.asset_id] = self._fav_waiting.get(it.asset_id, 0) + 1
         if changed:
             self.favoriteRequested.emit([it.asset_id for it in changed], value)
+        self._fav_label()
         self._fill_side()
         self.grid.viewport().update()
         self._update_viewer_bar()
@@ -2769,6 +2830,12 @@ class PhotosWindow(LibraryDialog):
         self._fill_side()
         self.grid.viewport().update()
         self._update_viewer_bar()
+        self._fav_label()
+        # the open Info shows what iCloud now has for the photo on screen (design review, finding 12)
+        if self.pages.currentWidget() is self.viewer and self.info.isVisible() and self.viewer_items:
+            shown = self.viewer_items[self.viewer_row]
+            if shown.asset_id in ids:
+                self._fill_info(shown)
 
     def delete_items(self, items: list[lib.PhotoItem]) -> None:
         if self.closed:
@@ -2842,8 +2909,8 @@ class PhotosWindow(LibraryDialog):
             it = self.by_id.get(aid)
             if it is not None:
                 self._gone_paths[aid] = list(it.files)
+        to_cloud = bool(getattr(self.settings(), "delete_pc_to_cloud", True))
         if gone:
-            to_cloud = bool(getattr(self.settings(), "delete_pc_to_cloud", True))
             viewing = self.pages.currentWidget() is self.viewer
             self.items = [i for i in self.items if i.asset_id not in gone]
             self.by_id = {i.asset_id: i for i in self.items}
@@ -2852,15 +2919,27 @@ class PhotosWindow(LibraryDialog):
             self._show_set(keep=True)
             if viewing:
                 self._refresh_viewer_list(removed=gone)
-            self.message((t("1 item moved to the Recycle Bin") if len(done) == 1 else
-                          t("{n} items moved to the Recycle Bin", n=len(done)))
-                         + (" " + t("iCloud gets the deletion at the next sync.") if to_cloud else ""))
+        # one message for the whole Delete: what moved and what didn't (the failure replaced the success
+        # before, and the photos left over were no longer selected; design review, finding 4)
+        parts = []
+        if gone:
+            parts.append(t("1 item moved to the Recycle Bin") if len(done) == 1 else
+                         t("{n} items moved to the Recycle Bin", n=len(done)))
         if failed:
             aid, why = failed[0]
             it = self.by_id.get(aid)
-            self.message(t("Couldn't delete {name}: {error}", name=it.name if it else aid, error=why)
+            parts.append(t("Couldn't delete {name}: {error}", name=it.name if it else aid, error=why)
                          if len(failed) == 1 else t("{n} items couldn't be deleted: {error}", n=len(failed),
                                                     error=why))
+            left = {a for a, _why in failed}
+            rows = [row for row, item in enumerate(self.model.items) if item.asset_id in left]
+            if rows and self.pages.currentWidget() is not self.viewer:
+                self.set_selecting(True)
+                self._select_rows(rows)  # still selected: Delete again, or look at them
+        elif gone and to_cloud:
+            parts.append(t("iCloud gets the deletion at the next sync."))
+        if parts:
+            self.message(". ".join(p.rstrip(".") for p in parts) + ".")
 
     # --- viewer --------------------------------------------------------------------------------
     def open_viewer(self, row: int) -> None:
@@ -2967,7 +3046,16 @@ class PhotosWindow(LibraryDialog):
             html += (f"<div style='margin-top:6px;font-family:Cascadia Mono,Consolas,monospace;font-size:11px'>"
                      f"{_esc(str(p)).replace(chr(92), chr(92) + chr(8203))}</div>"
                      f"<div style='color:{muted};font-size:11px'>{size}</div>")
-        self.info.setText(html)
+        self.info_text.setText(html)
+        self._info_path = str(it.files[0]) if it.files else ""
+        self.copy_path_btn.setVisible(bool(self._info_path))
+        self.copy_path_btn.setAccessibleName(f"{t('Copy path')}: {it.name}")
+
+    def _copy_info_path(self) -> None:
+        path = getattr(self, "_info_path", "")
+        if path:
+            QApplication.clipboard().setText(path)
+            self.message(t("Path copied"))
 
     def _show_info(self, on: bool) -> None:
         if on and self.side.isVisible() and self.width() - self.side.width() - self.info.width() < 360:
@@ -3016,6 +3104,20 @@ class PhotosWindow(LibraryDialog):
                     self.grid.scrollTo(idx, QAbstractItemView.EnsureVisible)
                     break
         self.grid.setFocus()
+
+    def focusNextPrevChild(self, nxt: bool) -> bool:  # noqa: N802
+        """Tab or Shift+Tab: the keyboard is in use, so the focus ring shows at once, on the grid, the
+        sidebar and every pill button, Delete included (it showed only after an arrow key in the grid;
+        design review, finding 9)."""
+        if not self.keyboard_used:
+            self.keyboard_used = True
+            self.grid.viewport().update()
+            self.side.viewport().update()
+        moved = super().focusNextPrevChild(nxt)
+        focus = QApplication.focusWidget()
+        if focus is not None:
+            focus.update()
+        return moved
 
     def keyPressEvent(self, e) -> None:  # noqa: N802
         k = e.key()
@@ -3098,7 +3200,7 @@ class PhotosWindow(LibraryDialog):
         self.picture.set_picture(None, False)
         self.v_date.clear()
         self.v_time.clear()
-        self.info.clear()
+        self.info_text.clear()
         self._pending_fav.clear()
         self._fav_waiting.clear()
         self._fav_confirmed.clear()
