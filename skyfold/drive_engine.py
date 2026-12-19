@@ -36,7 +36,7 @@ from pathlib import Path, PurePosixPath
 from .config import save_text
 from .drive_remote import UPLOAD_WORKERS, WORKERS, DriveItem, DriveRemote, MacPackage, is_transient
 from .engine import (Callbacks, Cancelled, SyncError, THROTTLE, check_free_space, create_marker, known_missing, inside_root, report_many,
-                     marker_present, now_iso, transfer_text)
+                     marker_present, now_iso, question_start, transfer_text)
 from .i18n import t
 from .safelog import brief
 from .state import write_transaction
@@ -198,8 +198,9 @@ class DriveState:
         """Forget everything about the synced folder, moves written down for it included."""
         with self.transaction():
             self._db.execute("DELETE FROM drive_files")
-            self._db.execute("DELETE FROM drive_meta WHERE key=?", (PENDING_MOVE,))
-            self._db.execute("DELETE FROM drive_meta WHERE substr(key, 1, 6)='shell:'")  # kept folders of the other one
+            # A receipt, a verification question or a private filename in the old folder
+            # cannot be evidence about another folder. Keep root for the ownership check.
+            self._db.execute("DELETE FROM drive_meta WHERE key <> 'root'")
 
     @contextmanager
     def transaction(self):
@@ -209,6 +210,7 @@ class DriveState:
 
 
 SKIPPED_REMOTE = "skipped_remote"  # iCloud items the PC never shows (JSON list of paths)
+PENDING_QUESTIONS = "pending_deletion_questions"
 RECEIPT = "receipt:"  # receipt:<path> = version tag iCloud named when it confirmed an upload
 PENDING_MOVE = "move_pending"  # renames/moves in iCloud started and not known to be settled, by item id
 
@@ -260,8 +262,9 @@ class DriveSyncer:
         self._asked_cloud: dict[str, dict | None] = {}
         self._asked_pc: dict[str, dict | None] = {}  # path -> what was on this PC when asked (_pc_shape)
         self._approved_side: dict[str, str] = {}  # path -> "cloud"/"pc", when the answer said which
-        self.question_gen = 0  # goes up whenever the question changes: an answer names the one it saw
-        self.side_gen = {"cloud": 0, "pc": 0}  # the same, per side of the question
+        self.question_gen = question_start()
+        self.side_gen = {"cloud": self.question_gen, "pc": self.question_gen}
+        self._unanswered: dict[str, set[str]] = {}
         self.own_paths: dict[str, float] = {}
         self.cache: dict[str, DriveItem] = {}  # iCloud tree as of the last read
         self.account = ""  # short fingerprint of the Apple ID this folder belongs to (set by the worker)
@@ -1116,16 +1119,31 @@ class DriveSyncer:
                     self.state.drop_one(old)
                     res.followup = True
             to_cloud = [p for p in to_cloud if p not in held]
+        if scope is None:
+            # Persist only the obligation to ask, never an answer or an item version. Re-read
+            # both sides after a restart before showing the current question to the user.
+            saved = self.state.get_meta(PENDING_QUESTIONS)
+            self._unanswered = {side: set(paths) for side, paths in json.loads(saved or "{}").items()}
         self._deletions(to_cloud, to_pc, remote, base, res, candidates=original_cloud)
+        if scope is None:
+            checks = {"cloud": set(res.pending_to_cloud), "pc": set(res.pending_to_pc)}
+            if partial or self.unreadable or deferred or twins or clashes or res.errors:
+                for side in checks:
+                    checks[side].update(self._unanswered.get(side, set()).intersection(everything_known))
+            questions = {side: sorted(paths) for side, paths in checks.items() if paths}
+            raw = json.dumps(questions) if questions else None
+            if raw != saved:
+                self.state.set_meta(PENDING_QUESTIONS, raw)
+            self._unanswered = checks
         known_now = self.state.all() if res.pending_to_cloud else {}
         ordered = sorted(remote) if res.pending_to_cloud else []
         shapes = {p: self._cloud_shape(p, remote, known_now, ordered=ordered) for p in res.pending_to_cloud}
         pc_shapes = {p: self._pc_shape(p) for p in res.pending_to_pc}
         if scope is None:  # approvals only count for deletions still waiting, on the side and items asked about
             self.approved = {p for p in self.approved
-                             if (p in res.pending_to_cloud and p in self._asked_cloud
+                             if (p in shapes and p in self._asked_cloud
                                  and shapes[p] is not None and self._asked_cloud[p] == shapes[p])
-                             or (p in res.pending_to_pc and p in self._asked_pc
+                             or (p in pc_shapes and p in self._asked_pc
                                  and pc_shapes[p] is not None and self._asked_pc[p] == pc_shapes[p])}
             self._approved_side = {p: v for p, v in self._approved_side.items() if p in self.approved}
             new_cloud, new_pc = shapes, pc_shapes
@@ -2088,15 +2106,17 @@ class DriveSyncer:
                     etag = b.etag  # compared next pass: unchanged content is recognised, changes come down
                 self.state.put(Base(q, False, etag, b.size, b.lmtime, b.lsize, False, b.hash))
 
-    def approve(self, paths: list[str], side: str | None = None, gen: int | None = None) -> list[str]:
-        """The user's OK for these paths, given for one side ("cloud": delete in iCloud, "pc": on this PC)
-        of the question that was shown (gen: that side's version). Paths not in that question, or an answer to
-        an older version of it, don't count."""
+    def answerable(self, paths: list[str], side: str | None = None, gen: int | None = None) -> list[str]:
+        """Only paths in the live version of the question can be approved or kept."""
         if gen is not None and gen != (self.side_gen[side] if side in self.side_gen else self.question_gen):
             return []
         asked = self._asked_cloud if side == "cloud" else self._asked_pc if side == "pc" else \
             set(self._asked_cloud) | set(self._asked_pc)
-        ok = [p for p in paths if p in asked]
+        return [p for p in paths if p in asked]
+
+    def approve(self, paths: list[str], side: str | None = None, gen: int | None = None) -> list[str]:
+        """The user's OK, for one side ("cloud": delete in iCloud, "pc": on this PC)."""
+        ok = self.answerable(paths, side, gen)
         self.approved.update(ok)
         if side:
             self._approved_side.update({p: side for p in ok})
@@ -2215,13 +2235,14 @@ class DriveSyncer:
         of them was asked about before (also if fewer are left now), until that very question - same
         side, same items in iCloud - was answered with OK."""
         asked = self._asked_cloud if side == "cloud" else self._asked_pc
+        waiting = set(asked) | self._unanswered.get(side, set())
 
         def asked_as(p: str) -> str | None:
             """The path itself, or the folder above it, as the question had it (a folder asked about
             covers what is inside, also when a later pass lists its files one by one)."""
             q = p
             while True:
-                if q in asked:
+                if q in waiting:
                     return q
                 if "/" not in q:
                     return None
@@ -2230,14 +2251,18 @@ class DriveSyncer:
         keys = {p: asked_as(p) for p in paths}
         # A folder whose files were asked about one by one is part of that question too (they are now
         # listed as the folder): asked again as it is now, never deleted unanswered.
-        regrouped = [p for p in paths if keys[p] is None and any(q.startswith(p + "/") for q in asked)]
+        regrouped = {p for p in paths if keys[p] is None}
         if regrouped:
-            return True
+            for q in waiting:
+                while "/" in q:
+                    q = _parent(q)
+                    if q in regrouped:
+                        return True
         if not over and not any(keys.values()):
             return False
         for p in paths:
             k = keys[p]
-            if k is None or k not in self.approved or self._approved_side.get(k, side) != side:
+            if k not in asked or k not in self.approved or self._approved_side.get(k, side) != side:
                 return True
             if side == "cloud":
                 then = self._asked_cloud[k]

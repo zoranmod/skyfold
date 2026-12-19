@@ -21,6 +21,7 @@ from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+from itertools import count
 from pathlib import Path, PurePosixPath
 
 from .config import Settings
@@ -364,6 +365,14 @@ def _upload_reader(path: Path):
         yield stream
 
 
+_question_series = count(1)
+
+
+def question_start() -> int:
+    """New syncers must not reuse a version an open dialog from the last session could answer."""
+    return next(_question_series) << 32
+
+
 @dataclass
 class Pending:
     """Deletions held back because there were more than the safety threshold."""
@@ -535,8 +544,8 @@ class Syncer:
         self.approved: set[str] = set()  # pending deletions the user confirmed (an answer without a side)
         self.approved_side: dict[str, set[str]] = {"cloud": set(), "pc": set()}  # confirmed for that side
         self.held_side: dict[str, set[str]] = {"cloud": set(), "pc": set()}  # asked about, per side
-        self.question_gen = 0  # goes up whenever the question changes: an answer names the one it saw
-        self.side_gen = {"cloud": 0, "pc": 0}  # the same, per side of the question
+        self.question_gen = question_start()
+        self.side_gen = {"cloud": self.question_gen, "pc": self.question_gen}
         self.held: set[str] = set()  # deletions currently waiting for the user's decision
         self._upload_saw_missing = False
         self._upload_idle = {}

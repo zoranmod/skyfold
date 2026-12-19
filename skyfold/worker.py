@@ -1249,20 +1249,20 @@ class SyncWorker(QObject):
                 in_pc, in_cloud = set(ids) <= to_pc, set(ids) <= to_cloud
                 side = "to_pc" if in_pc and not in_cloud else "to_cloud" if in_cloud and not in_pc else ""
             stale = bool(gen) and version(d) != gen
-            if stale or (decision == "approve" and (side not in ("to_pc", "to_cloud")
-                                                    or not set(ids) <= (to_pc if side == "to_pc" else to_cloud))):
+            where = {"to_pc": "pc", "to_cloud": "cloud"}.get(side)
+            number = int(gen) if gen.isdigit() else None
+            if (stale or (side and not current(d)) or (where is None and (side or decision == "approve"))
+                    or self.drive.answerable(ids, where, number) != ids):
                 # an answer to a question that isn't the current one (it changed meanwhile): not used
                 log.info("Drive: an answer to an earlier question was ignored; asked again")
                 self.pendingChanged.emit(self._pending or self._drive_pending)
                 return
             if decision == "approve":
-                self.drive.approve(ids, "pc" if side == "to_pc" else "cloud",
-                                   int(gen) if gen.isdigit() else None)
+                self.drive.approve(ids, where, number)
             else:
                 # Forget the base entries: the surviving copy is then copied back to the other side.
+                self.drive_state.drop_many(ids)
                 self.drive.discard_pending(ids)
-                for path in ids:
-                    self.drive_state.drop(path)
             self._drive_pending = rest(d, set(ids))  # the other side of the question stays answerable
             self.pendingChanged.emit(self._pending or self._drive_pending)
             self._kick_drive(full=True)
