@@ -7,6 +7,7 @@ import sqlite3
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from PySide6.QtCore import QCoreApplication, QEvent
 
 from skyfold import state as state_mod
 from skyfold.engine import report_many
@@ -14,6 +15,15 @@ from skyfold.state import State
 from skyfold.ui import activity_window as aw
 from skyfold.ui import flyout, theme
 from tests.test_review27_codex_ui_probes import qapp  # noqa: F401
+
+
+@pytest.fixture(autouse=True)
+def _finish_window_deletes():
+    yield
+    # processEvents() without a running event loop leaves deleteLater() pending.
+    # Dispose the previous panel/dialog on its own thread before the next async read.
+    if QCoreApplication.instance() is not None:
+        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
 
 
 def _iso(minutes_ago: float) -> str:
@@ -168,7 +178,7 @@ def _settle(qapp, d, seconds: float = 3.0) -> None:  # noqa: F811
     end = time.monotonic() + seconds
     while time.monotonic() < end:
         qapp.processEvents()
-        if d.numbers["down"].value.text() != "–" and d._gen == gen:
+        if d._gen == gen and (d.numbers["down"].value.text() != "–" or not d.retry.isHidden()):
             break
     qapp.processEvents()
 
