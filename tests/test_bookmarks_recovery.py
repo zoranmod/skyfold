@@ -36,9 +36,20 @@ def test_a_personal_folder_is_not_the_reading_list():
     assert bm.count(bm.build(records)) == 1
 
 
+@pytest.mark.parametrize("blank", ["", " \t "])
+def test_an_empty_leaf_does_not_block_the_rest_of_the_export(tmp_path, _bookmarks_cache_in_tmp, blank):
+    records = [leaf("empty", "Placeholder", blank, ROOT, 1), link()]
+    path, count, changed = bm.export(FakeApi([{"records": records}]), tmp_path)
+    assert count == 1 and changed
+    for text in (path.read_text(encoding="utf-8"), _bookmarks_cache_in_tmp.read_text(encoding="utf-8")):
+        assert "https://example.test" in text and "Placeholder" not in text
+
+
 @pytest.mark.parametrize("incomplete", [
     {"records": [{"recordName": "site", "serverErrorCode": "INTERNAL_ERROR"}]},
     {"records": [{"recordName": "site", "recordType": "BookmarkLeaf"}]},
+    {"records": [link() | {"fields": {}}]},
+    {"records": [link() | {"fields": {"URL": {"type": "BYTES", "value": "!"}}}]},
     {"records": [link() | {"recordName": ""}]},
     {"records": [link()], "moreComing": 0.0},
     {"records": [None]},

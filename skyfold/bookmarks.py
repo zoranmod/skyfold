@@ -56,18 +56,18 @@ class Item:
     children: list = field(default_factory=list)
 
 
-def _text(field_: dict | None) -> str:
+def _text(field_: dict | None) -> str | None:
     """Title/URL come as ENCRYPTED_BYTES: base64 of the plain text (decrypted by Apple's server)."""
     if not isinstance(field_, dict):
-        return ""
+        return None
     v = field_.get("value")
     if not isinstance(v, str):
-        return ""
+        return None
     if field_.get("type") in ("ENCRYPTED_BYTES", "BYTES"):
         try:
-            return base64.b64decode(v).decode("utf-8", "replace")
+            return base64.b64decode(v, validate=True).decode("utf-8", "replace")
         except (ValueError, TypeError):
-            return ""
+            return None
     return v
 
 
@@ -181,10 +181,13 @@ def build(records: list[dict]) -> list[Item]:
         if (f.get("Deleted") or {}).get("value"):
             skip.add(name)
             continue
-        title = _text(f.get("Title")).strip()
-        url = _text(f.get("URL")).strip()
-        if kind == "BookmarkLeaf" and not url:
+        title = (_text(f.get("Title")) or "").strip()
+        value = _text(f.get("URL"))
+        if kind == "BookmarkLeaf" and value is None:
             raise BookmarksUnavailable(incomplete)
+        url = (value or "").strip()
+        if kind == "BookmarkLeaf" and not url:
+            continue  # an explicitly empty URL is a placeholder, not an incomplete response
         added = (f.get("DateAdded") or {}).get("value") or 0
         parent = ((f.get("ParentFolder") or {}).get("value") or {}).get("recordName") or ""
         item = Item(name, kind == "BookmarkList", title, url, parent,
