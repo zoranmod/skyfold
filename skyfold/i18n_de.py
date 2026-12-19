@@ -601,6 +601,8 @@ DE: dict[str, str] = {
     'today at {time}': 'heute um {time}',
     'Too many large pictures to show here. Open the note in your browser to see this one.': 'Zu viele große Bilder für diese Ansicht. Öffne die Notiz im Browser, um dieses zu sehen.',
     'Tray icon': 'Symbol im Infobereich',
+    'Finish signing in': 'Anmeldung abschließen',
+    "Apple accepted your sign-in. Skyfold couldn't save it on this PC. Check free disk space and try again.": 'Apple hat die Anmeldung bestätigt. Skyfold konnte sie auf diesem PC nicht speichern. Prüfe den freien Speicherplatz und versuche es erneut.',
     'Try again': 'Erneut versuchen',
     'Try again now': 'Jetzt erneut versuchen',
     'Try another title or folder name.': 'Versuch einen anderen Titel oder Ordnernamen.',

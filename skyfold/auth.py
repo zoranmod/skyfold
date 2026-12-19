@@ -7,6 +7,7 @@ import os
 import re
 import threading
 import time
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -46,6 +47,8 @@ def _prepare_session(api: Any, apple_id: str) -> bool:
     if not isinstance(session, PyiCloudSession):
         return True
     session._skyfold_managed = True
+    if getattr(session, "_skyfold_invalid_session", False):
+        return False
     owner = account_key(apple_id)
     saved = session.data.pop(_OWNER, None)
     cookie_owner = None
@@ -162,7 +165,7 @@ def _replace_file(target: str, write: Any) -> None:
             pass
 
 
-def _save_atomically(session: Any) -> bool:
+def _save_atomically(session: Any, *, required: bool = False) -> bool:
     """pyicloud's own save, but each file is replaced in one step. False: this pyicloud doesn't
     look like the one this was written for, so its own save is used."""
     import json
@@ -192,6 +195,8 @@ def _save_atomically(session: Any) -> bool:
     try:
         _replace_file(session_path, write_session)
     except OSError as exc:
+        if required:
+            raise
         log.warning("Couldn't save the session: %s", _describe(exc))
         return True
     if not jar_path:
@@ -211,6 +216,8 @@ def _save_atomically(session: Any) -> bool:
 
         _replace_file(jar_path, write_jar)
     except (OSError, ValueError, RuntimeError) as exc:
+        if required:
+            raise
         log.warning("Couldn't save the session cookies: %s", _describe(exc))
     return True
 
@@ -226,6 +233,26 @@ def _serialize_session_saves() -> None:
     original = PyiCloudSession._save_session_data
     if getattr(original, "_skyfold_locked", False):
         return
+    original_load = PyiCloudSession._load_session_data
+
+    def load(self: Any) -> None:
+        # The pinned constructor calls .get() immediately after loading JSON. A bad
+        # file must neither lock out manual sign-in nor lend cookies to another login.
+        with _SAVE_LOCK:
+            try:
+                original_load(self)
+            except (ValueError, RecursionError):
+                self._data = {}
+            data = self._data
+            if (not isinstance(data, dict)
+                    or (not data and not _known_missing(Path(self.session_path)))
+                    or any(data.get(k) is not None and not isinstance(data[k], str)
+                           for k in ("client_id", "session_token", "trust_token", _OWNER))):
+                self._skyfold_invalid_session = True
+                self._data = {}
+                self.cookies.clear()
+
+    PyiCloudSession._load_session_data = load  # type: ignore[method-assign]
 
     def save(self: Any) -> None:
         import os
@@ -467,13 +494,57 @@ def submit_code(api: Any, code: str) -> None:
         log.warning("Sign-in: Apple didn't mark this PC as trusted; the code may be asked again after a restart")
 
 
+@contextmanager
+def _keep_until_accepted(path: Path):
+    """A local sign-in can fail after replacing just one of the two files. Keep
+    the previous bytes next to it, so rollback also works on a full volume."""
+    import shutil
+    import tempfile
+
+    if path.is_symlink() or path.parent.is_symlink() or path.parent.is_junction():
+        raise OSError("Unexpected session link")
+    backup = None
+    try:
+        if not _known_missing(path):
+            fd, name = tempfile.mkstemp(prefix="skyfold-", suffix=".tmp", dir=path.parent)
+            os.close(fd)
+            backup = Path(name)
+            shutil.copyfile(path, backup)
+        try:
+            yield
+        except BaseException:
+            try:
+                if backup is None:
+                    path.unlink(missing_ok=True)
+                else:
+                    os.replace(backup, path)
+            except OSError as exc:
+                log.warning("Couldn't restore the previous session file: %s", _describe(exc))
+            raise
+    finally:
+        if backup is not None:
+            try:
+                backup.unlink(missing_ok=True)
+            except OSError as exc:
+                log.warning("Couldn't remove a temporary session file: %s", _describe(exc))
+
+
 def commit_login(api: Any) -> None:
     """The user's sign-in is complete and accepted: it becomes the one in use."""
-    global _SIGNED_OUT_NOW
+    from pyicloud.session import PyiCloudSession
+
+    global _CURRENT, _SIGNED_OUT_NOW
     with _SAVE_LOCK:
-        SIGNED_OUT.unlink(missing_ok=True)
+        session = getattr(api, "session", None)
+        with ExitStack() as previous:
+            if isinstance(session, PyiCloudSession):
+                previous.enter_context(_keep_until_accepted(Path(session.session_path)))
+                previous.enter_context(_keep_until_accepted(Path(session.cookiejar_path)))
+                if not _save_atomically(session, required=True):
+                    raise OSError("Unsupported session format")
+            SIGNED_OUT.unlink(missing_ok=True)
         _SIGNED_OUT_NOW = False
-        make_current(api)
+        _CURRENT = session
         try:
             _remove_other_sessions(api)
         except OSError as exc:

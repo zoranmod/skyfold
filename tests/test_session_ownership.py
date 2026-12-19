@@ -185,3 +185,75 @@ def test_a_new_login_after_sign_out_does_not_reuse_leftover_trust(local, monkeyp
     monkeypatch.setattr(PyiCloudService, "authenticate", inspect)
     auth.start_login(ONE, "test password")
     assert seen == [(None, None)] and auth.signed_out()
+
+
+@pytest.mark.parametrize("broken", [b"null", b"[]", b'"text"', b"{", b"\xff\xfe", b'{"client_id": []}'])
+def test_broken_saved_session_does_not_block_manual_login_or_lend_cookies(local, monkeypatch, broken):
+    old = auth.start_login(ONE, "synthetic").api
+    auth.commit_login(old)
+    path = Path(old.session.session_path)
+    path.write_bytes(broken)
+    monkeypatch.setattr(auth, "_CURRENT", None)
+    seen = []
+
+    def check(api, **kw):
+        seen.append(api.session.cookies.get("test"))
+        fake_response(api)
+
+    monkeypatch.setattr(PyiCloudService, "authenticate", check)
+    assert auth.restore(ONE) is None and not seen
+    new = auth.start_login(ONE, "synthetic").api
+    assert seen == [None] and path.read_bytes() == broken
+    auth.commit_login(new)
+    assert auth.restore(ONE) is not None
+
+
+@pytest.mark.parametrize("part", ["session", "cookiejar"])
+def test_an_unwritable_session_cannot_publish_a_login_or_remove_previous_files(local, monkeypatch, part):
+    old = auth.start_login(ONE, "synthetic").api
+    auth.commit_login(old)
+    previous = {p: p.read_bytes() for p in auth.SESSION_DIR.iterdir()}
+    new = auth.start_login(OTHER, "synthetic").api  # same basename
+    new.session.data["session_token"] = "new"
+    new.session.cookies.set("test", "new cookie", domain=".icloud.com", path="/")
+    replace = auth.os.replace
+
+    def unavailable(src, dst):
+        if str(dst).endswith("." + part):
+            raise OSError("test disk full")
+        return replace(src, dst)
+
+    with monkeypatch.context() as m:
+        m.setattr(auth.os, "replace", unavailable)
+        with pytest.raises(OSError):
+            auth.commit_login(new)
+    assert auth.is_current(old) and not auth.is_current(new)
+    assert {p: p.read_bytes() for p in auth.SESSION_DIR.iterdir()} == previous
+    auth.commit_login(new)
+    assert auth.is_current(new) and auth.restore(OTHER) is not None
+
+
+@pytest.mark.parametrize("needs_code", [True, False])
+def test_retry_saving_an_accepted_login_without_repeating_authentication(ui, monkeypatch, needs_code):
+    app, controller, accepted, _ = ui
+    codes, saves = [], []
+    monkeypatch.setattr(auth, "submit_code", lambda api, code: codes.append(code))
+
+    def save(settings):
+        saves.append(settings.apple_id)
+        if len(saves) == 1:
+            raise OSError("synthetic file unavailable")
+
+    monkeypatch.setattr(Settings, "save", save)
+    dlg, _, api = start(ui, monkeypatch, needs_code=needs_code)
+    if needs_code:
+        assert pump(app, dlg.code.isVisible)
+        dlg.code.setText("123456")
+    assert pump(app, dlg.error.isVisible) and not accepted
+    assert not dlg.code.text() and not dlg.password.text()
+    assert not dlg.email.isEnabled() and not dlg.password.isEnabled() and not dlg.code.isEnabled()
+    assert dlg.ok.isEnabled() and dlg.ok.text() == "Try again"
+    dlg.ok.click()
+    assert pump(app, lambda: accepted == [api])
+    assert saves == ["demo@example.invalid"] * 2 and codes == (["123456"] if needs_code else [])
+    assert "login" not in controller._dialogs

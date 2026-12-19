@@ -911,6 +911,7 @@ class LoginDialog(OwnTitleBar, _Dialog):
         self._cancelled = False
         self._completed = False
         self._completion_failed = False
+        self._verified_email = ""  # Apple accepted this attempt, only the local save may need retrying
         self._waiting = False  # either credentials or code verification is in flight
         self._cancel_pressed = False
 
@@ -1042,13 +1043,16 @@ class LoginDialog(OwnTitleBar, _Dialog):
         self.error.setVisible(bool(msg))
 
     def _next(self) -> None:
-        if getattr(self, "_page1", None) is None:  # still on the Apple ID / password page
+        if self._verified_email:
+            self._finish()
+        elif getattr(self, "_page1", None) is None:  # still on the Apple ID / password page
             self._submit_credentials()
         else:
             self._submit_code()
 
     def _submit_credentials(self) -> None:
-        if self._waiting or self._cancelled or self._completed or getattr(self, "_page1", None) is not None:
+        if (self._waiting or self._cancelled or self._completed or self._verified_email
+                or getattr(self, "_page1", None) is not None):
             return
         email, pw = self.email.text().strip(), self.password.text()
         if not email or not pw:
@@ -1089,7 +1093,8 @@ class LoginDialog(OwnTitleBar, _Dialog):
 
     def _submit_code(self) -> None:
         code = self.code.text().replace(" ", "")
-        if len(code) != 6 or not self.ok.isEnabled() or self._waiting or self._cancelled or self._completed:
+        if (len(code) != 6 or not self.ok.isEnabled() or self._waiting or self._cancelled
+                or self._completed or self._verified_email):
             return
         self._show_error("")
         self._busy(True, t("Checking…"))
@@ -1114,7 +1119,15 @@ class LoginDialog(OwnTitleBar, _Dialog):
         self._completion_failed = True
         log.warning("Sign-in failed: %s", msg)
         self.wait_note.hide()
-        self._busy(False, t("Confirm") if getattr(self, "_page1", None) is not None else t("Sign in"))
+        if self._verified_email:
+            self.hero.set_text(t("Finish signing in"),
+                               t("Apple accepted your sign-in. Skyfold couldn't save it on this PC. "
+                                 "Check free disk space and try again."), 2)
+            self.pages.hide()
+            self._busy(True, t("Try again"))
+            self.ok.setEnabled(True)
+        else:
+            self._busy(False, t("Confirm") if getattr(self, "_page1", None) is not None else t("Sign in"))
         self._show_error(msg)
         self._bring_forward()
 
@@ -1128,7 +1141,9 @@ class LoginDialog(OwnTitleBar, _Dialog):
         if self.windowHandle() is not None:
             self.windowHandle().requestActivate()
         field = self.code if getattr(self, "_page1", None) is not None else (self.password if self.email.text() else self.email)
-        if field.isEnabled():
+        if self._verified_email and self.ok.isEnabled():
+            self.ok.setFocus(Qt.OtherFocusReason)
+        elif field.isEnabled():
             field.setFocus(Qt.OtherFocusReason)
         QApplication.alert(self)
 
@@ -1150,6 +1165,7 @@ class LoginDialog(OwnTitleBar, _Dialog):
             self.hide()
             return
         self._cancelled = True
+        self._verified_email = ""
         self.api = None
         self.password.clear()
         self.code.clear()
@@ -1160,12 +1176,16 @@ class LoginDialog(OwnTitleBar, _Dialog):
         self._waiting = False
         if self._cancelled or self._completed:
             return  # the dialog was cancelled while Apple was still answering
+        self._verified_email = self._verified_email or self.email.text().strip()
+        self.password.clear()
+        self.code.clear()
+        self._busy(True)
         self._completion_failed = False
-        self.loggedIn.emit(self.api, self.email.text().strip())
+        self.loggedIn.emit(self.api, self._verified_email)
         if not self._completion_failed:
             self._completed = True
+            self._verified_email = ""
             self.api = None
-            self.code.clear()
             self.accept()
 
 
