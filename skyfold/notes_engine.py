@@ -1207,8 +1207,11 @@ class NotesState:
             return self._db.execute("SELECT COUNT(*) FROM notes").fetchone()[0]
 
     def reset(self) -> None:
-        with self._lock:
-            self._db.executescript("DELETE FROM notes; DELETE FROM notes_meta;")
+        from .state import write_transaction
+
+        with self._lock, write_transaction(self._db):
+            self._db.execute("DELETE FROM notes")
+            self._db.execute("DELETE FROM notes_meta")
 
 
 @dataclass

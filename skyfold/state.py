@@ -87,6 +87,21 @@ class FileRow:
     hash: str | None = None  # SHA-256 of the file as Skyfold downloaded it (None: from before 1.0.6)
 
 
+@contextmanager
+def write_transaction(db: sqlite3.Connection, *, immediate: bool = False):
+    """Atomic batch on an autocommit connection. Caller holds the connection's lock."""
+    db.execute("BEGIN IMMEDIATE" if immediate else "BEGIN")
+    try:
+        yield
+        db.execute("COMMIT")
+    except BaseException:
+        # A failed COMMIT can leave the transaction open, blocking the other services.
+        # SQLite itself may already have rolled back (for example, on a full disk).
+        if db.in_transaction:
+            db.execute("ROLLBACK")
+        raise
+
+
 class State:
     def __init__(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -270,15 +285,8 @@ class State:
         with self._lock, self._transaction():
             self._db.executemany("DELETE FROM asset_info WHERE asset_id=?", [(a,) for a in asset_ids])
 
-    @contextmanager
     def _transaction(self):
-        self._db.execute("BEGIN")
-        try:
-            yield
-        except BaseException:
-            self._db.execute("ROLLBACK")
-            raise
-        self._db.execute("COMMIT")
+        return write_transaction(self._db)
 
     def set_favorite(self, asset_id: str, value: bool) -> None:
         with self._lock:
@@ -316,8 +324,11 @@ class State:
 
     def reset(self) -> None:
         """Forget everything (used when switching account or folder)."""
-        with self._lock:
+        with self._lock, self._transaction():
             # (what the upload knows about files on this PC stays: it is about those files, not the folder)
-            self._db.executescript("DELETE FROM files; DELETE FROM excluded; DELETE FROM album_links; DELETE FROM asset_info; "
-                                   "DELETE FROM meta WHERE key NOT LIKE 'drive_%' AND key NOT LIKE 'upload_file:%' "
-                                   "AND key NOT LIKE 'upload_legacy:%';")
+            self._db.execute("DELETE FROM files")
+            self._db.execute("DELETE FROM excluded")
+            self._db.execute("DELETE FROM album_links")
+            self._db.execute("DELETE FROM asset_info")
+            self._db.execute("DELETE FROM meta WHERE key NOT LIKE 'drive_%' AND key NOT LIKE 'upload_file:%' "
+                             "AND key NOT LIKE 'upload_legacy:%'")

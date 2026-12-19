@@ -39,6 +39,7 @@ from .engine import (Callbacks, Cancelled, SyncError, THROTTLE, check_free_space
                      marker_present, now_iso, transfer_text)
 from .i18n import t
 from .safelog import brief
+from .state import write_transaction
 from .remote import AuthRequired, RemoteUnavailable
 
 log = logging.getLogger(__name__)
@@ -203,14 +204,8 @@ class DriveState:
     @contextmanager
     def transaction(self):
         """Everything inside is written together or not at all (also when the process dies)."""
-        with self._lock:
-            self._db.execute("BEGIN IMMEDIATE")
-            try:
-                yield
-            except BaseException:
-                self._db.execute("ROLLBACK")
-                raise
-            self._db.execute("COMMIT")
+        with self._lock, write_transaction(self._db, immediate=True):
+            yield
 
 
 SKIPPED_REMOTE = "skipped_remote"  # iCloud items the PC never shows (JSON list of paths)
