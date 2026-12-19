@@ -720,6 +720,9 @@ class SyncWorker(QObject):
     # Drive runs in its own thread so a long read (a big Drive takes ~10 min) never holds up Photos.
     def _kick_drive(self, full: bool, once: bool = False) -> None:
         """once: Sync now while paused - one Drive pass runs anyway."""
+        if self.settings.drive_enabled and (problem := self.settings.folder_error()):
+            self._set_state("error", problem, "drive")
+            return
         with self._drive_lock:
             if getattr(self, "_closing", False) or (self._paused() and not once):
                 return  # quitting or paused: nothing new starts (Resume asks again)
@@ -847,6 +850,9 @@ class SyncWorker(QObject):
         if self.syncer is None:
             if self.api is None and self.settings.apple_id and self._last_state[0] not in ("auth",):
                 self.restore_session()
+            return
+        if problem := self.settings.folder_error():
+            self._set_state("error", problem)
             return
         if self.busy:
             prev = self._again or (False, False)

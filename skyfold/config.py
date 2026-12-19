@@ -370,18 +370,37 @@ def migrate_private_files() -> None:
             logging.getLogger("skyfold").info("Couldn't take over the earlier settings: %s", exc)
 
 
+def folders_overlap(left: Path, right: Path) -> bool:
+    """Compare both the selected names and their real Windows locations (including junctions)."""
+    if left == right or left in right.parents or right in left.parents:
+        return True
+    try:
+        a, b = left.resolve(), right.resolve()
+    except (ValueError, RuntimeError, OSError):
+        return True  # no safe comparison available
+    return a == b or a in b.parents or b in a.parents
+
+
+def _root_error(path: str) -> str | None:
+    if not path.strip():
+        return t("Choose a folder.")
+    p = Path(path)
+    if not p.is_absolute():
+        return t("Enter the full folder path.")
+    if folders_overlap(p, APP_DIR):
+        return t("This folder can't contain Skyfold itself ({app}). Choose another folder, or move Skyfold "
+                 "somewhere else first.", app=str(APP_DIR))
+    if folders_overlap(p, PRIVATE_DIR):
+        return t("Skyfold uses this folder internally. Choose another folder.")
+    return None
+
+
 def check_photos_dir(path: str) -> tuple[str | None, str | None]:
     """Return (error, warning) for a proposed gallery folder."""
-    if not path.strip():
-        return t("Choose a folder."), None
-    p = Path(path).expanduser()
-    if not p.is_absolute():
-        return t("Enter the full folder path."), None
-    if _within(p, APP_DIR) or _within(APP_DIR, p):
-        return t("This folder can't contain Skyfold itself ({app}). Choose another folder, or move Skyfold "
-                 "somewhere else first.", app=str(APP_DIR)), None
-    if _within(p, PRIVATE_DIR):
-        return t("Skyfold uses this folder internally. Choose another folder."), None
+    error = _root_error(path)
+    if error:
+        return error, None
+    p = Path(path)
     drive = Path(p.anchor)
     if not drive.exists():
         return t("Drive {drive} is not available.", drive=p.anchor), None
@@ -459,8 +478,14 @@ class Settings:
                 continue
             v, d = raw[f.name], getattr(default, f.name)
             if f.name == "drive_folders":  # None (= everything) or a list of folder paths
-                if v is None or (isinstance(v, list) and all(isinstance(x, str) for x in v)):
+                if v is None or (isinstance(v, list) and all(
+                        isinstance(x, str) and not Path(x).anchor and "\\" not in x
+                        and all(part not in ("", ".", "..") for part in x.split("/")) for x in v)):
                     clean[f.name] = v
+                else:
+                    # A damaged selection must never widen a partial sync to the entire Drive.
+                    clean["drive_enabled"] = False
+                    logging.getLogger("skyfold").warning("Invalid Drive folder choice. Drive is off until reconfigured.")
             elif isinstance(d, bool):
                 if isinstance(v, bool):
                     clean[f.name] = v
@@ -483,6 +508,23 @@ class Settings:
         if "upload_buffer_mb" in clean:
             clean["upload_buffer_mb"] = min(max(0, clean["upload_buffer_mb"]), 64)
         return cls(**clean)  # anything of the wrong type falls back to its default
+
+    def folder_error(self) -> str | None:
+        """Check the effective choices again at sync time. Links can change after setup."""
+        roots = [self.photos_dir]
+        if self.drive_enabled:
+            roots.append(self.drive_dir)
+        if self.notes_enabled:
+            roots.append(self.notes_dir)
+        for path in roots:
+            error = _root_error(path)
+            if error:
+                return error
+        if self.drive_enabled and folders_overlap(Path(self.photos_dir), Path(self.drive_dir)):
+            return t("The Drive folder and the photos folder must be separate.")
+        if self.notes_enabled and any(folders_overlap(Path(self.notes_dir), Path(p)) for p in roots[:-1]):
+            return t("The notes folder must be separate from the other folders.")
+        return None
 
     def save(self) -> None:
         DATA_DIR.mkdir(parents=True, exist_ok=True)

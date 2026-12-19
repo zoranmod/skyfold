@@ -1303,6 +1303,10 @@ class Controller(QObject):
             candidate.photos_dir = dlg.chosen_path()
             candidate.folder_structure = dlg.chosen_layout()
             candidate.photos_dir_confirmed = True
+            if problem := candidate.folder_error():
+                warn(None, APP_NAME, problem)
+                QTimer.singleShot(0, dlg, dlg.show)
+                return
             try:
                 candidate.save()
             except OSError as exc:

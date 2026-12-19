@@ -41,8 +41,8 @@ from PySide6.QtWidgets import (
 )
 
 from .. import auth, store
-from ..config import APP_IN_CLOUD, APP_NAME, FOLDER_STRUCTURES, PRIVATE_DIR, VERSION, Settings, check_photos_dir, default_photos_dir, \
-    starts_with_windows
+from ..config import (APP_IN_CLOUD, APP_NAME, FOLDER_STRUCTURES, PRIVATE_DIR, VERSION, Settings,
+                      check_photos_dir, default_photos_dir, folders_overlap, starts_with_windows)
 from ..i18n import LANGUAGES, t
 from ..safelog import brief, describe
 from .icons import app_icon, draw_logo, glyph
@@ -2303,8 +2303,7 @@ class SettingsDialog(_Dialog):
         reset_state, reset_drive = changed, False  # (kept only if the whole change is applied)
         drive_dir = self.drive_dir.text().strip()
         if self.drive_on.isChecked():
-            if Path(drive_dir) == Path(new_dir) or Path(drive_dir) in Path(new_dir).parents or \
-                    Path(new_dir) in Path(drive_dir).parents:
+            if folders_overlap(Path(drive_dir), Path(new_dir)):
                 warn(self, t("iCloud Drive"), t("The Drive folder and the photos folder must be separate."))
                 return False
             if self.s.drive_enabled:
@@ -2335,8 +2334,7 @@ class SettingsDialog(_Dialog):
                 warn(self, t("Notes"), error)
                 return False
             for other in (new_dir, drive_dir):
-                if Path(notes_dir) == Path(other) or Path(other) in Path(notes_dir).parents \
-                        or Path(notes_dir) in Path(other).parents:
+                if folders_overlap(Path(notes_dir), Path(other)):
                     warn(self, t("Notes"), t("The notes folder must be separate from the other folders."))
                     return False
         s = self.s
