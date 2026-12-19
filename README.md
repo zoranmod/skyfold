@@ -167,7 +167,7 @@ To uninstall the portable version, turn off *Start with Windows* and *Safari boo
 - **Links you choose to open** (iCloud.com, GitHub, links in your notes) open in your browser or default app. Clicking **Map** in Find My sends the device's shown location to Google Maps in your browser.
 - **What is stored on your PC:**
   - Apple's session cookies and the sync databases live in `%LOCALAPPDATA%\Skyfold` for the portable version, separate from the program folder. Apple decides when a session expires.
-  - Settings include your Apple ID email. Skyfold uses `data\settings.json` beside `Skyfold.exe` if it exists. On a new read-only installation, it uses `%LOCALAPPDATA%\Skyfold\data` instead. If you choose to reset damaged settings, Skyfold keeps a copy of the previous file in that folder.
+  - Settings include your Apple ID email. Skyfold uses `data\settings.json` beside `Skyfold.exe` when that folder is writable. For a read-only installation it uses `%LOCALAPPDATA%\Skyfold\data`. If that folder has no settings yet, Skyfold copies the portable settings there and leaves the original in place. If you reset damaged settings, Skyfold keeps a backup in the active settings folder.
   - The bell keeps up to 30 notifications in `%LOCALAPPDATA%\Skyfold\notifications.json`.
   - A log file: `%LOCALAPPDATA%\Skyfold\skyfold.log` (max. about 3 MB, rotated). It contains file and folder names, album names and note titles, but no password.
   - The Microsoft Store copy keeps all of these in `%LOCALAPPDATA%\Packages\Adaptiva.Skyfold_qzgrxz4ym7ar0\LocalState` instead of `%LOCALAPPDATA%\Skyfold`.

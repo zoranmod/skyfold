@@ -4,7 +4,6 @@ import errno
 import json
 import logging
 import os
-import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
@@ -69,7 +68,7 @@ def test_cannot_create_probe_does_not_select_another_profile(monkeypatch, older_
     def full(*args, **kw):
         raise error(errno.EACCES if error is PermissionError else errno.ENOSPC, "write test failed")
 
-    monkeypatch.setattr(tempfile, "mkstemp", full)
+    monkeypatch.setattr(config, "_probe_settings_dir", full)
     selected = config._data_dir()
     monkeypatch.setattr(config, "DATA_DIR", selected)
     monkeypatch.setattr(config, "SETTINGS_FILE", selected / "settings.json")
@@ -81,8 +80,58 @@ def test_new_read_only_install_can_still_use_the_private_folder(monkeypatch):
     def readonly(*args, **kw):
         raise PermissionError(errno.EACCES, "program folder is read-only")
 
-    monkeypatch.setattr(tempfile, "mkstemp", readonly)
+    monkeypatch.setattr(config, "_probe_settings_dir", readonly)
     assert config._data_dir() == config.PRIVATE_DIR / "data"
+
+
+@pytest.mark.parametrize("problem", ["disk-full", "sharing"])
+def test_transient_portable_failure_does_not_activate_another_writable_profile(monkeypatch, problem):
+    expected = original()
+    private = config.PRIVATE_DIR / "data"
+    private.mkdir()
+    (private / "settings.json").write_text('{"paused":false}', encoding="utf-8")
+    probe = config._probe_settings_dir
+
+    def transient(folder):
+        if folder == config.DATA_DIR:
+            if problem == "disk-full":
+                raise OSError(errno.ENOSPC, "out of space")
+            exc = PermissionError(errno.EACCES, "sharing violation")
+            exc.winerror = 32
+            raise exc
+        probe(folder)
+
+    monkeypatch.setattr(config, "_probe_settings_dir", transient)
+    assert config._data_dir() == config.DATA_DIR
+    assert app._startup_settings() == expected
+
+
+@pytest.mark.parametrize("existing_private", [True, False])
+def test_read_only_portable_folder_keeps_settings_writable(monkeypatch, existing_private):
+    expected = original()
+    portable, private = config.DATA_DIR, config.PRIVATE_DIR / "data"
+    stale = config.SETTINGS_FILE.read_bytes()
+    if existing_private:
+        private.mkdir()
+        expected.language = "en"
+        expected.delete_threshold = 73
+        config.save_text(private / "settings.json", json.dumps(config.asdict(expected)))
+    real_open = os.open
+
+    def deny_portable_creation(path, flags, *args, **kwargs):
+        if Path(path).parent == portable and flags & os.O_CREAT:
+            raise PermissionError(errno.EACCES, "portable directory is read-only")
+        return real_open(path, flags, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", deny_portable_creation)
+    assert config._data_dir() == private
+    monkeypatch.setattr(config, "DATA_DIR", private)
+    monkeypatch.setattr(config, "SETTINGS_FILE", private / "settings.json")
+    assert app._startup_settings() == expected
+    expected.delete_threshold = 88
+    expected.save()
+    assert config._data_dir() == private and app._startup_settings() == expected
+    assert (portable / "settings.json").read_bytes() == stale
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows sharing modes")

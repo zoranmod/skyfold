@@ -12,6 +12,7 @@ mixed with the files a GitHub copy left there.
 
 from __future__ import annotations
 
+import errno
 import json
 import logging
 import os
@@ -85,33 +86,48 @@ def _missing(p: Path) -> bool:
     return False
 
 
+def _probe_settings_dir(folder: Path) -> None:
+    """One exclusive create. mkstemp can keep retrying an ACL denial on Windows."""
+    from uuid import uuid4
+
+    folder.mkdir(parents=True, exist_ok=True)
+    probe = folder / f".write-test-{uuid4().hex}"
+    auto_remove = getattr(os, "O_TEMPORARY", 0)
+    fd = os.open(probe, os.O_WRONLY | os.O_CREAT | os.O_EXCL | auto_remove, 0o600)
+    os.close(fd)
+    if not auto_remove:
+        probe.unlink()
+
+
 def _data_dir() -> Path:
-    """Use the portable settings if present. Only probe where to create a new profile."""
+    """Prefer portable settings when writable. Don't switch profiles for transient errors."""
+    private = PRIVATE_DIR / "data"
     if store.packaged():  # (a package's install folder is read-only: not even tried)
-        return PRIVATE_DIR / "data"
+        return private
     here = APP_DIR / "data"
     # pytest and its child interpreters must not probe or read a developer's portable data.
     test_data = os.environ.get("_SKYFOLD_TEST_DATA_DIR")
     if test_data and not getattr(sys, "frozen", False):
         here = Path(test_data)
-    if not _missing(here / "settings.json"):
-        # A failed write probe (e.g. disk full) must never select another account,
-        # unpause sync or turn updates back on. Startup handles unreadable settings.
-        return here
     try:
-        here.mkdir(parents=True, exist_ok=True)
-        import tempfile
-
-        fd, probe = tempfile.mkstemp(prefix=".write-test-", dir=here)  # a new file of its own, never an existing one
-        os.close(fd)
-        os.unlink(probe)
+        _probe_settings_dir(here)
         return here
+    except OSError as exc:
+        portable = here / "settings.json"
+        if _missing(portable):
+            return private
+        if (exc.errno not in (errno.EACCES, errno.EPERM, errno.EROFS)
+                or getattr(exc, "winerror", None) not in (None, 5, 19)):
+            return here  # disk full, sharing violation, etc.: keep the active profile
+    try:
+        _probe_settings_dir(private)
+        target = private / "settings.json"
+        if _missing(target):
+            # Preserve the only profile without copying a Windows read-only attribute.
+            _copy_new(portable, target, preserve_stat=False)
+        return private
     except OSError:
-        return PRIVATE_DIR / "data"
-
-
-DATA_DIR = _data_dir()
-SETTINGS_FILE = DATA_DIR / "settings.json"
+        return here  # no working alternative; startup can still report unreadable settings
 
 
 def _load_language() -> None:
@@ -123,9 +139,6 @@ def _load_language() -> None:
     except (OSError, ValueError, AttributeError, TypeError, RecursionError):
         code = default
     set_language(code if isinstance(code, str) else default)
-
-
-_load_language()
 
 
 DATABASE = "state.sqlite3"
@@ -150,7 +163,7 @@ def save_text(path: Path, text: str) -> None:
         raise
 
 
-def _copy_new(src: Path, dst: Path) -> bool:
+def _copy_new(src: Path, dst: Path, *, preserve_stat: bool = True) -> bool:
     """Copy src to dst only as a new file: an existing dst is never replaced (False then)."""
     import tempfile
 
@@ -158,7 +171,8 @@ def _copy_new(src: Path, dst: Path) -> bool:
     try:
         with os.fdopen(fd, "wb") as out, open(src, "rb") as inp:
             shutil.copyfileobj(inp, out)
-        shutil.copystat(src, tmp)
+        if preserve_stat:
+            shutil.copystat(src, tmp)
         if os.name == "nt":
             os.rename(tmp, dst)  # refuses an existing name
         else:
@@ -171,6 +185,11 @@ def _copy_new(src: Path, dst: Path) -> bool:
             os.unlink(tmp)  # the private copy (already gone when it was renamed into place)
         except FileNotFoundError:
             pass
+
+
+DATA_DIR = _data_dir()
+SETTINGS_FILE = DATA_DIR / "settings.json"
+_load_language()
 
 
 def place_new(tmp: str | Path, dst: Path) -> bool:
