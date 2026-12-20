@@ -138,7 +138,7 @@
     "message": "Skyfold can read and change web bookmarks in the chosen folder and its subfolders. Your Safari copy will pause."
   },
   "browserName": {
-    "message": "Browser"
+    "message": "This browser"
   },
   "profileName": {
     "message": "Profile name"

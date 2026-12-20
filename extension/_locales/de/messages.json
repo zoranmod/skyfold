@@ -129,7 +129,7 @@
     "message": "Skyfold darf Web-Lesezeichen im gewählten Ordner und seinen Unterordnern lesen und ändern. Die Safari-Kopie wird pausiert."
   },
   "browserName": {
-    "message": "Browser"
+    "message": "Dieser Browser"
   },
   "profileName": {
     "message": "Profilname"
