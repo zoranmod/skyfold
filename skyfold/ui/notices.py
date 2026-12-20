@@ -23,6 +23,7 @@ from PySide6.QtGui import QColor, QFont, QPainter
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QSizePolicy, QToolButton,
                                QVBoxLayout, QWidget)
 
+from . import tokens as D
 from ..config import save_text
 from ..i18n import t
 from ..worker import fmt_time
@@ -154,7 +155,7 @@ class BellButton(QToolButton):
         super().__init__()
         self.c = palette
         self.count = 0
-        self.setIconSize(QSize(18, 18))
+        self.setIconSize(QSize(D.METRIC['lead'], D.METRIC['lead']))
         self.setCursor(Qt.PointingHandCursor)
         self.set_count(0)
 
@@ -183,14 +184,14 @@ class BellButton(QToolButton):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         f = QFont(self.font())
-        f.setPixelSize(9)
+        f.setPixelSize(D.PX['micro'])
         f.setWeight(QFont.Bold)
         p.setFont(f)
         w = max(14.0, p.fontMetrics().horizontalAdvance(text) + 7.0)
         r = QRectF(self.width() / 2 + 1, self.height() / 2 - 13, w, 14)
         p.setPen(QColor(self.c["surface"]))  # a ring in the panel's colour keeps it apart from the bell
         p.setBrush(QColor(self.c["accent"]))
-        p.drawRoundedRect(r.adjusted(-1, -1, 1, 1), 8, 8)
+        p.drawRoundedRect(r.adjusted(-1, -1, 1, 1), D.RADIUS['card'], D.RADIUS['card'])
         p.setPen(QColor(self.c["accent_text"]))
         p.drawText(r, Qt.AlignCenter, text)
         p.end()
@@ -240,16 +241,16 @@ class NoticeRow(QFrame):
         self.notice = notice
         self.setObjectName("NoticeRow")
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(4, 7, 4, 7)
-        lay.setSpacing(12)
+        lay.setContentsMargins(D.SPACE['xs'], D.METRIC['tight'], D.SPACE['xs'], D.METRIC['tight'])
+        lay.setSpacing(D.SPACE['m'])
         self.tile = GlowTile(notice.icon, palette, notice_color(palette, notice.icon, notice.tone),
                              size=32, icon=20, radius=9)
         lay.addWidget(self.tile, 0, Qt.AlignTop)
         col = QVBoxLayout()
         col.setContentsMargins(0, 0, 0, 0)
-        col.setSpacing(1)
+        col.setSpacing(D.METRIC['hairline'])
         top = QHBoxLayout()
-        top.setSpacing(8)
+        top.setSpacing(D.SPACE['s'])
         self.title = QLabel(notice.title)
         self.title.setObjectName("RowTitle")
         self.title.setWordWrap(True)
@@ -270,8 +271,8 @@ class NoticeRow(QFrame):
         col.addWidget(self.text)
         self.buttons: list[QPushButton] = []
         row = QHBoxLayout()
-        row.setContentsMargins(0, 3, 0, 0)
-        row.setSpacing(14)
+        row.setContentsMargins(0, D.METRIC['marker'], 0, 0)
+        row.setSpacing(D.METRIC['glyph'])
         for key in notice.actions:
             found = resolve(key)
             if not found or not found[2]:  # no longer applies: not offered
@@ -280,7 +281,7 @@ class NoticeRow(QFrame):
             b = QPushButton(label)
             b.setObjectName("ListLink")
             b.setCursor(Qt.PointingHandCursor)
-            b.setStyleSheet("min-height: 22px; max-height: 22px;")  # a compact row of links
+            b.setStyleSheet(f"min-height: {D.METRIC['mini_action']}px; max-height: {D.METRIC['mini_action']}px;")  # a compact row of links
             b.setAccessibleName(f"{label}: {notice.title}")
             b.clicked.connect(fn)
             row.addWidget(b)
@@ -311,12 +312,12 @@ class NoticesPage(QWidget):
         self.c = palette
         self.resolve = resolve
         root = QVBoxLayout(self)
-        root.setContentsMargins(10, 12, 16, 10)
-        root.setSpacing(8)
+        root.setContentsMargins(D.METRIC['gutter'], D.SPACE['m'], D.SPACE['l'], D.METRIC['gutter'])
+        root.setSpacing(D.SPACE['s'])
         head = QHBoxLayout()
-        head.setSpacing(4)
+        head.setSpacing(D.SPACE['xs'])
         self.back_button = QToolButton()
-        self.back_button.setIconSize(QSize(18, 18))
+        self.back_button.setIconSize(QSize(D.METRIC['lead'], D.METRIC['lead']))
         self.back_button.setToolTip(t("Back"))
         self.back_button.setAccessibleName(t("Back"))
         self.back_button.setCursor(Qt.PointingHandCursor)
@@ -338,11 +339,11 @@ class NoticesPage(QWidget):
         self.scroll.setFocusPolicy(Qt.NoFocus)  # (no empty Tab stop)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.scroll.setFrameShape(QFrame.NoFrame)
-        self.scroll.setStyleSheet("QScrollBar:vertical { width: 6px; margin: 0; }")  # slim, as the panel's list
+        self.scroll.setStyleSheet(f"QScrollBar:vertical {{ width: {D.METRIC['inset']}px; margin: 0; }}")  # slim, as the panel's list
         box = QWidget()
         box.setObjectName("Root")
         self._rows = QVBoxLayout(box)
-        self._rows.setContentsMargins(6, 0, 0, 0)
+        self._rows.setContentsMargins(D.METRIC['inset'], 0, 0, 0)
         self._rows.setSpacing(0)
         self._rows.addStretch(1)
         self.scroll.setWidget(box)
@@ -381,7 +382,7 @@ class NoticesPage(QWidget):
                 group = today
                 head = QLabel(t("Today") if today else t("Earlier"))
                 head.setObjectName("ListHead")
-                head.setContentsMargins(4, 8 if self._rows.count() > 1 else 2, 0, 4)
+                head.setContentsMargins(D.SPACE['xs'], 8 if self._rows.count() > 1 else 2, 0, D.SPACE['xs'])
                 self._rows.insertWidget(self._rows.count() - 1, head)
             row = NoticeRow(notice, self.c, self.resolve)
             for b in row.buttons:

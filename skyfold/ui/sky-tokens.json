@@ -1,6 +1,6 @@
 {
-  "$comment": "Sky family design tokens, draft 0.2 (2026-12-06, after the decisions on the review page). Source of truth for colours, type, sizes and radii shared by Skyfold, Skyleaf, Skyshot, Skyhome and DisplaySwitch. Values come from Skyfold 1.3.1 (skyfold/ui/theme.py, skyfold/oled.py, skyfold/ui/backdrop.py). Sizes are logical px at 100 % scaling. Colours are #rrggbb or #rrggbbaa (alpha last, 00-ff). Rules in words: DESIGN.md.",
-  "version": "0.4.0",
+  "$comment": "Sky family design tokens, draft 0.5.3 (2026-12-11; 0.5 adds Skyshot 2.4.0's lit / fill / danger colours and hover tile). Source of truth for colours, type, sizes and radii shared by Skyfold, Skyleaf, Skyshot, Skyhome and DisplaySwitch. Values come from Skyfold 1.3.1 (skyfold/ui/theme.py, skyfold/oled.py, skyfold/ui/backdrop.py). Sizes are logical px at 100 % scaling. Colours are #rrggbb or #rrggbbaa (alpha last, 00-ff). Rules in words: DESIGN.md.",
+  "version": "0.5.3",
   "themes": {
     "$comment": "Every theme has exactly the same keys. 'system' is not a theme: it picks light or dark from the OS. Keys: bg = window; surface = fields, buttons, menus; surface2 = pressed/disabled/alternate rows; hover = hover layer; group = setting cards; tile = small icon tiles; border = hairlines; border_strong = bottom edge of fields/buttons, scroll thumbs, unchecked toggles; text/muted/muted2/disabled = text levels; accent = selection, progress, focus underline; accent_fg = accent as text or thin icon; accent_text = text on a filled accent; btn* = the primary button's fill; stop* = the destructive/stop button; *_bg/*_border/*_text = info banners; ok/warn/err/offline = status text and icons; track = empty bar track and disabled primary button.",
     "light": {
@@ -43,7 +43,16 @@
       "warn": "#7a5000",
       "err": "#b0283a",
       "offline": "#566070",
-      "track": "#e4e7ec"
+      "track": "#e4e7ec",
+      "lit": "#4a90ff",
+      "lit_edge": "#4a90ff",
+      "lit_ink": "#0d5be0",
+      "fill": "#2466c9",
+      "fill_text": "#ffffff",
+      "danger": "#ff453a",
+      "danger_edge": "#ff453a",
+      "danger_ink": "#b3261e",
+      "danger_fill": "#c4302b", "fill_text_on_danger": "#ffffff"
     },
     "dark": {
       "bg": "#1e2127",
@@ -85,7 +94,16 @@
       "warn": "#f3c969",
       "err": "#ff9ba4",
       "offline": "#b3bbc6",
-      "track": "#3a3f47"
+      "track": "#3a3f47",
+      "lit": "#4a90ff",
+      "lit_edge": "#97c0ff",
+      "lit_ink": "#ffffff",
+      "fill": "#2466c9",
+      "fill_text": "#ffffff",
+      "danger": "#ff453a",
+      "danger_edge": "#ff8a80",
+      "danger_ink": "#ffffff",
+      "danger_fill": "#c4302b", "fill_text_on_danger": "#ffffff"
     },
     "oled": {
       "bg": "#000000",
@@ -127,7 +145,16 @@
       "warn": "#ff9f0a",
       "err": "#ff807b",
       "offline": "#c0c0c6",
-      "track": "#3a3a3c"
+      "track": "#3a3a3c",
+      "lit": "#4a90ff",
+      "lit_edge": "#97c0ff",
+      "lit_ink": "#ffffff",
+      "fill": "#2466c9",
+      "fill_text": "#ffffff",
+      "danger": "#ff453a",
+      "danger_edge": "#ff8a80",
+      "danger_ink": "#ffffff",
+      "danger_fill": "#c4302b", "fill_text_on_danger": "#ffffff"
     },
     "stealth": {
       "bg": "#0c0c0d",
@@ -169,7 +196,16 @@
       "warn": "#e6d3a8",
       "err": "#ef8a8a",
       "offline": "#a0a2a8",
-      "track": "#2f3034"
+      "track": "#2f3034",
+      "lit": "#d9dadd",
+      "lit_edge": "#e8e9eb",
+      "lit_ink": "#f0f0f2",
+      "fill": "#d9dadd",
+      "fill_text": "#111214",
+      "danger": "#ff453a",
+      "danger_edge": "#ff8a80",
+      "danger_ink": "#ffffff",
+      "danger_fill": "#c4302b", "fill_text_on_danger": "#ffffff"
     },
     "oled_stealth": {
       "$comment": "stealth on true black: only these keys differ from stealth (a loader may also merge stealth + these).",
@@ -212,7 +248,16 @@
       "warn": "#e6d3a8",
       "err": "#ef8a8a",
       "offline": "#a0a2a8",
-      "track": "#2f3034"
+      "track": "#2f3034",
+      "lit": "#d9dadd",
+      "lit_edge": "#e8e9eb",
+      "lit_ink": "#f0f0f2",
+      "fill": "#d9dadd",
+      "fill_text": "#111214",
+      "danger": "#ff453a",
+      "danger_edge": "#ff8a80",
+      "danger_ink": "#ffffff",
+      "danger_fill": "#c4302b", "fill_text_on_danger": "#ffffff"
     }
   },
   "theme_names": {
@@ -291,7 +336,13 @@
       "calm_from": 192,
       "calm_span": 288,
       "calm_min_keep": 0.22,
-      "tint_alpha": 185,
+      "tint_alpha": {
+        "$comment": "Base tint density (0-255) as Skyshot passes it to glass::panel; denser over a bright backdrop.",
+        "window": 132,
+        "panel": 132,
+        "note": 150,
+        "over_capture": 160
+      },
       "tint_alpha_bright_max": 215,
       "tint_alpha_cap": 240,
       "tint_light_inverted": true,
@@ -437,7 +488,8 @@
     "icons": [
       "Segoe Fluent Icons",
       "Segoe MDL2 Assets"
-    ]
+    ],
+    "$comment_0_5_2": "Segoe Fluent Icons is no longer used for caption buttons (D26); their signs are drawn."
   },
   "type": {
     "$comment": "px at 100 % (Qt: pt = px * 0.75). weight 600 = semibold. family: text unless noted.",
@@ -530,7 +582,8 @@
     "list_item_height": 30,
     "title_bar_height": 32,
     "caption_button_width": 46,
-    "caption_close_hover": "#c42b1c",
+    "caption_button_tile": 26,
+    "caption_button_tile_radius": 7,
     "title_icon_left": 19,
     "title_text_left": 46,
     "icon_grid": 20,
@@ -545,9 +598,9 @@
     "progress_height": 4,
     "scrollbar_width": 10,
     "settings": {
-      "$comment": "Skyshot-style Settings (D7): glass window, left tabs, height glides to each tab's content, applies at once (D18).",
+      "$comment": "Skyshot-style Settings (D7): glass window, left tabs, one height across tabs, applies at once (D18).",
       "width": 640,
-      "max_height": 548,
+      
       "sidebar_width": 172,
       "tab": [
         148,
@@ -588,6 +641,12 @@
       "bottom_gap": 26,
       "hold_with_button_ms": 7000,
       "saved_ms": 1500
+    },
+    "settings_size_slider": {
+      "min": 50,
+      "max": 150,
+      "step": 5,
+      "mark": 100
     }
   },
   "placement": {
@@ -596,11 +655,15 @@
     "note_bottom": 26
   },
   "motion": {
-    "$comment": "Skyshot's values (D20), hover shortened to 70 ms.",
+    "$comment": "Skyshot's values (D20). The hover tile glides 140 ms, shows 100, fades 120; a list without glide fades in 90.",
     "window_open_ms": 160,
     "window_open_from_scale": 0.96,
     "window_close_ms": 110,
-    "hover_ms": 70,
+    "hover_glide_ms": 140,
+    "hover_in_ms": 100,
+    "hover_out_ms": 120,
+    "hover_fade_only_ms": 90,
+    "dwell_open_ms": 250,
     "switch_ms": 140,
     "tab_change_ms": 180,
     "tab_slide": 8,
@@ -633,5 +696,432 @@
     "inset": 18,
     "hold_still_ms": 3000,
     "hold_video_ms": 5000
+  },
+  "$comment_colours_0_5": "lit = blue for what carries no words (hover tile, glow, in-use tile, outlines, switches, sliders, progress); fill + fill_text = under white words (primary button, chosen tab, lit menu row); danger / danger_fill the same for red; lit_ink / danger_ink = an icon on a lit tile. Stealth themes map them to their greys. accent / btn / accent_text stay while apps move over.",
+  "hover_tile": {
+    "$comment": "Skyshot's draw::hover_tile / in_use_tile (D21). Alphas of 255; widths in design units times the scale. Light theme: fills times fill_scale_light.",
+    "single": {
+      "fill_alpha": 110,
+      "edge_alpha": 150,
+      "glow": [
+        [
+          10,
+          6
+        ],
+        [
+          6,
+          11
+        ],
+        [
+          3,
+          20
+        ]
+      ]
+    },
+    "row": {
+      "fill_alpha": 52,
+      "edge_alpha": 110,
+      "glow": [
+        [
+          7,
+          5
+        ],
+        [
+          3.5,
+          10
+        ]
+      ]
+    },
+    "in_use": {
+      "fill_alpha": 64,
+      "edge_alpha": 90,
+      "glow": []
+    },
+    "fill_scale_light": 0.7,
+    "primary_hover_white_alpha": 20,
+    "chosen_ring": {
+      "gap": 1,
+      "width": 2
+    },
+    "min_press": 24
+  },
+  "$comment_icons_0_5_1": "D24: glyphs stand bare everywhere. The tile colours (themes.*.tile), radius.tile_small, size.menu.tile and size.note.tile/tile_radius stay only while apps move over; new code draws no tile behind an icon. Glyph sizes: 16 in menus, 20 in notes and headers.",
+  "qt": {
+    "$comment": "Qt reference implementation. Logical units, exact point sizes for Qt rich text, overlay channels in RGBA order. Use the common scales first.",
+    "metrics": {
+      "hairline": 1,
+      "fine": 1.2,
+      "outline": 1.5,
+      "xxs": 2,
+      "marker": 3,
+      "xs": 4,
+      "compact_pad": 5,
+      "inset": 6,
+      "tight": 7,
+      "s": 8,
+      "badge": 9,
+      "gutter": 10,
+      "small_sign": 11,
+      "m": 12,
+      "small_glyph": 13,
+      "glyph": 14,
+      "medium_glyph": 15,
+      "l": 16,
+      "tab_glyph": 17,
+      "lead": 18,
+      "title_inset": 19,
+      "icon": 20,
+      "cap": 21,
+      "mini_action": 22,
+      "xl": 24,
+      "caption": 26,
+      "compact_row": 28,
+      "list_row": 30,
+      "xxl": 32,
+      "field": 34,
+      "tab": 36,
+      "banner": 38,
+      "large_control": 40,
+      "setting_row": 42,
+      "wide_control": 44,
+      "caption_hit": 46,
+      "double_icon": 48,
+      "menu_text": 49,
+      "menu_head": 50,
+      "header": 52,
+      "media": 56,
+      "service_row": 58,
+      "large_media": 60,
+      "preview": 64,
+      "strip": 72,
+      "indent": 80,
+      "action": 88,
+      "thumb": 96,
+      "filter": 106,
+      "short_field": 110,
+      "column": 120,
+      "large_thumb": 128,
+      "input": 132,
+      "short_label": 140,
+      "label": 144,
+      "small_column": 150,
+      "pane": 160,
+      "text_column": 170,
+      "middle_column": 180,
+      "long_field": 190,
+      "wide_column": 200,
+      "list": 220,
+      "sidebar": 224,
+      "folder_list": 240,
+      "tray_menu": 248,
+      "section": 260,
+      "aside": 280,
+      "preview_pane": 300,
+      "narrow": 320,
+      "compact": 340,
+      "notice": 360,
+      "panel": 376,
+      "small_window": 380,
+      "sheet": 400,
+      "short_dialog": 420,
+      "prompt": 440,
+      "folder_dialog": 460,
+      "message": 480,
+      "dialog": 500,
+      "tall_dialog": 520,
+      "setup": 540,
+      "medium_dialog": 560,
+      "tall": 600,
+      "settings": 640,
+      "extended": 680,
+      "library_min": 720,
+      "reader": 760,
+      "window": 800,
+      "fallback": 900,
+      "library": 960,
+      "wide_window": 1024,
+      "photos": 1180
+    },
+    "type_px": {
+      "note_date": 11.5,
+      "micro": 9,
+      "tiny": 10,
+      "hint": 11,
+      "caption": 12,
+      "small": 12.5,
+      "label": 13,
+      "search": 13.5,
+      "body": 14,
+      "lead": 15,
+      "panel": 16,
+      "heading": 17,
+      "subhead": 18,
+      "title": 20,
+      "headline": 22,
+      "amount": 24,
+      "note_title": 26,
+      "hero": 28,
+      "feature": 32
+    },
+    "type_pt": {
+      "tiny": 7.5,
+      "fine": 7.75,
+      "hint": 8.25,
+      "time": 8.75,
+      "caption": 9,
+      "amount": 9.25,
+      "small": 9.375,
+      "secondary": 9.5,
+      "label": 9.75,
+      "dot": 10,
+      "search": 10.125,
+      "body": 10.5,
+      "heading": 11,
+      "card": 11.5,
+      "panel": 12,
+      "subhead": 13.5,
+      "title": 15,
+      "hero": 18,
+      "page": 20
+    },
+    "library_rgb": {
+      "paper": [255, 255, 255],
+      "shadow": [0, 0, 0],
+      "cool_shadow": [20, 30, 60],
+      "light": [244, 245, 248],
+      "dark": [30, 33, 39]
+    },
+    "overlays": {
+      "slate_185": [
+        30,
+        33,
+        39,
+        185
+      ],
+      "white_22": [
+        255,
+        255,
+        255,
+        22
+      ],
+      "white_235": [
+        255,
+        255,
+        255,
+        235
+      ],
+      "white_24": [
+        255,
+        255,
+        255,
+        24
+      ],
+      "white_20": [
+        255,
+        255,
+        255,
+        20
+      ],
+      "black_10": [
+        0,
+        0,
+        0,
+        10
+      ],
+      "black_0": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "black_1": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "black": [
+        0,
+        0,
+        0
+      ],
+      "black_18": [
+        0,
+        0,
+        0,
+        18
+      ],
+      "white_30": [
+        255,
+        255,
+        255,
+        30
+      ],
+      "black_26": [
+        0,
+        0,
+        0,
+        26
+      ],
+      "black_15": [
+        0,
+        0,
+        0,
+        15
+      ],
+      "black_13": [
+        0,
+        0,
+        0,
+        13
+      ],
+      "white_18": [
+        255,
+        255,
+        255,
+        18
+      ],
+      "white_31": [
+        255,
+        255,
+        255,
+        31
+      ],
+      "black_28": [
+        0,
+        0,
+        0,
+        28
+      ],
+      "black_140": [
+        0,
+        0,
+        0,
+        140
+      ],
+      "white_50": [
+        255,
+        255,
+        255,
+        50
+      ],
+      "black_60": [
+        0,
+        0,
+        0,
+        60
+      ],
+      "black_153": [
+        0,
+        0,
+        0,
+        153
+      ],
+      "white_217": [
+        255,
+        255,
+        255,
+        217
+      ],
+      "black_20": [
+        0,
+        0,
+        0,
+        20
+      ],
+      "black_14": [
+        0,
+        0,
+        0,
+        14
+      ],
+      "black_16": [
+        0,
+        0,
+        0,
+        16
+      ],
+      "black_70": [
+        0,
+        0,
+        0,
+        70
+      ]
+    },
+    "skyfold": {
+      "table_marker": "#010203",
+      "oled_menu": "#0b0b0c",
+      "avatar_ink": "#0b1220",
+      "light_sign": "#0d5be0",
+      "ok": "#16a34a",
+      "dark_base": "#202020",
+      "idle": "#22c55e",
+      "active": "#2563eb",
+      "lit": "#4a90ff",
+      "storage_other": "#5c5e63",
+      "neutral": "#64748b",
+      "marker_blue": "#64b5f6",
+      "avatar_start": "#6fa8ff",
+      "marker_mint": "#80cbc4",
+      "muted": "#888888",
+      "storage_drive": "#8f9196",
+      "lit_edge": "#97c0ff",
+      "inactive": "#9aa0a6",
+      "light_close": "#b3261e",
+      "warning": "#b45309",
+      "avatar_end": "#b6a3ff",
+      "marker_violet": "#ba55d3",
+      "close": "#c42b1c",
+      "storage_photos": "#d0d1d4",
+      "close_hot": "#d13438",
+      "avatar_mono": "#d9dadd",
+      "error": "#dc2626",
+      "mono_focus": "#e8e9eb",
+      "alert": "#ef4444",
+      "oled_photos": "#ff375f",
+      "danger": "#ff453a",
+      "marker_red": "#ff5252",
+      "danger_edge": "#ff8a80",
+      "marker_orange": "#ffb74d",
+      "paper": "#ffffff"
+    },
+    "symbol": [
+      "Segoe UI Symbol"
+    ],
+    "caption": {
+      "ordinary": "lit",
+      "close": "danger",
+      "pressed_alpha": 90,
+      "stroke": 1.3,
+      "sign": 10
+    },
+    "actions": {
+      "primary": [
+        "fill",
+        "fill_text"
+      ],
+      "destructive": [
+        "danger_fill",
+        "fill_text_on_danger"
+      ],
+      "secondary": [
+        "surface",
+        "text"
+      ],
+      "hover_white": 20,
+      "press_black": 24
+    },
+    "settings_height": {
+      "policy": "tallest",
+      "work_inset": "s",
+      "fallback": 900
+    },
+    "hover": {
+      "icon": "single",
+      "service": "row",
+      "menu": "row",
+      "settings": "row",
+      "service_radius": 7
+    }
   }
 }

@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QAbstractScro
                                QStyledItemDelegate, QStyleOptionSlider, QToolButton, QVBoxLayout, QWidget)
 from shiboken6 import isValid
 
+from . import tokens as D
 from .. import photo_library as lib
 from ..i18n import t
 from .icons import glyph
@@ -45,7 +46,7 @@ log = logging.getLogger(__name__)
 
 COLUMNS = (3, 5, 7, 9, 13)  # the five grid sizes, as pinching on an iPad
 ZOOM_DEFAULT = 1  # five columns: the design's photo size (100 %)
-GAP = 2
+GAP = D.SPACE['xxs']
 ITEM = Qt.UserRole + 1
 MONTH_NAMES = ("January", "February", "March", "April", "May", "June", "July", "August", "September",
                "October", "November", "December")
@@ -121,7 +122,7 @@ class _Toast(QLabel):
     def paintEvent(self, e) -> None:  # noqa: N802
         u = _ui(self)
         p = QPainter(self)
-        _round(p, QRectF(self.rect()), u["solid"], u["stroke2"], 12)
+        _round(p, QRectF(self.rect()), u["solid"], u["stroke2"], D.RADIUS['window'])
         p.end()
         super().paintEvent(e)
 
@@ -138,7 +139,7 @@ class _SoftButton(QPushButton):
         self.setCursor(Qt.PointingHandCursor)
         self.setAttribute(Qt.WA_Hover)
         f = self.font()
-        f.setPointSizeF(9.375)  # 12.5 px
+        f.setPointSizeF(D.PT['small'])  # 12.5 px
         f.setWeight(QFont.DemiBold)
         self.setFont(f)
 
@@ -175,8 +176,8 @@ class _SquareButton(QToolButton):
         self.setObjectName("PhotoSquare")
         self.setToolTip(tip)
         self.setAccessibleName(tip)
-        self.setIconSize(QSize(16, 16))
-        self.setFixedSize(34, 34)
+        self.setIconSize(QSize(D.SPACE['l'], D.SPACE['l']))
+        self.setFixedSize(D.METRIC['field'], D.METRIC['field'])
         self.setCursor(Qt.PointingHandCursor)
         self.setAttribute(Qt.WA_Hover)
 
@@ -234,7 +235,7 @@ class _QuietButton(QToolButton):
         self.setObjectName("PhotoQuiet")
         self.setToolTip(tip)
         self.setAccessibleName(tip)
-        self.setIconSize(QSize(16, 16))
+        self.setIconSize(QSize(D.SPACE['l'], D.SPACE['l']))
         self.setFixedSize(size, size)
         self.setCursor(Qt.PointingHandCursor)
         self.setAttribute(Qt.WA_Hover)
@@ -245,11 +246,11 @@ class _QuietButton(QToolButton):
         p.setRenderHint(QPainter.Antialiasing)  # (the focus ring too, also without the hover layer)
         r = QRectF(self.rect())
         if self.underMouse() or self.isDown():
-            _round(p, r, u["hover"], None, 6)
+            _round(p, r, u["hover"], None, D.RADIUS['control'])
         if self.hasFocus() and getattr(self.window(), "keyboard_used", False):
             p.setPen(QPen(u["focus"], 1.5))
             p.setBrush(Qt.NoBrush)
-            p.drawRoundedRect(r.adjusted(1, 1, -1, -1), 5, 5)
+            p.drawRoundedRect(r.adjusted(1, 1, -1, -1), D.METRIC['compact_pad'], D.METRIC['compact_pad'])
         box = QRect(QPoint(), self.iconSize())
         box.moveCenter(self.rect().center())
         p.setOpacity(1.0 if self.underMouse() or self.hasFocus() else 0.55)  # (quiet: the text-3 colour)
@@ -293,7 +294,7 @@ def _icon_button(tip: str, size: int = 34, kind=QToolButton) -> QToolButton:
     b = kind()
     b.setToolTip(tip)
     b.setAccessibleName(tip)
-    b.setIconSize(QSize(18, 18))
+    b.setIconSize(QSize(D.METRIC['lead'], D.METRIC['lead']))
     b.setFixedSize(size, size)
     b.setCursor(Qt.PointingHandCursor)
     return b
@@ -305,7 +306,7 @@ class _OverlayBar(QScrollBar):
     gone after a moment. It mirrors the area's own (hidden) bar, so the wheel, the keys and the window
     keep moving that one."""
 
-    WIDTH = 14
+    WIDTH = D.METRIC['glyph']
 
     def __init__(self, area: QAbstractScrollArea, parent: QWidget) -> None:
         super().__init__(Qt.Vertical, parent)
@@ -698,11 +699,11 @@ class TileDelegate(QStyledItemDelegate):
             p.fillRect(r, QColor(c["tile"]))
         else:
             _cover(p, pm, r)
-        white = QColor("#ffffff")
-        shadow = QColor(0, 0, 0, 140)
+        white = QColor(D.INK['paper'])
+        shadow = QColor(*D.LAYER['black_140'])
         small = r.width() < 70
         f = QFont(p.font())
-        f.setPixelSize(max(10, min(13, int(r.width() / 9))))
+        f.setPixelSize(max(D.PX["tiny"], min(D.PX["label"], int(r.width() / 9))))
         f.setBold(True)
         p.setFont(f)
         selected = option.state & QStyle.State_Selected
@@ -726,11 +727,11 @@ class TileDelegate(QStyledItemDelegate):
                 p.drawPath(_heart(QRectF(r.left() + 6, r.bottom() - 18, 13, 12)))
             p.setRenderHint(QPainter.Antialiasing, False)
         if selected:
-            p.fillRect(r, QColor(255, 255, 255, 50))
+            p.fillRect(r, QColor(*D.LAYER['white_50']))
         if win.selecting or selected:
             cr = QRectF(r.right() - 26, r.bottom() - 26, 20, 20)
             p.setPen(QPen(white, 2))
-            p.setBrush(QColor(c["accent"]) if selected else QColor(0, 0, 0, 60))
+            p.setBrush(QColor(c["accent"]) if selected else QColor(*D.LAYER['black_60']))
             p.setRenderHint(QPainter.Antialiasing)
             p.drawEllipse(cr)
             if selected:
@@ -1051,7 +1052,7 @@ class Card(QWidget):
         p.setRenderHint(QPainter.SmoothPixmapTransform)
         r = QRectF(self.rect())
         clip = QPainterPath()
-        clip.addRoundedRect(r, 12, 12)
+        clip.addRoundedRect(r, D.RADIUS['window'], D.RADIUS['window'])
         p.setClipPath(clip)
         p.fillRect(r, QColor(c["tile"]))
         dpr = self.devicePixelRatioF()
@@ -1068,26 +1069,26 @@ class Card(QWidget):
             if pm is not None:
                 _cover(p, pm, rr)
         g = QLinearGradient(0, max(0.0, r.height() - 96), 0, r.height())  # (the design: 30 px over the text)
-        g.setColorAt(0, QColor(0, 0, 0, 0))
-        g.setColorAt(1, QColor(0, 0, 0, 153))
+        g.setColorAt(0, QColor(*D.LAYER['black_0']))
+        g.setColorAt(1, QColor(*D.LAYER['black_153']))
         p.fillRect(r, g)
-        p.setPen(QColor("#ffffff"))
+        p.setPen(QColor(D.INK['paper']))
         f = QFont(self.font())
-        f.setFamilies(["Segoe UI Variable Display", "Segoe UI"])
-        f.setPixelSize(28 if not self.mosaic else 20)
+        f.setFamilies(D.FONT["display"])
+        f.setPixelSize(D.PX["hero"] if not self.mosaic else D.PX["title"])
         f.setWeight(QFont.DemiBold)
         p.setFont(f)
         p.drawText(r.adjusted(16, 0, -16, -32), Qt.AlignLeft | Qt.AlignBottom, self.title)
         f = QFont(self.font())
-        f.setPointSizeF(9.375)  # 12.5 px
+        f.setPointSizeF(D.PT['small'])  # 12.5 px
         p.setFont(f)
-        p.setPen(QColor(255, 255, 255, 217))
+        p.setPen(QColor(*D.LAYER['white_217']))
         p.drawText(r.adjusted(16, 0, -16, -12), Qt.AlignLeft | Qt.AlignBottom, self.caption)
         if self.hasFocus():
             p.setClipping(False)
             p.setPen(QPen(QColor(c["focus_ring"]), 3))
             p.setBrush(Qt.NoBrush)
-            p.drawRoundedRect(r.adjusted(1.5, 1.5, -1.5, -1.5), 11, 11)
+            p.drawRoundedRect(r.adjusted(1.5, 1.5, -1.5, -1.5), D.METRIC['small_sign'], D.METRIC['small_sign'])
 
 
 def _key_photos(items: list[lib.PhotoItem], n: int) -> list[lib.PhotoItem]:
@@ -1164,7 +1165,7 @@ class Picture(QWidget):
                 _shadow(p, target, 6, 24, 8, u["shadow2"])
                 _shadow(p, target, 6, 3, 1, u["shadow1"])
                 frame = QPainterPath()
-                frame.addRoundedRect(target, 6, 6)
+                frame.addRoundedRect(target, D.RADIUS['control'], D.RADIUS['control'])
                 p.setClipPath(frame)
             p.drawPixmap(target, self.pm, QRectF(self.pm.rect()))
         elif self.win.viewer_message:
@@ -1241,12 +1242,12 @@ class FilmStrip(QWidget):
     the current one 40 wide at full strength. Only as many as fit, so none is ever cut at the edge."""
 
     picked = Signal(int)
-    THUMB, WIDE, GAP, AROUND = 30.0, 40.0, 3.0, 7
+    THUMB, WIDE, GAP, AROUND = 30.0, 40.0, D.METRIC['marker'], 7
 
     def __init__(self, win: "PhotosWindow") -> None:
         super().__init__()
         self.win = win
-        self.setFixedHeight(46)
+        self.setFixedHeight(D.METRIC['caption_hit'])
         self.setMouseTracking(True)
         self.setAttribute(Qt.WA_Hover)
         self._hits: list[tuple[QRectF, int]] = []
@@ -1279,7 +1280,7 @@ class FilmStrip(QWidget):
             x += w + self.GAP
             pm = win.thumbs.get(items[k], 160 if k != cur else max(160.0, self.WIDE * dpr))
             path = QPainterPath()
-            path.addRoundedRect(rr, 4, 4)
+            path.addRoundedRect(rr, D.RADIUS['menu_item'], D.RADIUS['menu_item'])
             p.save()
             p.setClipPath(path)
             on = k == cur or self._hover is not None and rr.contains(self._hover)
@@ -1315,7 +1316,7 @@ class SideDelegate(NavDelegate):
         self.win = win
 
     def sizeHint(self, option, index) -> QSize:  # noqa: N802
-        return QSize(200, 32 if index.data(Qt.UserRole) is None else 34)
+        return QSize(D.METRIC['wide_column'], 32 if index.data(Qt.UserRole) is None else 34)
 
     def paint(self, p: QPainter, option, index) -> None:
         u = _ui(self.win)
@@ -1326,7 +1327,7 @@ class SideDelegate(NavDelegate):
         f = QFont(option.font)
         if key is None:  # a section title
             f.setWeight(QFont.DemiBold)
-            f.setPixelSize(12)
+            f.setPixelSize(D.PX['caption'])
             p.setFont(f)
             p.setPen(u["text3"])
             p.drawText(r.adjusted(10, 0, -8, -6), Qt.AlignLeft | Qt.AlignBottom, index.data(Qt.DisplayRole))
@@ -1335,11 +1336,11 @@ class SideDelegate(NavDelegate):
         sel = option.state & QStyle.State_Selected
         hover = option.state & QStyle.State_MouseOver
         if sel or hover:
-            _round(p, r, u["layer2"] if sel else u["hover"], None, 6)
+            _round(p, r, u["layer2"] if sel else u["hover"], None, D.RADIUS['control'])
         if sel:
             p.setPen(Qt.NoPen)
             p.setBrush(u["accent"])
-            p.drawRoundedRect(QRectF(r.left(), r.top() + 9, 3, r.height() - 18), 1.5, 1.5)
+            p.drawRoundedRect(QRectF(r.left(), r.top() + 9, 3, r.height() - 18), D.METRIC['outline'], D.METRIC['outline'])
         icon = index.data(Qt.DecorationRole)
         if isinstance(icon, QIcon):
             box = QRect(int(r.left()) + 10, int(r.center().y() - 9 + 0.5), 18, 18)
@@ -1358,7 +1359,7 @@ class SideDelegate(NavDelegate):
         if option.state & QStyle.State_HasFocus and self.win.side.hasFocus() and self.win.keyboard_used:
             p.setPen(QPen(u["focus"], 2))
             p.setBrush(Qt.NoBrush)
-            p.drawRoundedRect(r.adjusted(1, 1, -1, -1), 6, 6)
+            p.drawRoundedRect(r.adjusted(1, 1, -1, -1), D.RADIUS['control'], D.RADIUS['control'])
         p.restore()
 
 
@@ -1422,7 +1423,7 @@ class PhotosWindow(LibraryDialog):
     def __init__(self, palette: dict[str, str], source, settings, *, context=None) -> None:
         super().__init__(t("Photos") + " – Skyfold")
         self.setWindowFlags(self.windowFlags() | Qt.WindowMaximizeButtonHint)
-        self.set_floor(520, 420)  # (narrower than the sidebar needs: it then steps aside, see NARROW)
+        self.set_floor(D.METRIC['tall_dialog'], D.METRIC['short_dialog'])  # (narrower than the sidebar needs: it then steps aside, see NARROW)
         self.setAttribute(Qt.WA_DeleteOnClose)
         self.c = palette
         self.source = source
@@ -1486,13 +1487,13 @@ class PhotosWindow(LibraryDialog):
         frame.setContentsMargins(0, 0, 0, 0)
         frame.setSpacing(0)
         root = self.body = QHBoxLayout()
-        root.setContentsMargins(0, 4, 8, 8)
+        root.setContentsMargins(0, D.SPACE['xs'], D.SPACE['s'], D.SPACE['s'])
         root.setSpacing(0)
 
         self.side = QListWidget()
         self.side.setObjectName("PhotoSide")
-        self.side.setIconSize(QSize(18, 18))
-        self.side.setFixedWidth(224)
+        self.side.setIconSize(QSize(D.METRIC['lead'], D.METRIC['lead']))
+        self.side.setFixedWidth(D.METRIC['sidebar'])
         self.side.setFrameShape(QFrame.NoFrame)
         # never a horizontal bar: names are cut short with "…" to the room left (a vertical scroll bar
         # took 2 px and Qt added a bar for them; design review, finding 29)
@@ -1509,7 +1510,7 @@ class PhotosWindow(LibraryDialog):
         pane = self.pane = SoftCard()
         pane.setObjectName("LibraryPane")
         layer = QVBoxLayout(pane)
-        layer.setContentsMargins(1, 1, 1, 2)  # the photos reach the pane's hairline (the corners: PaneCorners)
+        layer.setContentsMargins(D.METRIC['hairline'], D.METRIC['hairline'], D.METRIC['hairline'], D.SPACE['xxs'])  # the photos reach the pane's hairline (the corners: PaneCorners)
         layer.addWidget(self.pages)
         root.addWidget(pane, 1)
 
@@ -1577,7 +1578,7 @@ class PhotosWindow(LibraryDialog):
 
         self.pill = _Pill(self.browse)
         pl = QHBoxLayout(self.pill)
-        pl.setContentsMargins(4, 4, 4, 4)
+        pl.setContentsMargins(D.SPACE['xs'], D.SPACE['xs'], D.SPACE['xs'], D.SPACE['xs'])
         pl.setSpacing(0)
         self.view_buttons = {}
         for key, label in (("years", t("Years")), ("months", t("Months")), ("all", t("All Photos"))):
@@ -1595,12 +1596,12 @@ class PhotosWindow(LibraryDialog):
 
         self.selbar = _Pill(self.browse)
         sl = QHBoxLayout(self.selbar)
-        sl.setContentsMargins(14, 4, 4, 4)
-        sl.setSpacing(2)
+        sl.setContentsMargins(D.METRIC['glyph'], D.SPACE['xs'], D.SPACE['xs'], D.SPACE['xs'])
+        sl.setSpacing(D.SPACE['xxs'])
         self.sel_count = QLabel()
         self.sel_count.setObjectName("PhotosSelCount")
         sl.addWidget(self.sel_count)
-        sl.addSpacing(6)
+        sl.addSpacing(D.METRIC['inset'])
         self._sel_extra = []
         for label, fn in ((t("Select all"), self.select_all), (t("Show in Explorer"), self.show_selected),
                           (t("Copy"), self.copy_selected), (t("Favourite"), self.favorite_selected)):
@@ -1637,15 +1638,15 @@ class PhotosWindow(LibraryDialog):
         self.vtop = QWidget()
         self.vtop.setObjectName("PhotosViewerBar")
         tb = QGridLayout(self.vtop)
-        tb.setContentsMargins(12, 10, 12, 6)
-        tb.setHorizontalSpacing(10)
+        tb.setContentsMargins(D.SPACE['m'], D.METRIC['gutter'], D.SPACE['m'], D.METRIC['inset'])
+        tb.setHorizontalSpacing(D.METRIC['gutter'])
         for column, stretch in enumerate((1, 2, 1)):
             tb.setColumnStretch(column, stretch)
         self.back = _SoftButton()
         self.back.clicked.connect(self.close_viewer)
         tb.addWidget(self.back, 0, 0, Qt.AlignLeft | Qt.AlignVCenter)
         wl = QVBoxLayout()
-        wl.setSpacing(1)
+        wl.setSpacing(D.METRIC['hairline'])
         self.v_date = QLabel()
         self.v_time = QLabel()
         self.v_date.setObjectName("PhotosDate")
@@ -1678,7 +1679,7 @@ class PhotosWindow(LibraryDialog):
         menu.add("folder", self.v_show.text(), self.v_show.click)
         self.v_more.setMenu(menu)
         commands = QHBoxLayout()
-        commands.setSpacing(6)
+        commands.setSpacing(D.METRIC['inset'])
         for w in (self.v_play, self.v_open, self.v_show, self.v_fav, self.v_info, self.v_del, self.v_more):
             commands.addWidget(w)
         tb.addLayout(commands, 0, 2, Qt.AlignRight | Qt.AlignVCenter)
@@ -1696,7 +1697,7 @@ class PhotosWindow(LibraryDialog):
         self.info.setFrameShape(QFrame.NoFrame)
         self.info.setWidgetResizable(True)
         self.info.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.info.setFixedWidth(300)
+        self.info.setFixedWidth(D.METRIC['preview_pane'])
         self.info.viewport().setAutoFillBackground(False)
         holder = QWidget()
         holder.setAutoFillBackground(False)
@@ -1773,9 +1774,9 @@ class PhotosWindow(LibraryDialog):
     def apply_palette(self, palette: dict[str, str]) -> None:
         c = self.c = palette
         u = self._ui = _tokens(c, self.glass)
-        mono = "font-family:'Cascadia Mono','Consolas',monospace"
+        mono = f"font-family:{D.stack('mono')}"
         self.setStyleSheet(self.frame_style() +
-            f"QListWidget#PhotoSide {{background:transparent;border:none;padding:4px 8px;outline:0}}"
+            f"QListWidget#PhotoSide {{background:transparent;border:none;padding:{D.SPACE['xs']}px {D.SPACE['s']}px;outline:0}}"
             f"#PhotoSide::item, #PhotoSide::item:selected, #PhotoSide::item:hover "
             f"{{border:none;background:transparent;color:{c['text']};padding:0}}"
             f"QListView, QScrollArea, QScrollArea > QWidget > QWidget {{background:transparent;border:none}}"
@@ -1783,41 +1784,40 @@ class PhotosWindow(LibraryDialog):
             f"SoftCard#LibrarySearch {{qproperty-fill:{_css(u['mica'])};qproperty-stroke:{_css(u['stroke2'])}}}"
             f"QPushButton#PhotoButton, QPushButton#PhotoPillButton {{background:transparent;border:none;"
             f"padding:0;min-height:0;font-weight:600}}"
-            f"QPushButton#PhotoButton {{font-size:9.375pt}}"  # (12.5 px; the app's buttons are 12 px)
-            f"QPushButton#PhotoPillButton {{font-size:13px}}"
+            f"QPushButton#PhotoButton {{font-size:{D.PT['small']}pt}}"  # (12.5 px; the app's buttons are 12 px)
+            f"QPushButton#PhotoPillButton {{font-size:{D.PX['label']}px}}"
             f"QToolButton#PhotoSquare, QToolButton#PhotoQuiet, QToolButton#PhotosNav {{background:transparent;"
             f"border:none;padding:0}}"
             # (a style sheet's sizes win over the widget's own: these keep theirs)
-            f"QToolButton#PhotoSquare {{min-width:34px;max-width:34px;min-height:34px;max-height:34px}}"
-            f"QToolButton#PhotoQuiet {{min-width:30px;max-width:30px;min-height:30px;max-height:30px}}"
-            f"QToolButton#PhotosNav {{min-width:40px;max-width:40px;min-height:40px;max-height:40px}}"
+            f"QToolButton#PhotoSquare {{min-width:{D.METRIC['field']}px;max-width:{D.METRIC['field']}px;min-height:{D.METRIC['field']}px;max-height:{D.METRIC['field']}px}}"
+            f"QToolButton#PhotoQuiet {{min-width:{D.METRIC['list_row']}px;max-width:{D.METRIC['list_row']}px;min-height:{D.METRIC['list_row']}px;max-height:{D.METRIC['list_row']}px}}"
+            f"QToolButton#PhotosNav {{min-width:{D.METRIC['large_control']}px;max-width:{D.METRIC['large_control']}px;min-height:{D.METRIC['large_control']}px;max-height:{D.METRIC['large_control']}px}}"
             f"QToolButton#PhotoSquare::menu-indicator {{image:none;width:0}}"
-            f"#PhotosToast{{background:transparent;border:none;padding:10px 16px;color:{c['text']}}}"
+            f"#PhotosToast{{background:transparent;border:none;padding:{D.METRIC['gutter']}px {D.SPACE['l']}px;color:{c['text']}}}"
             f"#PhotosViewer, #PhotosViewerBar {{background:transparent}}"
             f"#PhotosViewer QLabel{{color:{c['text']};background:transparent}}"
-            f"QLabel#PhotosTitle {{color:{c['text']};background:transparent;font-family:'Segoe UI Variable Display',"
-            f"'Segoe UI';font-size:24px;font-weight:600}}"
-            f"QLabel#PhotosSubtitle {{color:{_css(u['text2'])};background:transparent;font-size:9.375pt}}"
-            f"QLabel#PhotosSelCount {{color:{_css(u['text2'])};background:transparent;font-size:13px;font-weight:600}}"
-            f"QLabel#PhotosDate {{font-family:'Segoe UI Variable Display','Segoe UI';font-size:14px;font-weight:600}}"
-            f"QLabel#PhotosDateSub {{{mono};font-size:12px;color:{_css(u['text3'])}}}"
+            f"QLabel#PhotosTitle {{color:{c['text']};background:transparent;font-family:{D.stack('display')};font-size:{D.PX['amount']}px;font-weight:600}}"
+            f"QLabel#PhotosSubtitle {{color:{_css(u['text2'])};background:transparent;font-size:{D.PT['small']}pt}}"
+            f"QLabel#PhotosSelCount {{color:{_css(u['text2'])};background:transparent;font-size:{D.PX['label']}px;font-weight:600}}"
+            f"QLabel#PhotosDate {{font-family:{D.stack('display')};font-size:{D.PX['body']}px;font-weight:600}}"
+            f"QLabel#PhotosDateSub {{{mono};font-size:{D.PX['caption']}px;color:{_css(u['text3'])}}}"
             f"QScrollArea#PhotosInfoArea{{background:{_css(u['layer'])};border:none;"
-            f"border-left:1px solid {_css(u['stroke'])}}}"
+            f"border-left:{D.METRIC['hairline']}px solid {_css(u['stroke'])}}}"
             f"QScrollArea#PhotosInfoArea > QWidget > QWidget{{background:transparent}}"
-            f"QLabel#PhotosInfo{{background:transparent;border:none;padding:16px}}"
-            f"QScrollBar#PhotoOverlayBar {{background:transparent;width:14px;margin:2px 0}}"
-            f"QScrollBar#PhotoOverlayBar::handle:vertical {{background:transparent;min-height:30px}}")
-        self.empty.setStyleSheet(f"color:{_css(u['text2'])};font-size:15px;background:transparent")
+            f"QLabel#PhotosInfo{{background:transparent;border:none;padding:{D.SPACE['l']}px}}"
+            f"QScrollBar#PhotoOverlayBar {{background:transparent;width:{D.METRIC['glyph']}px;margin:{D.SPACE['xxs']}px 0}}"
+            f"QScrollBar#PhotoOverlayBar::handle:vertical {{background:transparent;min-height:{D.METRIC['list_row']}px}}")
+        self.empty.setStyleSheet(f"color:{_css(u['text2'])};font-size:{D.PX['lead']}px;background:transparent")
         self.search_field.apply_palette(c)
         self.title_bar.apply_palette(c)
-        self.hearts = (glyph("heart", c["text"], 16), _favorite_icon(service_color(c, "photo")))
+        self.hearts = (glyph("heart", c["text"], D.SPACE['l']), _favorite_icon(service_color(c, "photo")))
         for button, name, colour, size in ((self.fold, "layout", u["text"], 16), (self.back, "back", u["text"], 14),
                                            (self.search_btn, "search", u["text"], 16),
                                            (self.v_info, "info", u["text"], 16), (self.v_del, "trash", u["text"], 16),
                                            (self.v_more, "more", u["text"], 16)):
             button.setIcon(glyph(name, colour.name(), size))
         for button, name in ((self.prev, "back"), (self.next, "chevron")):
-            button.setIcon(glyph(name, c["text"], 18))
+            button.setIcon(glyph(name, c["text"], D.METRIC['lead']))
         if self.viewer_items:
             self._update_viewer_bar()
             self._fill_info(self.viewer_items[self.viewer_row])
@@ -1830,7 +1830,7 @@ class PhotosWindow(LibraryDialog):
         self.update()
 
     def viewer_fg(self) -> str:
-        return self.c["text"] if _is_light(self.c) else "#ffffff"
+        return self.c["text"] if _is_light(self.c) else D.INK['paper']
 
     def paintEvent(self, e) -> None:  # noqa: N802
         super().paintEvent(e)
@@ -1840,7 +1840,7 @@ class PhotosWindow(LibraryDialog):
             self._follow_size()
         if obj is getattr(self, "side", None) and e.type() in (QEvent.Show, QEvent.Hide):
             # without the sidebar the pane keeps the same 8 px of material on its left as on its right
-            self.body.setContentsMargins(QMargins(0 if not self.side.isHidden() else 8, 4, 8, 8))
+            self.body.setContentsMargins(QMargins(0 if not self.side.isHidden() else 8, D.SPACE['xs'], D.SPACE['s'], D.SPACE['s']))
         if (obj is getattr(self, "search", None) and e.type() == QEvent.FocusOut and self._search_open
                 and e.reason() not in (Qt.PopupFocusReason, Qt.ActiveWindowFocusReason)):
             # left empty: a button again in a narrow window (its own menu, or another program in
@@ -1909,20 +1909,20 @@ class PhotosWindow(LibraryDialog):
             sx = right - sw
         self.search_btn.setVisible(compact and not opened)
         self.search_field.setVisible(not compact or opened)
-        self.search_btn.setGeometry(right - 34, 14, 34, 34)
+        self.search_btn.setGeometry(right - 34, 14, D.METRIC['field'], D.METRIC['field'])
         if not compact or opened:
             self.search_field.setFixedWidth(sw)
-            self.search_field.setGeometry(sx, 14, sw, 34)
+            self.search_field.setGeometry(sx, 14, sw, D.METRIC['field'])
         right = (right if opened else sx - 8)
         if select_w:
-            self.select_btn.setGeometry(right - (select_w - 8), 14, select_w - 8, 34)
+            self.select_btn.setGeometry(right - (select_w - 8), 14, select_w - 8, D.METRIC['field'])
             right -= select_w
         # the title and its line take what is left and end in … there: never under a button. (With
         # the search open over them in a narrow window they are away until it closes.)
         self.title.setVisible(not opened)
         self.subtitle.setVisible(not opened)
-        self.title.setGeometry(x0, 9, max(0, right - x0), 32)
-        self.subtitle.setGeometry(x0, 36, max(0, right - x0), 20)
+        self.title.setGeometry(x0, 9, max(0, right - x0), D.SPACE['xxl'])
+        self.subtitle.setGeometry(x0, 36, max(0, right - x0), D.METRIC['icon'])
         self.header.raise_()
         for bar, area in ((self.grid_bar, self.grid), (self.cards_bar, self.cards_area)):
             bar.setGeometry(W - bar.WIDTH, HEAD - 6, bar.WIDTH, max(0, H - HEAD + 2))
@@ -2152,15 +2152,15 @@ class PhotosWindow(LibraryDialog):
             it.setFlags(Qt.NoItemFlags)
             f = QFont(side.font())
             f.setBold(True)
-            f.setPixelSize(12)
+            f.setPixelSize(D.PX['caption'])
             it.setFont(f)
             it.setForeground(QColor(self.c["muted"]))
             side.addItem(it)
 
         names = {"library": "photo", "recent": "clock", "fav": "heart", "videos": "play",
                  "live": "photo", "shots": "device"}
-        icons = {name: glyph(name, self.c["muted"], 18) for name in set(names.values()) | {"folder"}}
-        library_icon = glyph("photo", service_color(self.c, "photo"), 18)
+        icons = {name: glyph(name, self.c["muted"], D.METRIC['lead']) for name in set(names.values()) | {"folder"}}
+        library_icon = glyph("photo", service_color(self.c, "photo"), D.METRIC['lead'])
 
         def row(key: str, label: str, n: int) -> None:
             it = QListWidgetItem(label)
@@ -2389,9 +2389,9 @@ class PhotosWindow(LibraryDialog):
                      keep_scroll: int | None = None, keep_share: float | None = None) -> None:
         holder = QWidget()
         grid = QGridLayout(holder)
-        grid.setContentsMargins(18, HEAD + 6, 18, 80)  # (from under the title band, as in the design)
-        grid.setHorizontalSpacing(14)
-        grid.setVerticalSpacing(14)
+        grid.setContentsMargins(D.METRIC['lead'], HEAD + 6, D.METRIC['lead'], D.METRIC['indent'])  # (from under the title band, as in the design)
+        grid.setHorizontalSpacing(D.METRIC['glyph'])
+        grid.setVerticalSpacing(D.METRIC['glyph'])
         cols = self._card_cols(view)
         self._cards_for = (view, cols, focus_year)
         row = 0
@@ -2420,8 +2420,7 @@ class PhotosWindow(LibraryDialog):
                     col = 0
                     year = y
                     lbl = QLabel(str(y))
-                    lbl.setStyleSheet(f"color:{self.c['text']};background:transparent;font-family:'Segoe UI Variable Display',"
-                                      f"'Segoe UI';font-size:20px;font-weight:600;padding-top:6px")
+                    lbl.setStyleSheet(f"color:{self.c['text']};background:transparent;font-family:{D.stack('display')};font-size:{D.PX['title']}px;font-weight:600;padding-top:{D.METRIC['inset']}px")
                     grid.addWidget(lbl, row, 0, 1, cols)
                     if focus_year == y:
                         target = lbl
@@ -3036,19 +3035,19 @@ class PhotosWindow(LibraryDialog):
         if it.albums:
             rows.append((t("Albums"), ", ".join(it.albums)))
         rows.append((t("Favourite"), t("Yes") if it.favorite else t("No")))
-        html = f"<div style='font-size:15px;font-weight:700;margin-bottom:10px'>{_esc(it.name)}</div>"
+        html = f"<div style='font-size:{D.PX['lead']}px;font-weight:700;margin-bottom:{D.METRIC['gutter']}px'>{_esc(it.name)}</div>"
         for label, value in rows:
-            html += (f"<div style='color:{muted};font-size:12px;margin-top:8px'>{_esc(label)}</div>"
+            html += (f"<div style='color:{muted};font-size:{D.PX['caption']}px;margin-top:{D.SPACE['s']}px'>{_esc(label)}</div>"
                      f"<div>{_esc(value)}</div>")
-        html += f"<div style='margin-top:16px;font-weight:700'>{_esc(t('On this PC'))}</div>"
+        html += f"<div style='margin-top:{D.SPACE['l']}px;font-weight:700'>{_esc(t('On this PC'))}</div>"
         for p in it.files:
             try:
                 size = _size(p.stat().st_size)
             except OSError:
                 size = ""
-            html += (f"<div style='margin-top:6px;font-family:Cascadia Mono,Consolas,monospace;font-size:11px'>"
+            html += (f"<div style='margin-top:{D.METRIC['inset']}px;font-family:{D.stack('mono', True)};font-size:{D.PX['hint']}px'>"
                      f"{_esc(str(p)).replace(chr(92), chr(92) + chr(8203))}</div>"
-                     f"<div style='color:{muted};font-size:11px'>{size}</div>")
+                     f"<div style='color:{muted};font-size:{D.PX['hint']}px'>{size}</div>")
         self.info_text.setText(html)
         self._info_path = str(it.files[0]) if it.files else ""
         self.copy_path_btn.setVisible(bool(self._info_path))

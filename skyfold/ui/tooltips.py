@@ -8,6 +8,7 @@ from PySide6.QtCore import QEvent, QObject, QPoint, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QGuiApplication, QPainter, QPalette, QPen
 from PySide6.QtWidgets import QAbstractItemView, QWidget
 
+from . import tokens as D
 from . import theme
 from .backdrop import glass_colours, rgba
 
@@ -97,11 +98,11 @@ class TipWindow(QWidget):
         body = QRectF(self.rect()).adjusted(m + 0.5, m + 0.5, -m - 0.5, -m - 0.5)
         p.setPen(Qt.NoPen)
         for spread in range(5, 0, -1):
-            p.setBrush(QColor(0, 0, 0, 5 + 2 * (5 - spread)))
+            p.setBrush(QColor(*D.LAYER['black'][:3], 5 + 2 * (5 - spread)))
             p.drawRoundedRect(body.adjusted(-spread, 2 - spread, spread, 2 + spread), 8 + spread, 8 + spread)
         p.setBrush(QColor(self.colours["surface"]))
         p.setPen(QPen(self.stroke, 1.0))
-        p.drawRoundedRect(body, 8, 8)
+        p.drawRoundedRect(body, D.RADIUS['card'], D.RADIUS['card'])
         for line, font, role, pos in self.rows:
             p.setFont(font)
             p.setPen(QColor(self.colours[role]))

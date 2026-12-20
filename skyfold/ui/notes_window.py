@@ -33,6 +33,7 @@ from PySide6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QLineEdit, QLi
 
 from shiboken6 import isValid
 
+from . import tokens as D
 from ..i18n import t
 from ..notes_engine import local_datetime
 from .. import notes_view as nv
@@ -53,7 +54,7 @@ FOLDER_PATH = Qt.UserRole
 OPENABLE = {".pdf", ".png", ".jpg", ".jpeg", ".gif", ".heic", ".heif", ".tif", ".tiff", ".webp", ".bmp",
             ".m4a", ".mp3", ".wav", ".aac", ".caf", ".mov", ".mp4", ".m4v", ".txt", ".csv",
             ".docx", ".xlsx", ".pptx", ".pages", ".numbers", ".key", ".vcf"}  # (no macro-capable .doc/.xls/.ppt/.rtf)
-HIGHLIGHTS = ("#ba55d3", "#ff5252", "#ffb74d", "#80cbc4", "#64b5f6")  # Apple's five highlight colours
+HIGHLIGHTS = (D.INK['marker_violet'], D.INK['marker_red'], D.INK['marker_orange'], D.INK['marker_mint'], D.INK['marker_blue'])  # Apple's five highlight colours
 MAX_MARKS = 300  # search words marked in one note
 IMAGE_BUDGET = 400_000_000  # bytes of decoded pictures for the open note (then less sharp, then a note)
 SHARP_SHARE = 0.4  # pictures are decoded for this screen's sharpness until this share of it is used
@@ -63,7 +64,7 @@ DOC_SIDE = 40  # the note's padding left and right (the design: 26 above, 40 at 
 DOC_LEFT = DOC_SIDE - 4  # (on the left, 4 px of it are the room to grab the line between list and note)
 ZOOM_BOTTOM, ZOOM_RIGHT = 14, 24  # the size bar over the note: from its foot, and from its right (the scroll bar)
 DOC_BOTTOM = 26 + 36  # under the note's last line: the design's 26, and the size bar's height
-HEAD_MARK = "#010203"  # a table's head cells carry this background from the style sheet until polished
+HEAD_MARK = D.INK['table_marker']  # a table's head cells carry this background from the style sheet until polished
 MAX_TABLES = 200  # tables of one note drawn as cards (any further ones: text only)
 
 
@@ -121,12 +122,12 @@ def _layers(c: dict[str, str]) -> dict[str, QColor]:
     Partly see-through, the same over the window's material and over a plain colour, so the
     selected rows and fields never cover the material with a solid colour (OLED included)."""
     if QColor(c["bg"]).lightness() < 128:
-        return {"layer2": QColor(255, 255, 255, 20), "hover": QColor(255, 255, 255, 18),
-                "stroke": QColor(255, 255, 255, 18), "stroke2": QColor(255, 255, 255, 31),
+        return {"layer2": QColor(*D.LAYER['white_20']), "hover": QColor(*D.LAYER['white_18']),
+                "stroke": QColor(*D.LAYER['white_18']), "stroke2": QColor(*D.LAYER['white_31']),
                 "sel": _alpha(c["accent"], 0.16), "sel_hover": _alpha(c["accent"], 0.22),
                 "text": QColor(c["text"]), "text2": QColor(c["muted"]), "text3": QColor(c["muted2"])}
-    return {"layer2": QColor(255, 255, 255, 235), "hover": QColor(0, 0, 0, 10),
-            "stroke": QColor(0, 0, 0, 15), "stroke2": QColor(0, 0, 0, 28),
+    return {"layer2": QColor(*D.LAYER['white_235']), "hover": QColor(*D.LAYER['black_10']),
+            "stroke": QColor(*D.LAYER['black_15']), "stroke2": QColor(*D.LAYER['black_28']),
             "sel": _alpha(c["accent"], 0.10), "sel_hover": _alpha(c["accent"], 0.14),
             "text": QColor(c["text"]), "text2": QColor(c["muted"]), "text3": QColor(c["muted2"])}
 
@@ -142,8 +143,8 @@ def _px_font(base: QFont, px: float, weight=None, families: list[str] | None = N
     return f
 
 
-MONO = ["Cascadia Mono", "Consolas"]
-DISPLAY = ["Segoe UI Variable Display", "Segoe UI"]
+MONO = D.FONT["mono"]
+DISPLAY = D.FONT["display"]
 
 
 def _row_colors(c: dict[str, str]) -> dict:
@@ -181,7 +182,7 @@ def _key(r: nv.Row) -> tuple:
 
 
 BOX_SCHEME = "sfbox"
-BOX, BOX_GAP = 18, 10  # the design's checklist: an 18 px box, 10 px before the text
+BOX, BOX_GAP = D.METRIC['lead'], D.METRIC['gutter']  # the design's checklist: an 18 px box, 10 px before the text
 # (one picture: the box and the gap after it, so the text starts at the same place on every line)
 def _box_img(on: bool, zoom: float = 1.0) -> str:
     return (f'<img src="{BOX_SCHEME}:{"on" if on else "off"}" width="{round((BOX + BOX_GAP) * zoom)}"'
@@ -205,7 +206,7 @@ def _check_box(c: dict, on: bool, dpr: float, zoom: float = 1.0):
     if on:
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(c["btn"]))
-        p.drawRoundedRect(QRectF(0, 0, BOX, BOX), 5, 5)
+        p.drawRoundedRect(QRectF(0, 0, BOX, BOX), D.METRIC['compact_pad'], D.METRIC['compact_pad'])
         tick = QPainterPath(QPointF(5.0, 9.4))
         tick.lineTo(QPointF(7.8, 12.1))
         tick.lineTo(QPointF(13.0, 6.3))
@@ -330,7 +331,7 @@ def _list_line(p: QPainter, rect: QRectF, text: str, terms: list[str], mark: QTe
 
 
 ROW_COMPACT = Qt.UserRole + 2  # a note known to have no text after its title: a one-line row
-NOTE_PAD_V, NOTE_PAD_H, NOTE_GAP = 10, 12, 2  # the design's note row: padding 10/12, 2 px between rows
+NOTE_PAD_V, NOTE_PAD_H, NOTE_GAP = D.METRIC['gutter'], D.SPACE['m'], D.SPACE['xxs']  # the design's note row: padding 10/12, 2 px between rows
 
 
 class _NoteDelegate(QStyledItemDelegate):
@@ -347,9 +348,9 @@ class _NoteDelegate(QStyledItemDelegate):
         # comparing with the font kept from last time costs a fraction of spelling the font out.
         kept = self._fonts_for
         if kept is None or kept[1] != NotesWindow.zoom or kept[0] != base:
-            title = _px_font(base, 14, QFont.DemiBold)
-            snip = _px_font(base, 12.5)
-            date = _px_font(base, 11.5, families=MONO)
+            title = _px_font(base, D.PX['body'], QFont.DemiBold)
+            snip = _px_font(base, D.PX['small'])
+            date = _px_font(base, D.PX['note_date'], families=MONO)
             line = max(QFontMetricsF(title).height(), 14 * 1.45)  # the design's line: 1.45 of 14 px
             self._fonts = (title, snip, date, line, max(QFontMetricsF(snip).height(), line))
             self._fonts_for = (QFont(base), NotesWindow.zoom)
@@ -358,7 +359,7 @@ class _NoteDelegate(QStyledItemDelegate):
     def sizeHint(self, opt, idx) -> QSize:  # noqa: N802
         _t, _s, _d, h1, h2 = self.fonts(opt.font)
         body = h1 if idx.data(ROW_COMPACT) else h1 + h2
-        return QSize(160, round(2 * NOTE_PAD_V + body + NOTE_GAP))
+        return QSize(D.METRIC['pane'], round(2 * NOTE_PAD_V + body + NOTE_GAP))
 
     def paint(self, p: QPainter, opt, idx) -> None:
         row: nv.Row | None = self.win.row_by_id.get(idx.data(ROW_ID))
@@ -376,13 +377,13 @@ class _NoteDelegate(QStyledItemDelegate):
         if selected or hovered:
             p.setPen(Qt.NoPen)
             p.setBrush((k["sel_hover"] if hovered else k["sel"]) if selected else k["hover"])
-            p.drawRoundedRect(r, 6, 6)
+            p.drawRoundedRect(r, D.RADIUS['control'], D.RADIUS['control'])
         if (selected or hovered) and k["on"] is not None:
             text = muted = k["on"]
         if selected and self.win.notes.hasFocus() and getattr(self.win, "keyboard_used", False):
             p.setPen(QPen(focus, 2))
             p.setBrush(Qt.NoBrush)
-            p.drawRoundedRect(r.adjusted(1, 1, -1, -1), 6, 6)
+            p.drawRoundedRect(r.adjusted(1, 1, -1, -1), D.RADIUS['control'], D.RADIUS['control'])
         title_f, snip_f, date_f, h1, h2 = self.fonts(opt.font)
         x, w = r.left() + NOTE_PAD_H, r.width() - 2 * NOTE_PAD_H
         top = r.top() + NOTE_PAD_V
@@ -411,8 +412,8 @@ FOLDER_COUNT = Qt.UserRole + 1
 CHEVRON = 26  # px at the right end of a folder row that has subfolders: click to fold it
 
 
-FOLDER_ROW = 34  # the design's sidebar row
-GROUP_LABEL = 32  # room for the "iCloud" label above the folders (margin 14, 12 px text, margin 6)
+FOLDER_ROW = D.METRIC['field']  # the design's sidebar row
+GROUP_LABEL = D.SPACE['xxl']  # room for the "iCloud" label above the folders (margin 14, 12 px text, margin 6)
 
 
 def _labelled(idx) -> bool:
@@ -463,7 +464,7 @@ class _FolderDelegate(QStyledItemDelegate):
 
     def sizeHint(self, opt, idx) -> QSize:  # noqa: N802
         row = max(FOLDER_ROW, round(QFontMetricsF(opt.font).height()) + 14)
-        return QSize(120, row + (GROUP_LABEL if _labelled(idx) else 0))
+        return QSize(D.METRIC['column'], row + (GROUP_LABEL if _labelled(idx) else 0))
 
     def paint(self, p: QPainter, opt, idx) -> None:
         tree = self.win.folders
@@ -480,7 +481,7 @@ class _FolderDelegate(QStyledItemDelegate):
         r = QRectF(full)
         if _labelled(idx):
             label = QRectF(full.left() + 10, full.top() + 10, full.width() - 20, 20)
-            p.setFont(_px_font(opt.font, 12, QFont.DemiBold))
+            p.setFont(_px_font(opt.font, D.PX['caption'], QFont.DemiBold))
             p.setPen(k["muted"])
             p.drawText(label, Qt.AlignLeft | Qt.AlignVCenter, "iCloud")
             r.setTop(full.top() + GROUP_LABEL)
@@ -492,17 +493,17 @@ class _FolderDelegate(QStyledItemDelegate):
         if lit:
             p.setPen(Qt.NoPen)
             p.setBrush(k["layer2"] if selected else hover)
-            p.drawRoundedRect(r, 6, 6)
+            p.drawRoundedRect(r, D.RADIUS['control'], D.RADIUS['control'])
         if selected:
             p.setPen(Qt.NoPen)
             p.setBrush(k["bar"])
-            p.drawRoundedRect(QRectF(r.left(), r.top() + 9, 3, r.height() - 18), 1.5, 1.5)
+            p.drawRoundedRect(QRectF(r.left(), r.top() + 9, 3, r.height() - 18), D.METRIC['outline'], D.METRIC['outline'])
         if lit and k["on"] is not None:
             text = muted = k["on"]
         if selected and tree.hasFocus() and getattr(self.win, "keyboard_used", False):
             p.setPen(QPen(focus, 2))
             p.setBrush(Qt.NoBrush)
-            p.drawRoundedRect(r.adjusted(1, 1, -1, -1), 6, 6)
+            p.drawRoundedRect(r.adjusted(1, 1, -1, -1), D.RADIUS['control'], D.RADIUS['control'])
         fm = opt.fontMetrics
         right = r.right() - 10
         room_for_indent = max(0.0, r.width() - 10 - 10 - CHEVRON - 28 - 70)  # a name keeps at least ~70 px
@@ -605,7 +606,7 @@ class _Reader(QTextBrowser):
                 cur.setBlockFormat(QTextBlockFormat())
             heading = QTextCharFormat()  # the design's title: 600, 26 px, Segoe UI Variable Display
             heading.setFontFamilies(DISPLAY)
-            heading.setFontPointSize(font.pointSizeF() * 26 / 14)
+            heading.setFontPointSize(font.pointSizeF() * D.PX["note_title"] / D.PX["body"])
             heading.setFontWeight(QFont.DemiBold)
             heading.setForeground(QColor(self.win.c["text"]))
             _restyle(doc, cur.block(), heading)
@@ -676,7 +677,7 @@ class _Reader(QTextBrowser):
             tf.setMargin(0)
             tf.setTopMargin(2 * zoom)
             tf.setBottomMargin(14 * zoom)
-            tf.setLeftMargin(1)
+            tf.setLeftMargin(D.METRIC['hairline'])
             table.setFormat(tf)
             heads = 0
             for r in range(table.rows()):
@@ -785,7 +786,7 @@ class _Reader(QTextBrowser):
             for rect, _lines, head in cards:
                 if head > rect.top():
                     path = QPainterPath()
-                    path.addRoundedRect(rect.adjusted(0.5, 0.5, -0.5, -0.5), 8, 8)
+                    path.addRoundedRect(rect.adjusted(0.5, 0.5, -0.5, -0.5), D.RADIUS['card'], D.RADIUS['card'])
                     band = QPainterPath()
                     band.addRect(QRectF(rect.left(), rect.top(), rect.width(), head - rect.top()))
                     p.fillPath(path.intersected(band), k["layer2"])
@@ -803,7 +804,7 @@ class _Reader(QTextBrowser):
                 p.setPen(QPen(k["stroke2"], 1))
                 p.setBrush(Qt.NoBrush)
                 p.drawRoundedRect(QRectF(round(rect.left()) + 0.5, round(rect.top()) + 0.5,
-                                         round(rect.width()) - 1, round(rect.height()) - 1), 8, 8)
+                                         round(rect.width()) - 1, round(rect.height()) - 1), D.RADIUS['card'], D.RADIUS['card'])
             p.end()
 
     def show_page(self, page: Path, clean: nv.Page, keep_pictures: bool, css: str = "",
@@ -882,7 +883,7 @@ class _Reader(QTextBrowser):
             return None  # not cached: tried again next time the note is shown
         if img.hasAlphaChannel():
             base = QImage(img.size(), QImage.Format_RGB32)
-            base.fill(QColor("#ffffff"))
+            base.fill(QColor(D.INK['paper']))
             q = QPainter(base)
             q.drawImage(0, 0, img)
             q.end()
@@ -949,7 +950,7 @@ class _QuietButton(QToolButton):
     def __init__(self, win: "NotesWindow") -> None:
         super().__init__()
         self.win = win
-        self.setFixedSize(32, 32)
+        self.setFixedSize(D.SPACE['xxl'], D.SPACE['xxl'])
         self.setCursor(Qt.PointingHandCursor)
         self.setAttribute(Qt.WA_Hover)
         self.setFocusPolicy(Qt.TabFocus)
@@ -969,9 +970,9 @@ class _QuietButton(QToolButton):
         if on:
             p.setPen(Qt.NoPen)
             p.setBrush(hc["high"] if hc else k["layer2"] if self.isDown() else k["hover"])
-            p.drawRoundedRect(r, 6, 6)
+            p.drawRoundedRect(r, D.RADIUS['control'], D.RADIUS['control'])
         colour = (hc["high_text"] if on else hc["text"]) if hc else (k["text"] if on else k["text2"])
-        glyph("more", colour.name(), 20).paint(p, self.rect().adjusted(6, 6, -6, -6))
+        glyph("more", colour.name(), D.METRIC['icon']).paint(p, self.rect().adjusted(6, 6, -6, -6))
         if self.hasFocus() and self._keyboard:
             _focus_ring(p, r, QColor(self.win.c["focus_ring"]))
         p.end()
@@ -984,18 +985,18 @@ class _QuietCombo(Combo):
     def __init__(self, win: "NotesWindow") -> None:
         super().__init__()
         self.win = win
-        self.setFixedHeight(28)
+        self.setFixedHeight(D.METRIC['compact_row'])
         self.setAttribute(Qt.WA_Hover)
         self.setFocusPolicy(Qt.StrongFocus)
         self._keyboard = False
 
     def _font(self) -> QFont:
-        return _px_font(self.font(), 12)
+        return _px_font(self.font(), D.PX['caption'])
 
     def sizeHint(self) -> QSize:  # noqa: N802
         fm = QFontMetricsF(self._font())
         widest = max((fm.horizontalAdvance(self.itemText(i)) for i in range(self.count())), default=60)
-        return QSize(round(widest) + 8 + 6 + 10 + 8, 28)
+        return QSize(round(widest) + 8 + 6 + 10 + 8, D.METRIC['compact_row'])
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802
         return self.sizeHint()
@@ -1021,7 +1022,7 @@ class _QuietCombo(Combo):
         if on:
             p.setPen(Qt.NoPen)
             p.setBrush(hc["high"] if hc else k["hover"])
-            p.drawRoundedRect(r, 6, 6)
+            p.drawRoundedRect(r, D.RADIUS['control'], D.RADIUS['control'])
         colour = (hc["high_text"] if on else hc["text"]) if hc else (k["text2"] if on else k["text3"])
         p.setFont(self._font())
         p.setPen(colour)
@@ -1111,14 +1112,14 @@ class NotesWindow(LibraryDialog):
         frame.setContentsMargins(0, 0, 0, 0)
         frame.setSpacing(0)
         lay = QVBoxLayout()
-        lay.setContentsMargins(0, 0, 8, 8)
+        lay.setContentsMargins(0, 0, D.SPACE['s'], D.SPACE['s'])
         lay.setSpacing(0)
         self.search = QLineEdit()
         self.search.setPlaceholderText(t("Search notes"))
         self.search.setToolTip(t("Search notes (Ctrl+K)"))
         self.search.setClearButtonEnabled(True)
         self.search.setAccessibleName(t("Search notes"))
-        self.search.setMinimumWidth(120)
+        self.search.setMinimumWidth(D.METRIC['column'])
         self.search.returnPressed.connect(lambda: self.notes.setFocus())
         self.search_field = SearchField(self.search, palette)
         self.status = _StatusLabel("", Qt.ElideRight)
@@ -1127,7 +1128,7 @@ class NotesWindow(LibraryDialog):
         self.status.setMinimumWidth(0)
 
         self.split = QSplitter(Qt.Horizontal)
-        self.split.setHandleWidth(4)
+        self.split.setHandleWidth(D.SPACE['xs'])
         self.folders = _FolderTree()
         self.folders.setProperty("tipForClippedItems", True)
         self.folders.setHeaderHidden(True)
@@ -1138,10 +1139,10 @@ class NotesWindow(LibraryDialog):
         self.folders.itemExpanded.connect(lambda _it: self.folders.viewport().update())
         self.folders.itemCollapsed.connect(self._on_fold)
         self.folders.setAccessibleName(t("Folders"))
-        self.folders.setMinimumWidth(110)
+        self.folders.setMinimumWidth(D.METRIC['short_field'])
         sidebar = QWidget()
         side = QVBoxLayout(sidebar)
-        side.setContentsMargins(8, 4, 4, 0)  # (with the splitter's 4 px: the design's 8 px either side)
+        side.setContentsMargins(D.SPACE['s'], D.SPACE['xs'], D.SPACE['xs'], 0)  # (with the splitter's 4 px: the design's 8 px either side)
         side.setSpacing(0)
         side.addWidget(self.folders, 1)
         self.notes = QListWidget()
@@ -1152,10 +1153,10 @@ class NotesWindow(LibraryDialog):
         self.notes.setVerticalScrollMode(QListWidget.ScrollPerPixel)
 
         middle = QWidget()
-        middle.setMinimumWidth(190)
+        middle.setMinimumWidth(D.METRIC['long_field'])
         ml = QVBoxLayout(middle)
-        ml.setContentsMargins(10, 10, 10, 6)
-        ml.setSpacing(10)
+        ml.setContentsMargins(D.METRIC['gutter'], D.METRIC['gutter'], D.METRIC['gutter'], D.METRIC['inset'])
+        ml.setSpacing(D.METRIC['gutter'])
         ml.addWidget(self.search_field)
         self.sorter = _QuietCombo(self)
         self.sorter.setAccessibleName(t("Sort notes"))
@@ -1166,8 +1167,8 @@ class NotesWindow(LibraryDialog):
         self.sorter.currentIndexChanged.connect(self._on_sort)
         ml.addWidget(self.notes, 1)
         foot = QHBoxLayout()  # quiet: the order of the list, and how many were found
-        foot.setContentsMargins(0, 0, 2, 0)
-        foot.setSpacing(8)
+        foot.setContentsMargins(0, 0, D.SPACE['xxs'], 0)
+        foot.setSpacing(D.SPACE['s'])
         self.sorter.setMinimumWidth(tokens.SPACE["xxl"] + tokens.SPACE["l"])  # (its text ends in "…" when narrow)
         self.sorter.setSizePolicy(QSizePolicy.Preferred, self.sorter.sizePolicy().verticalPolicy())
         foot.addWidget(self.sorter, 0)
@@ -1175,13 +1176,13 @@ class NotesWindow(LibraryDialog):
         ml.addLayout(foot)
 
         right = QWidget()
-        right.setMinimumWidth(260)
+        right.setMinimumWidth(D.METRIC['section'])
         rl = QVBoxLayout(right)
         rl.setContentsMargins(0, 0, 0, 0)
         rl.setSpacing(0)
         bar = QHBoxLayout()
-        bar.setContentsMargins(DOC_LEFT, 19, 10, 0)  # the meta line 26 px from the top, as the design
-        bar.setSpacing(8)
+        bar.setContentsMargins(DOC_LEFT, D.METRIC['title_inset'], D.METRIC['gutter'], 0)  # the meta line 26 px from the top, as the design
+        bar.setSpacing(D.SPACE['s'])
         self.meta = ElidedLabel("", Qt.ElideMiddle)
         self.meta.setTextFormat(Qt.PlainText)
         self.meta.setObjectName("NoteMeta")
@@ -1238,11 +1239,11 @@ class NotesWindow(LibraryDialog):
         pane = _Pane()
         pane.setObjectName("LibraryPane")
         content = QHBoxLayout(pane)
-        content.setContentsMargins(1, 1, 1, 2)
+        content.setContentsMargins(D.METRIC['hairline'], D.METRIC['hairline'], D.METRIC['hairline'], D.SPACE['xxs'])
         columns = QSplitter(Qt.Horizontal)
         columns.setObjectName("NoteColumns")
         columns.setChildrenCollapsible(False)
-        columns.setHandleWidth(5)  # (a hairline at its left; a little room to grab it)
+        columns.setHandleWidth(D.METRIC['compact_pad'])  # (a hairline at its left; a little room to grab it)
         columns.addWidget(middle)
         columns.addWidget(right)
         columns.setStretchFactor(0, 0)
@@ -1401,10 +1402,10 @@ class NotesWindow(LibraryDialog):
         top.setData(0, FOLDER_PATH, "")
         top.setData(0, FOLDER_COUNT, len(self.rows))
         top.setData(0, Qt.AccessibleTextRole, t("All notes in every folder, {n} notes", n=len(self.rows)))
-        top.setIcon(0, glyph("note", yellow, 18))
+        top.setIcon(0, glyph("note", yellow, D.METRIC['lead']))
         self.folders.addTopLevelItem(top)
         items = {"": top}
-        folder_icon = glyph("folder", yellow, 18)
+        folder_icon = glyph("folder", yellow, D.METRIC['lead'])
 
         def order(path: str) -> tuple:  # as in Apple Notes: Notes first, Recently Deleted last
             first = path.split("/")[0]
@@ -1626,8 +1627,8 @@ class NotesWindow(LibraryDialog):
         if self._resume_id == row.id:
             self._resume_id = None
         font = QFont(QApplication.font())  # the design's body text: 14 px Segoe UI Variable
-        font.setFamilies(["Segoe UI Variable Text", "Segoe UI"])
-        font.setPointSizeF(10.5 * NotesWindow.zoom)
+        font.setFamilies(D.FONT["text"])
+        font.setPointSizeF(D.PT['body'] * NotesWindow.zoom)
         self.reader.show_page(page, clean, keep_pictures=same_note, css=self._css(), font=font,
                               title=row.title or t("Untitled"))
         self._fitted_width = self.reader.viewport().width()
@@ -1764,17 +1765,17 @@ class NotesWindow(LibraryDialog):
         hl = "".join(f".hl{i + 1}{{background-color:{_blend(c['bg'], col, 0.35)}}}"
                      for i, col in enumerate(HIGHLIGHTS))
         return (f"body{{color:{text2}}} a{{color:{c['accent_fg']}}}"
-                f"p{{margin-top:0;margin-bottom:{px(14)}}}"
-                f"h1{{font-size:{pt(20)};font-weight:600;color:{c['text']};margin-top:{px(18)};margin-bottom:{px(8)}}}"
-                f"h2{{font-size:{pt(17)};font-weight:600;color:{c['text']};margin-top:{px(16)};margin-bottom:{px(6)}}}"
-                f"h3,h4,h5,h6{{font-size:{pt(14)};font-weight:600;color:{c['text']};"
-                f"margin-top:{px(14)};margin-bottom:{px(4)}}}"
-                f"pre,code{{background-color:{_rgba(k['layer2'])};font-family:'Cascadia Mono','Consolas'}}"
+                f"p{{margin-top:0;margin-bottom:{px(D.METRIC['glyph'])}}}"
+                f"h1{{font-size:{pt(D.PX['title'])};font-weight:600;color:{c['text']};margin-top:{px(D.METRIC['lead'])};margin-bottom:{px(D.SPACE['s'])}}}"
+                f"h2{{font-size:{pt(D.PX['heading'])};font-weight:600;color:{c['text']};margin-top:{px(D.SPACE['l'])};margin-bottom:{px(D.METRIC['inset'])}}}"
+                f"h3,h4,h5,h6{{font-size:{pt(D.PX['body'])};font-weight:600;color:{c['text']};"
+                f"margin-top:{px(D.METRIC['glyph'])};margin-bottom:{px(D.SPACE['xs'])}}}"
+                f"pre,code{{background-color:{_rgba(k['layer2'])};font-family:{D.stack('mono')}}}"
                 f"table{{border:none}}"
-                f"td,th{{font-size:{pt(13)};color:{c['text']};text-align:left}}"
+                f"td,th{{font-size:{pt(D.PX['label'])};color:{c['text']};text-align:left}}"
                 f"th{{background-color:{HEAD_MARK};font-weight:600}}"
                 f"blockquote{{color:{text3}}} .sf-file{{color:{text3}}}"
-                f".sf-box{{font-family:'Segoe UI Symbol';font-size:large;color:{text3}}}"
+                f".sf-box{{font-family:{D.stack('symbol')};font-size:large;color:{text3}}}"
                 f".sf-done{{background-color:{c['btn']};color:{c['accent_text']}}}" + hl)
 
     # --- links --------------------------------------------------------------------------------
@@ -1924,11 +1925,11 @@ class NotesWindow(LibraryDialog):
                            # the design's search field: a lighter layer, a stronger hairline, 13.5 px
                            f"SoftCard#LibrarySearch {{ qproperty-fill:{_rgba(k['layer2'])};"
                            f" qproperty-stroke:{_rgba(k['stroke2'])}; }}"
-                           "SoftCard#LibrarySearch QLineEdit { font-size:10.125pt; }"
-                           f"QSplitter#NoteColumns::handle {{ border-left:1px solid {_rgba(k['stroke'])};"
+                           f"SoftCard#LibrarySearch QLineEdit {{ font-size:{D.PT['search']}pt; }}"
+                           f"QSplitter#NoteColumns::handle {{ border-left:{D.METRIC['hairline']}px solid {_rgba(k['stroke'])};"
                            " background:transparent; }"
-                           f"QLabel#NoteMeta {{ font-size:9pt; color:{palette['muted2']}; }}"
-                           f"QLabel#NoteStatus {{ font-size:9pt; color:{palette['muted2']}; }}")
+                           f"QLabel#NoteMeta {{ font-size:{D.PT['caption']}pt; color:{palette['muted2']}; }}"
+                           f"QLabel#NoteStatus {{ font-size:{D.PT['caption']}pt; color:{palette['muted2']}; }}")
         pal = self.search.palette()
         pal.setColor(QPalette.PlaceholderText, QColor(palette["muted2"]))
         self.search.setPalette(pal)

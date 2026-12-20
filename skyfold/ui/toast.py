@@ -23,6 +23,7 @@ from PySide6.QtGui import QColor, QCursor, QFont, QFontMetrics, QGuiApplication,
     QPen, QPixmap
 from PySide6.QtWidgets import QWidget
 
+from . import tokens as D
 from ..config import APP_NAME
 from .glow import animations_on
 from .theme import theme_kind
@@ -152,11 +153,11 @@ BOTTOM_GAP = _NOTE["bottom_gap"]  # 26 above the taskbar's edge
 FADE_IN, FADE_OUT = _MOTION["note_in_ms"], _MOTION["note_out_ms"]  # 140, 240
 HOLD_MS, PER_CHAR_MS = _MOTION["note_hold_ms"], _MOTION["note_hold_per_char_ms"]  # 2400, 35
 BUTTON_HOLD_MS = _NOTE["hold_with_button_ms"]  # 7000
-M = 34  # room around the note for its own shadow (Skyshot's)
-TEXT_SLACK = 6  # room for the text's own rounding on a scaled screen
+M = D.METRIC['field']  # room around the note for its own shadow (Skyshot's)
+TEXT_SLACK = D.METRIC['inset']  # room for the text's own rounding on a scaled screen
 EDGE = TOKENS["note_result_card"]["inset"]  # 18: from the work area's bottom-right corner (as Skyshot's card)
-LEFT = 12  # the tile's distance from the note's left edge
-BUTTON_H = 30
+LEFT = D.SPACE['m']  # the tile's distance from the note's left edge
+BUTTON_H = D.METRIC['list_row']
 SWIPE = 48  # a swipe to the right this far dismisses the note
 GONE_MS = 50  # a note taken away: Windows draws the screen without it before the next window's snapshot
 LINGER_MS = 1500  # after the pointer leaves the note, it stays this much longer
@@ -335,9 +336,9 @@ class ToastCard(QWidget):
         for i in range(steps, 0, -1):
             g = i * float(step)
             a = max(1, round(_SHADOW["shadow_max_alpha"] * (1 - i / (steps + 1)) ** 2))
-            p.setBrush(QColor(0, 0, 0, a))
+            p.setBrush(QColor(*D.LAYER['black'][:3], a))
             p.drawRoundedRect(r.adjusted(-g, -g + dy, g, g + dy), RADIUS + g, RADIUS + g)
-        p.setPen(QPen(QColor(0, 0, 0, _SHADOW["hairline_alpha"] if light else _SHADOW["contact_line_alpha"]), 1))
+        p.setPen(QPen(QColor(*D.LAYER['black'][:3], _SHADOW['hairline_alpha'] if light else _SHADOW['contact_line_alpha']), 1))
         p.setBrush(Qt.NoBrush)
         p.drawRoundedRect(r.adjusted(-1, -1, 1, 1), RADIUS + 1, RADIUS + 1)
         card = QPainterPath()
@@ -357,7 +358,7 @@ class ToastCard(QWidget):
         p.restore()
         # one hairline that follows the corners
         hair = _SHADOW["hairline_alpha"]
-        p.setPen(QPen(QColor(0, 0, 0, hair) if light else QColor(255, 255, 255, hair), 1))
+        p.setPen(QPen(QColor(*D.LAYER['black'][:3], hair) if light else QColor(*D.LAYER['white_20'][:3], hair), 1))
         p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), RADIUS - 0.5, RADIUS - 0.5)
         self._paint_lead(p, r)
         self._paint_text(p, r)

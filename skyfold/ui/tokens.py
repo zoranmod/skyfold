@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-VERSION = "0.4.0"  # the tokens version this code was written for (a new copy is a deliberate change)
+VERSION = "0.5.3"  # the tokens version this code was written for (a new copy is a deliberate change)
 
 _FILE = Path(__file__).with_name("sky-tokens.json")
 
@@ -28,6 +28,28 @@ _THEMES: dict[str, dict[str, str]] = {k: _strip(v) for k, v in _strip(TOKENS["th
 # Skyfold's service colours (Photos, Drive, Notes, Bookmarks), by palette kind.
 HUES: dict[str, dict[str, str]] = {k: _strip(v) for k, v in _strip(TOKENS["hues"]).items()}
 
+QT = TOKENS["qt"]
+SIZE = TOKENS["size"]
+INK = QT["skyfold"]
+LAYER = QT["overlays"]
+METRIC = QT["metrics"]
+PX = {**QT["type_px"], **{key: value["size"] for key, value in _strip(TOKENS["type"]).items()
+                          if isinstance(value, dict) and "size" in value}}
+PT = QT["type_pt"]
+FONT = {key: [face for face in faces if face not in ("system-ui", "sans-serif", "ui-monospace", "monospace")]
+        for key, faces in _strip(TOKENS["font"]).items()}
+FONT["symbol"] = QT["symbol"]
+
+
+def stack(role: str, double: bool = False) -> str:
+    quote = '"' if double else "'"
+    return ",".join(quote + face + quote for face in FONT[role])
+
+
+def css_layer(name: str) -> str:
+    return "rgba(" + ", ".join(map(str, LAYER[name])) + ")"
+
+
 # Keys only Skyfold has. c_photos / c_drive / c_other: the three parts of the iCloud storage bar (in
 # Light and Dark the service hues; OLED keeps its system colours; Stealth three greys). focus: the
 # focus colour of Skyfold's own controls.
@@ -36,10 +58,10 @@ APP_ONLY: dict[str, dict[str, str]] = {
               "c_other": HUES["light"]["amber"], "focus": _THEMES["light"]["accent"]},
     "dark": {"c_photos": HUES["dark"]["pink"], "c_drive": HUES["dark"]["blue"],
              "c_other": HUES["dark"]["amber"], "focus": _THEMES["dark"]["focus_ring"]},
-    "oled": {"c_photos": "#ff375f", "c_drive": _THEMES["oled"]["accent"], "c_other": HUES["oled"]["amber"],
+    "oled": {"c_photos": INK['oled_photos'], "c_drive": _THEMES["oled"]["accent"], "c_other": HUES["oled"]["amber"],
              "focus": _THEMES["oled"]["focus_ring"]},
-    "stealth": {"c_photos": "#d0d1d4", "c_drive": "#8f9196", "c_other": "#5c5e63", "focus": "#e8e9eb"},
-    "oled_stealth": {"c_photos": "#d0d1d4", "c_drive": "#8f9196", "c_other": "#5c5e63", "focus": "#e8e9eb"},
+    "stealth": {"c_photos": INK['storage_photos'], "c_drive": INK['storage_drive'], "c_other": INK['storage_other'], "focus": INK['mono_focus']},
+    "oled_stealth": {"c_photos": INK['storage_photos'], "c_drive": INK['storage_drive'], "c_other": INK['storage_other'], "focus": INK['mono_focus']},
 }
 
 

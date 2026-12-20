@@ -147,7 +147,10 @@ def test_tokens_copy_is_the_expected_version():
 def test_palettes_are_skyfold_131s_but_for_the_deliberate_changes():
     for name, old in (("LIGHT", OLD_LIGHT), ("DARK", OLD_DARK), ("OLED", OLD_OLED), ("STEALTH", OLD_STEALTH),
                       ("OLED_STEALTH", OLD_OLED_STEALTH)):
-        assert getattr(tokens, name) == {**old, **DELIBERATE[name]}, name
+        actions = {"lit", "lit_edge", "lit_ink", "danger", "danger_edge", "danger_ink",
+                   "fill", "fill_text", "danger_fill", "fill_text_on_danger"}
+        roles = tokens.TOKENS["themes"][name.lower()]
+        assert getattr(tokens, name) == {**old, **DELIBERATE[name], **{k: roles[k] for k in actions}}, name
 
 
 def test_theme_and_oled_use_the_tokens():

@@ -6,6 +6,7 @@ from PySide6.QtCore import QEvent, QObject, QPointF, Qt
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen, QTransform
 from PySide6.QtWidgets import QAbstractButton, QHBoxLayout, QLineEdit, QStyle, QStyleOption, QWidget
 
+from . import tokens as D
 from .backdrop import glass_colours, native_window
 from .dialogs import _Dialog
 from .panel_parts import SoftCard
@@ -17,8 +18,8 @@ from .window_chrome import OwnTitleBar
 
 def count_font(base: QFont) -> QFont:
     font = QFont(base)
-    font.setFamilies(["Cascadia Mono", "Consolas"])
-    font.setPixelSize(12)
+    font.setFamilies(D.FONT["mono"])
+    font.setPixelSize(D.PX['caption'])
     return font
 
 
@@ -69,7 +70,7 @@ class LibraryDialog(OwnTitleBar, _Dialog):
             # A translucent top-level dialog does not automatically draw its styled background.
             # Even a gap between children must receive pointer events on Windows.
             p = QPainter(self)
-            p.fillRect(self.rect(), QColor(0, 0, 0, 1))
+            p.fillRect(self.rect(), QColor(*D.LAYER['black_1']))
             option = QStyleOption()
             option.initFrom(self)
             self.style().drawPrimitive(QStyle.PE_Widget, option, p, self)
@@ -104,7 +105,7 @@ class _ClearButton(QAbstractButton):
     """The search field's clear button: a thin "×" in the app's line icons, quiet at rest, the text's
     colour on a soft round layer under the mouse."""
 
-    SIZE = 22
+    SIZE = D.METRIC['mini_action']
 
     def __init__(self, palette: dict) -> None:
         super().__init__()
@@ -143,7 +144,7 @@ class _ClearButton(QAbstractButton):
             layer.setAlpha(28 if not self.isDown() else 40)
             p.setPen(Qt.NoPen)
             p.setBrush(layer)
-            p.drawRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), 5, 5)
+            p.drawRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), D.METRIC['compact_pad'], D.METRIC['compact_pad'])
         dpr = max(1.0, self.devicePixelRatioF())
         pm = pixmap("close", self.c["text"] if hot else self.c["muted"], 16, dpr, stroke=1.6)
         p.drawPixmap(int((self.width() - 16) / 2), int((self.height() - 16) / 2), pm)
@@ -158,8 +159,8 @@ class SearchField(SoftCard):
         self.edit = edit
         self.icon = IconLabel("search", palette, size=16)
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(10, 1, 8, 1)
-        layout.setSpacing(8)
+        layout.setContentsMargins(D.METRIC['gutter'], D.METRIC['hairline'], D.SPACE['s'], D.METRIC['hairline'])
+        layout.setSpacing(D.SPACE['s'])
         layout.addWidget(self.icon)
         layout.addWidget(edit, 1)
         # The clear button is the app's own, in the row with the magnifier and the text, so it sits
@@ -173,7 +174,7 @@ class SearchField(SoftCard):
             layout.addWidget(self.clear_button, 0, Qt.AlignVCenter)
             edit.textChanged.connect(lambda text: self.clear_button.setVisible(bool(text)))
             self.clear_button.setVisible(bool(edit.text()))
-        self.setFixedHeight(34)
+        self.setFixedHeight(D.METRIC['field'])
         self.setFocusProxy(edit)
         edit.installEventFilter(self)
         self.apply_palette(palette)
@@ -290,7 +291,7 @@ class _Corner(QWidget):
                * QTransform.fromScale((right - left + dpr) / box.width(), (bottom - top + dpr) / box.height())
                * QTransform.fromTranslate(left - half, top - half))
         edge = fit.map(card)
-        solid = QColor(0, 0, 0)
+        solid = QColor(*D.LAYER['black'])
         cut, q = canvas()
         q.fillRect(cut.rect(), solid)
         q.setCompositionMode(QPainter.CompositionMode_DestinationOut)

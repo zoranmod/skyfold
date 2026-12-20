@@ -24,15 +24,16 @@ from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QFontMetricsF, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QAbstractButton, QHBoxLayout, QSizePolicy, QWidget
 
+from . import tokens as D
 from ..i18n import t
 from .backdrop import native_window
 
 TITLE_HEIGHT = 32  # Windows 11's title bar and caption buttons (46 x 32 at 100 %)
 BUTTON_WIDTH = 46  # (the hit area, as Windows' own: Snap Layouts appear over the maximize button)
-TILE = 26  # the lit tile drawn in it under the pointer (Skyshot's glowing tile)
-LIT_BLUE = "#4a90ff"  # Skyshot's lit colour
-LIT_RED = "#ff453a"  # and its red, for close
-CLOSE_RED = "#C42B1C"  # Windows 11's close button under the pointer
+TILE = D.METRIC['caption']  # the lit tile drawn in it under the pointer (Skyshot's glowing tile)
+LIT_BLUE = D.INK['lit']  # Skyshot's lit colour
+LIT_RED = D.INK['danger']  # and its red, for close
+CLOSE_RED = D.INK['close']  # Windows 11's close button under the pointer
 ICON_LEFT, TEXT_LEFT = 19, 46  # in line with the sidebar's icons and names
 
 # Windows' messages and hit-test codes
@@ -51,7 +52,7 @@ HTTOP, HTTOPLEFT, HTTOPRIGHT = 12, 13, 14
 WS_CAPTION, WS_THICKFRAME = 0x00C00000, 0x00040000
 
 _GLYPHS = {"min": "", "max": "", "restore": "", "close": ""}
-_ICON_FONTS = ("Segoe Fluent Icons", "Segoe MDL2 Assets")
+_ICON_FONTS = D.FONT["icons"]
 
 
 # --- what lies where (plain arithmetic: the same at every scaling) ----------------------------------
@@ -97,7 +98,7 @@ def _icon_font() -> QFont | None:
     for family in _ICON_FONTS:
         if QFontDatabase.hasFamily(family):
             font = QFont(family)
-            font.setPixelSize(10)
+            font.setPixelSize(D.PX['tiny'])
             font.setStyleStrategy(QFont.NoFontMerging)
             return font
     return None
@@ -166,11 +167,11 @@ class CaptionButton(QAbstractButton):
         danger = self.kind == "close"
         colour = QColor(LIT_RED if danger else LIT_BLUE)
         if not self._dark():
-            return colour, QColor(colour), QColor("#b3261e" if danger else "#0d5be0"), 0.7
-        return colour, QColor("#ff8a80" if danger else "#97c0ff"), QColor("#ffffff"), 1.0
+            return colour, QColor(colour), QColor(D.INK['light_close'] if danger else D.INK['light_sign']), 0.7
+        return colour, QColor(D.INK['danger_edge'] if danger else D.INK['lit_edge']), QColor(D.INK['paper']), 1.0
 
     def _dark(self) -> bool:
-        return QColor(self.c.get("bg", "#202020")).lightness() < 128
+        return QColor(self.c.get("bg", D.INK['dark_base'])).lightness() < 128
 
     def colours(self) -> tuple[QColor | None, QColor]:
         """(the lit tile's colour or None at rest, the sign's colour) as the button is now."""
@@ -180,7 +181,7 @@ class CaptionButton(QAbstractButton):
             if self.pressed():
                 sign.setAlphaF(0.8)
             return colour, sign
-        sign = QColor(c.get("muted", c.get("text", "#9aa0a6")))  # at rest: the quiet sign, as Skyshot's ×
+        sign = QColor(c.get("muted", c.get("text", D.INK['inactive'])))  # at rest: the quiet sign, as Skyshot's ×
         win = self.window()
         if native_window() and not win.isActiveWindow():
             sign.setAlphaF(0.45)  # (a window in the background: quieter still)
@@ -194,7 +195,7 @@ class CaptionButton(QAbstractButton):
         if layer is not None:  # Skyshot's glowing tile: a soft glow, the fill, a lighter edge
             colour, edge, _sign, k = self._lit()
             path = QPainterPath()
-            path.addRoundedRect(tile, 7, 7)
+            path.addRoundedRect(tile, D.SIZE['caption_button_tile_radius'], D.SIZE['caption_button_tile_radius'])
             for width, alpha in ((10, 6), (6, 11), (3, 20)):
                 glow = QColor(colour)
                 glow.setAlpha(alpha)
@@ -207,9 +208,9 @@ class CaptionButton(QAbstractButton):
             p.setBrush(Qt.NoBrush)
             p.drawRoundedRect(tile.adjusted(0.5, 0.5, -0.5, -0.5), 6.5, 6.5)
         if self.hasFocus() and self._keyboard:  # (reached with Tab only: the app's focus ring)
-            p.setPen(QPen(QColor(self.c.get("focus_ring", "#ffffff")), 1.5))
+            p.setPen(QPen(QColor(self.c.get("focus_ring", D.INK['paper'])), 1.5))
             p.setBrush(Qt.NoBrush)
-            p.drawRoundedRect(tile.adjusted(-2, -2, 2, 2), 8, 8)
+            p.drawRoundedRect(tile.adjusted(-2, -2, 2, 2), D.RADIUS['card'], D.RADIUS['card'])
         self._draw_sign(p, sign)
         p.end()
 
@@ -223,9 +224,9 @@ class CaptionButton(QAbstractButton):
         if self.kind == "min":
             p.drawLine(QPointF(cx - 5, cy + 0.5), QPointF(cx + 5, cy + 0.5))
         elif self.kind == "max":
-            p.drawRoundedRect(box, 1.5, 1.5)
+            p.drawRoundedRect(box, D.METRIC['outline'], D.METRIC['outline'])
         elif self.kind == "restore":
-            p.drawRoundedRect(QRectF(box.left(), box.top() + 2, 7, 7), 1.5, 1.5)
+            p.drawRoundedRect(QRectF(box.left(), box.top() + 2, 7, 7), D.METRIC['outline'], D.METRIC['outline'])
             p.drawPolyline([QPointF(box.left() + 2.5, box.top() + 0.5), QPointF(box.right() - 1.5, box.top() + 0.5)])
             p.drawPolyline([QPointF(box.right() - 0.5, box.top() + 1.5), QPointF(box.right() - 0.5, box.bottom() - 2.5)])
             p.drawArc(QRectF(box.right() - 3.5, box.top() + 0.5, 3, 3), 0, 90 * 16)
@@ -310,7 +311,7 @@ class TitleBar(QWidget):
         return "caption"
 
     def text_colour(self) -> QColor:
-        colour = QColor(self.c.get("text", "#ffffff"))
+        colour = QColor(self.c.get("text", D.INK['paper']))
         if native_window() and not self.window().isActiveWindow():
             colour.setAlphaF(0.45)
         return colour
@@ -323,8 +324,8 @@ class TitleBar(QWidget):
         p.setRenderHint(QPainter.SmoothPixmapTransform)
         app_icon().paint(p, self.icon_rect())
         font = QFont(self.font())
-        font.setFamilies(["Segoe UI Variable Text", "Segoe UI"])
-        font.setPixelSize(12)
+        font.setFamilies(D.FONT["text"])
+        font.setPixelSize(D.PX['caption'])
         p.setFont(font)
         p.setPen(self.text_colour())
         room = max(0, self.min_button.x() - 8 - TEXT_LEFT)

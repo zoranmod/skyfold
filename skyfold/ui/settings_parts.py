@@ -8,6 +8,7 @@ from PySide6.QtCore import QEvent, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPalette
 from PySide6.QtWidgets import QLabel, QSizePolicy, QStyle, QStyledItemDelegate, QWidget
 
+from . import tokens as D
 from .panel_parts import SoftCard
 
 
@@ -65,24 +66,24 @@ class Avatar(QWidget):
         from . import icons
 
         g = QLinearGradient(r.topLeft(), r.bottomRight())
-        g.setColorAt(0, QColor("#d9dadd" if icons.LOGO_MONO else "#6fa8ff"))  # (greys in Stealth)
-        g.setColorAt(1, QColor("#8f9196" if icons.LOGO_MONO else "#b6a3ff"))
+        g.setColorAt(0, QColor(D.INK['avatar_mono'] if icons.LOGO_MONO else D.INK['avatar_start']))  # (greys in Stealth)
+        g.setColorAt(1, QColor(D.INK['storage_drive'] if icons.LOGO_MONO else D.INK['avatar_end']))
         p.setPen(Qt.NoPen)
         p.setBrush(g)
         p.drawEllipse(r)
         f = QFont(self.font())
-        f.setFamilies(["Segoe UI Variable Display", "Segoe UI"])
+        f.setFamilies(D.FONT["display"])
         f.setPixelSize(int(self.height() * 0.4))
         f.setWeight(QFont.Bold)
         p.setFont(f)
-        p.setPen(QColor("#0b1220"))
+        p.setPen(QColor(D.INK['avatar_ink']))
         p.drawText(r, Qt.AlignCenter, self.letter)
 
 
 class NavDelegate(QStyledItemDelegate):
     """The sidebar of a window: 36 px rows, and a short accent bar beside the page you are on."""
 
-    HEIGHT = 36
+    HEIGHT = D.METRIC['tab']
 
     def __init__(self, owner) -> None:
         super().__init__(owner)
@@ -100,7 +101,7 @@ class NavDelegate(QStyledItemDelegate):
             r = option.rect
             painter.setPen(Qt.NoPen)
             painter.setBrush(QColor(self.owner.c["accent"]))
-            painter.drawRoundedRect(QRectF(r.left() + 0.5, r.top() + 11, 3, r.height() - 22), 1.5, 1.5)
+            painter.drawRoundedRect(QRectF(r.left() + 0.5, r.top() + 11, 3, r.height() - 22), D.METRIC['outline'], D.METRIC['outline'])
             painter.restore()
 
 
@@ -131,7 +132,7 @@ class ElidedLabel(QLabel):
         self.setToolTip(plain_tip(text) if clipped else "")
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802
-        return QSize(60, super().minimumSizeHint().height())
+        return QSize(D.METRIC['large_media'], super().minimumSizeHint().height())
 
     def sizeHint(self) -> QSize:  # noqa: N802
         s = super().sizeHint()
@@ -221,7 +222,7 @@ class ClickCard(SoftCard):
             p.setRenderHint(QPainter.Antialiasing)
             p.setPen(QPen(self.palette().color(QPalette.Highlight), 2))
             p.setBrush(Qt.NoBrush)
-            p.drawRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), 7, 7)
+            p.drawRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), D.SIZE['caption_button_tile_radius'], D.SIZE['caption_button_tile_radius'])
 
 
 __all__ = ["Avatar", "ClickCard", "ElidedLabel", "IconLabel", "NavDelegate", "pressable"]
@@ -359,8 +360,8 @@ class SettingsTabs(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         # the darker strip (Skyshot: black at 30/255 under the column) and a hairline at its right edge
-        p.fillRect(self.rect(), QColor(0, 0, 0, 14 if light else 30))
-        p.fillRect(QRectF(self.width() - 1, 0, 1, self.height()), QColor(0, 0, 0, 20) if light else QColor(255, 255, 255, 20))
+        p.fillRect(self.rect(), QColor(*D.LAYER['black'][:3], 14 if light else 30))
+        p.fillRect(QRectF(self.width() - 1, 0, 1, self.height()), QColor(*D.LAYER['black_20']) if light else QColor(*D.LAYER['white_20']))
         p.save()
         p.translate(18, 16)
         draw_logo(p, self.logo)
@@ -390,7 +391,7 @@ class SettingsTabs(QWidget):
                 p.drawRoundedRect(r, radius, radius)
             elif i == self.hover:
                 p.setPen(Qt.NoPen)
-                p.setBrush(QColor(0, 0, 0, 14) if light else QColor(255, 255, 255, 22))
+                p.setBrush(QColor(*D.LAYER['black_14']) if light else QColor(*D.LAYER['white_22']))
                 p.drawRoundedRect(r, radius, radius)
             ink = QColor(c["accent_text"] if chosen else c["text"])
             # a service's tab carries its colour, as in the tray menu and the panel (the chosen tab keeps
@@ -398,7 +399,7 @@ class SettingsTabs(QWidget):
             from .theme import service_color
 
             rest = service_color(c, glyph_name) or c["muted"]
-            icon = glyph(glyph_name, ink.name() if chosen else rest, 17)
+            icon = glyph(glyph_name, ink.name() if chosen else rest, D.METRIC['tab_glyph'])
             icon.paint(p, int(r.left() + 12), int(r.center().y() - 8.5), 17, 17)
             p.setFont(body)
             p.setPen(ink)

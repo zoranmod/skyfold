@@ -8,17 +8,20 @@ from PySide6.QtCore import QPointF, QRect, QRectF, Qt
 from PySide6.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPainterPath, QPainterPathStroker, QPen, \
     QPixmap, QPolygonF
 
+from . import tokens as D
+
 STATE_COLORS = {
-    "idle": "#16a34a",
-    "syncing": "#2563eb",
-    "paused": "#b45309",
-    "offline": "#64748b",
-    "note": "#64748b",  # idle, but the pass ended for a reason (stopped, uploads waiting): neutral, not green
-    "error": "#dc2626",
-    "auth": "#dc2626",
-    "setup": "#b45309",
-    "attention": "#b45309",  # all synced, but a large deletion waits for the user's OK
+    "idle": D.INK['ok'],
+    "syncing": D.INK['active'],
+    "paused": D.INK['warning'],
+    "offline": D.INK['neutral'],
+    "note": D.INK['neutral'],  # idle, but the pass ended for a reason (stopped, uploads waiting): neutral, not green
+    "error": D.INK['error'],
+    "auth": D.INK['error'],
+    "setup": D.INK['warning'],
+    "attention": D.INK['warning'],  # all synced, but a large deletion waits for the user's OK
 }
+
 
 
 LOGO_MONO = False  # Stealth: the logo in the family's mono grey (set by theme.stylesheet)

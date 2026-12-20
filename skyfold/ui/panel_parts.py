@@ -9,6 +9,7 @@ from PySide6.QtCore import Property, QEvent, QObject, QRectF, QSize, Qt, Signal,
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QImage, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QFrame, QLabel, QScrollArea, QSizePolicy, QToolButton, QWidget
 
+from . import tokens as D
 from .icons import draw_logo, glyph
 
 PHOTO_EXT = {".jpg", ".jpeg", ".heic", ".heif", ".png", ".gif", ".webp", ".tif", ".tiff", ".dng", ".mov", ".mp4",
@@ -85,12 +86,12 @@ class StateBadge(QWidget):
             p.setPen(QPen(QColor(self.c["accent"]), w, Qt.SolidLine, Qt.RoundCap))
             if self.fraction is None:  # amount not known yet: a quarter arc that turns
                 p.drawArc(r, int((90 - self.angle) * 16), -90 * 16)
-                glyph("sync", self.c["accent_fg"], 18).paint(p, int(s / 2 - 9), int(s / 2 - 9), 18, 18)
+                glyph("sync", self.c["accent_fg"], D.METRIC['lead']).paint(p, int(s / 2 - 9), int(s / 2 - 9), 18, 18)
             else:
                 p.drawArc(r, 90 * 16, -int(360 * 16 * max(0.0, min(1.0, self.fraction))))
                 f = QFont(p.font())
-                f.setFamilies(["Cascadia Mono", "Cascadia Code", "Consolas"])
-                f.setPixelSize(11)
+                f.setFamilies(D.FONT["mono"])
+                f.setPixelSize(D.PX['hint'])
                 f.setWeight(QFont.DemiBold)
                 p.setFont(f)
                 p.setPen(QColor(self.c["text"]))
@@ -391,9 +392,9 @@ class SoftCard(QFrame):
     def __init__(self, radius: float = 8.0) -> None:
         super().__init__()
         self.radius = radius
-        self._fill = QColor(0, 0, 0, 0)
-        self._stroke = QColor(0, 0, 0, 0)
-        self._shade = QColor(0, 0, 0, 0)
+        self._fill = QColor(*D.LAYER['black_0'])
+        self._stroke = QColor(*D.LAYER['black_0'])
+        self._shade = QColor(*D.LAYER['black_0'])
 
     def _get_fill(self) -> QColor:
         return self._fill

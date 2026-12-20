@@ -7,20 +7,21 @@ from PySide6.QtCore import QEvent, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QHBoxLayout, QPushButton, QWidget
 
+from . import tokens as D
 from ..i18n import t
 
 # Photos' own style sheet says the same for its buttons; a window that only has the size bar adds this
 # (a style sheet's button padding, border and minimum height would otherwise win over the bar's own)
 PILL_SHEET = ("QPushButton#PhotoPillButton {background:transparent;border:none;padding:0;min-height:0;"
-              "font-size:13px;font-weight:600}")
+              f"font-size:{D.PX['label']}px;font-weight:600}}")
 
 
 def _is_light(c: dict) -> bool:
     return QColor(c["bg"]).lightness() > 128
 
 
-def _qc(r: int, g: int, b: int, a: float = 1.0) -> QColor:
-    c = QColor(r, g, b)
+def _qc(role: str, a: float = 1.0) -> QColor:
+    c = QColor(*D.QT["library_rgb"][role])
     c.setAlphaF(a)
     return c
 
@@ -41,21 +42,21 @@ def _tokens(c: dict, glass: bool) -> dict:
     text = QColor(c["text"])
     oled_solid = not light and QColor(c["bg"]).lightness() < 8 and not glass  # OLED without the material
     if light:
-        t = {"mica": _qc(244, 245, 248, .84), "solid": _qc(244, 245, 248), "layer": _qc(255, 255, 255, .72),
-             "layer2": _qc(255, 255, 255, .92), "hover": _qc(0, 0, 0, .04), "stroke": _qc(0, 0, 0, .06),
-             "stroke2": _qc(0, 0, 0, .11), "shadow1": _qc(0, 0, 0, .07), "shadow2": _qc(20, 30, 60, .13),
+        t = {"mica": _qc("light", .84), "solid": _qc("light"), "layer": _qc("paper", .72),
+             "layer2": _qc("paper", .92), "hover": _qc("shadow", .04), "stroke": _qc("shadow", .06),
+             "stroke2": _qc("shadow", .11), "shadow1": _qc("shadow", .07), "shadow2": _qc("cool_shadow", .13),
              # small counts and labels: the theme's quiet-text role, 5.2:1 on the light material (the
              # text at 52 % gave 3.4:1; design review, finding 26)
              "text2": _alpha(text, .72), "text3": QColor(c.get("muted2", c["muted"]))}
     else:
-        solid = QColor(c["surface"]) if oled_solid else _qc(30, 33, 39)
-        t = {"mica": _alpha(solid, .84), "solid": solid, "layer": _qc(255, 255, 255, .045),
-             "layer2": _qc(255, 255, 255, .08), "hover": _qc(255, 255, 255, .09), "stroke": _qc(255, 255, 255, .07),
-             "stroke2": _qc(255, 255, 255, .12), "shadow1": _qc(0, 0, 0, .3), "shadow2": _qc(0, 0, 0, .35),
+        solid = QColor(c["surface"]) if oled_solid else _qc("dark")
+        t = {"mica": _alpha(solid, .84), "solid": solid, "layer": _qc("paper", .045),
+             "layer2": _qc("paper", .08), "hover": _qc("paper", .09), "stroke": _qc("paper", .07),
+             "stroke2": _qc("paper", .12), "shadow1": _qc("shadow", .3), "shadow2": _qc("shadow", .35),
              "text2": _alpha(text, .74), "text3": _alpha(text, .52)}
     t["text"] = text
     # the chosen segment: the solid material (dark); on the light one plain white, or it would vanish
-    t["chosen"] = QColor("#ffffff") if light else t["solid"]
+    t["chosen"] = QColor(D.INK['paper']) if light else t["solid"]
     t["accent"] = QColor(c["accent"])
     t["accent_soft"] = _alpha(c["accent"], .16 if not light else .10)
     t["focus"] = QColor(c["focus_ring"])
@@ -81,7 +82,7 @@ def _ui(w: QWidget) -> dict:
     return u
 
 
-def _round(p: QPainter, r: QRectF, fill, ring=None, radius: float = 8) -> None:
+def _round(p: QPainter, r: QRectF, fill, ring=None, radius: float = D.RADIUS["card"]) -> None:
     """A smooth rounded shape (Qt's style sheets draw these corners without anti-aliasing)."""
     p.setRenderHint(QPainter.Antialiasing)
     rad = min(radius, r.width() / 2, r.height() / 2)
@@ -157,7 +158,7 @@ class _Pill(QWidget):
     """The floating bars (Years / Months / All Photos, − +, the selection bar): see-through, a hairline
     and a soft shadow (drawn by its _Shadow), as in the design."""
 
-    RADIUS = 10
+    RADIUS = D.RADIUS['brand_tile']
 
     def __init__(self, parent: QWidget) -> None:
         super().__init__(parent)
@@ -182,7 +183,7 @@ class _PillButton(QPushButton):
         self.setCursor(Qt.PointingHandCursor)
         self.setAttribute(Qt.WA_Hover)
         f = self.font()
-        f.setPixelSize(13)
+        f.setPixelSize(D.PX['label'])
         f.setWeight(QFont.DemiBold)
         self.setFont(f)
 
@@ -195,7 +196,7 @@ class _PillButton(QPushButton):
 
     def sizeHint(self) -> QSize:  # noqa: N802
         fm = QFontMetricsF(self._font())
-        return QSize(int(fm.horizontalAdvance(self.text()) + 26.5), 28)
+        return QSize(int(fm.horizontalAdvance(self.text()) + 26.5), D.METRIC['compact_row'])
 
     def focusInEvent(self, e) -> None:  # noqa: N802
         self._by_keys = e.reason() in (Qt.TabFocusReason, Qt.BacktabFocusReason, Qt.ShortcutFocusReason)
@@ -210,22 +211,22 @@ class _PillButton(QPushButton):
         p.setRenderHint(QPainter.Antialiasing)  # (the focus ring too, on a pill with no layer under it)
         r = QRectF(self.rect())
         if self.danger:
-            _round(p, r, QColor("#d13438" if self.underMouse() else "#c42b1c"), None, 7)
+            _round(p, r, QColor(D.INK['close_hot'] if self.underMouse() else D.INK['close']), None, D.SIZE['caption_button_tile_radius'])
         elif self.isChecked():  # the chosen view: the solid material, raised a little
             p.setRenderHint(QPainter.Antialiasing)
             p.setPen(Qt.NoPen)
             p.setBrush(u["shadow1"])
-            p.drawRoundedRect(r.adjusted(0, 1, 0, 1), 7, 7)
-            _round(p, r, u["chosen"], None, 7)
+            p.drawRoundedRect(r.adjusted(0, 1, 0, 1), D.SIZE['caption_button_tile_radius'], D.SIZE['caption_button_tile_radius'])
+            _round(p, r, u["chosen"], None, D.SIZE['caption_button_tile_radius'])
         elif not self.isEnabled():  # (the end of the range: nothing under the pointer, the sign faint)
             pass
         elif self.underMouse() or self.isDown():
-            _round(p, r, u["hover"], None, 7)
+            _round(p, r, u["hover"], None, D.SIZE['caption_button_tile_radius'])
         if self.hasFocus() and (self._by_keys or getattr(self.window(), "keyboard_used", False)):
             p.setPen(QPen(u["focus"], 1.5))
             p.setBrush(Qt.NoBrush)
-            p.drawRoundedRect(r.adjusted(1, 1, -1, -1), 6, 6)
-        p.setPen(QColor("#ffffff") if self.danger else _alpha(u["text"], .30) if not self.isEnabled()
+            p.drawRoundedRect(r.adjusted(1, 1, -1, -1), D.RADIUS['control'], D.RADIUS['control'])
+        p.setPen(QColor(D.INK['paper']) if self.danger else _alpha(u["text"], .30) if not self.isEnabled()
                  else u["text"] if self.isChecked() or self.underMouse() else u["text2"])
         p.setFont(self._font())
         p.drawText(self.rect(), Qt.AlignCenter, self.text())
@@ -246,13 +247,13 @@ class ZoomPill(_Pill):
     def __init__(self, parent: QWidget, smaller: str, larger: str) -> None:
         super().__init__(parent)
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(4, 4, 4, 4)
+        lay.setContentsMargins(D.SPACE['xs'], D.SPACE['xs'], D.SPACE['xs'], D.SPACE['xs'])
         lay.setSpacing(0)
         self.minus = _PillButton("−")
         self.percent = _PillButton("100%", number=True)
         self.plus = _PillButton("+")
         for button, name, keys in ((self.minus, smaller, "Ctrl −"), (self.plus, larger, "Ctrl +")):
-            button.setFixedWidth(30)
+            button.setFixedWidth(D.METRIC['list_row'])
             button.setAccessibleName(name)
             button.setToolTip(f"{name} ({keys})")
         # as wide as its widest text ("240%"), so − and + never move under the pointer

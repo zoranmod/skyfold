@@ -40,6 +40,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from . import tokens as D
 from .. import auth, store
 from ..config import (APP_IN_CLOUD, APP_NAME, FOLDER_STRUCTURES, PRIVATE_DIR, VERSION, Settings,
                       bookmarks_folder_error, check_photos_dir, default_photos_dir, folders_overlap, starts_with_windows)
@@ -179,7 +180,7 @@ class _ReleaseNotes(QTextBrowser):
         self.setStyleSheet("QTextBrowser { background: transparent; border: none; }")
         self.viewport().setAutoFillBackground(False)
         doc = self.document()
-        doc.setDocumentMargin(12)
+        doc.setDocumentMargin(D.SPACE['m'])
         cur = QTextCursor(doc)
         cur.beginEditBlock()
         block = doc.begin()
@@ -195,20 +196,20 @@ class _ReleaseNotes(QTextBrowser):
             bf.setLineHeight(130 if level else 145, 1)  # (1: proportional height)
             if level:
                 bf.setTopMargin(0 if first else 14)
-                bf.setBottomMargin(4)
+                bf.setBottomMargin(D.SPACE['xs'])
             else:
-                bf.setBottomMargin(4)
+                bf.setBottomMargin(D.SPACE['xs'])
             c1 = QTextCursor(block)
             c1.mergeBlockFormat(bf)
             c1.movePosition(QTextCursor.EndOfBlock, QTextCursor.KeepAnchor)
             cf = QTextCharFormat()
             if level:
-                cf.setFontFamilies(["Segoe UI Variable Display", "Segoe UI"])
+                cf.setFontFamilies(D.FONT["display"])
                 cf.setFontPointSize({1: 15, 2: 12}.get(level, 11.25))  # 20 / 16 / 15 px
                 cf.setFontWeight(QFont.DemiBold)
                 cf.setProperty(QTextCharFormat.FontSizeAdjustment, 0)
             else:
-                cf.setFontPointSize(10.5)  # 14 px
+                cf.setFontPointSize(D.PT['body'])  # 14 px
             c1.mergeCharFormat(cf)
             first = False
             block = block.next()
@@ -328,7 +329,7 @@ class _Dialog(QDialog):
                 self.setAttribute(Qt.WA_TranslucentBackground)
 
     def _dark(self) -> bool:
-        return QColor(getattr(self, "c", {}).get("bg", "#202020")).lightness() < 128
+        return QColor(getattr(self, "c", {}).get("bg", D.INK['dark_base'])).lightness() < 128
 
     def _material(self) -> None:
         from .backdrop import apply_backdrop
@@ -351,18 +352,18 @@ class _Dialog(QDialog):
 
         dark = self._dark()
         g = glass_colours(self.c, dark)
-        sel = "rgba(255, 255, 255, 22)" if dark else "rgba(255, 255, 255, 235)"
-        hot = "rgba(255, 255, 255, 24)" if dark else "rgba(255, 255, 255, 235)"
+        sel = D.css_layer('white_22') if dark else D.css_layer('white_235')
+        hot = D.css_layer('white_24') if dark else D.css_layer('white_235')
         sheet = (
             "QDialog#Root, QWidget#Root, QWidget#NavPane, QStackedWidget, QScrollArea, QScrollArea > QWidget,"
             " QScrollArea > QWidget > QWidget { background: transparent; }"
-            f"QWidget#Footer {{ background: {g['foot']}; border-top: 1px solid {g['stroke']}; }}"
+            f"QWidget#Footer {{ background: {g['foot']}; border-top: {D.METRIC['hairline']}px solid {g['stroke']}; }}"
             f"QFrame#RowLine {{ background: {g['stroke']}; }}"
             "ClickCard#LinkRow { qproperty-fill: transparent; qproperty-stroke: transparent;"
             " qproperty-shade: transparent; }"
             f"ClickCard#LinkRow[hot=\"true\"] {{ qproperty-fill: {g['hover']}; }}"
             f"QToolButton#CloseX:hover {{ background: {g['hover']}; }}"
-            f"QFrame#Card {{ background: {g['card']}; border: 1px solid {g['stroke']}; }}"
+            f"QFrame#Card {{ background: {g['card']}; border: {D.METRIC['hairline']}px solid {g['stroke']}; }}"
             f"SoftCard {{ qproperty-fill: {g['card']}; qproperty-stroke: {g['stroke']}; qproperty-shade: {g['shade']}; }}"
             f"SoftCard[hot=\"true\"] {{ qproperty-fill: {hot}; }}"
             "QListWidget#Nav { background: transparent; }"
@@ -443,14 +444,14 @@ def _tile_pixmap(icon: str, colour: str, c: dict[str, str], dpr: float = 2.0) ->
     p.setRenderHint(QPainter.Antialiasing)
     if icon == "?":
         f = QFont()
-        f.setFamilies(["Segoe UI Variable Display", "Segoe UI"])
-        f.setPixelSize(22)
+        f.setFamilies(D.FONT["display"])
+        f.setPixelSize(D.PX['headline'])
         f.setWeight(QFont.DemiBold)
         p.setFont(f)
         p.setPen(QColor(colour))
         p.drawText(QRectF(0, 0, size, size), Qt.AlignCenter, "?")
     else:
-        glyph(icon, colour, 26).paint(p, 7, 7, 26, 26)
+        glyph(icon, colour, D.METRIC['caption']).paint(p, 7, 7, 26, 26)
     p.end()
     return pm
 
@@ -508,7 +509,7 @@ class MessageDialog(OwnTitleBar, _Dialog):
     After exec(), answer holds the key of the button that was chosen."""
 
     GLASS = True
-    WIDTH = 440
+    WIDTH = D.METRIC['prompt']
 
     def __init__(self, parent, title: str, text: str, *, heading: str = "", detail: str = "",
                  kind: str = "info", icon: str | None = None, buttons=None, default: str | None = None,
@@ -542,15 +543,15 @@ class MessageDialog(OwnTitleBar, _Dialog):
         outer.setSpacing(0)
         body = QWidget()
         row = QHBoxLayout(body)
-        row.setContentsMargins(24, 22, 24, 20)
-        row.setSpacing(16)
+        row.setContentsMargins(D.SPACE['xl'], D.METRIC['mini_action'], D.SPACE['xl'], D.METRIC['icon'])
+        row.setSpacing(D.SPACE['l'])
         outer.addWidget(body, 1)
         self.tile = QLabel()
-        self.tile.setFixedSize(40, 40)
+        self.tile.setFixedSize(D.METRIC['large_control'], D.METRIC['large_control'])
         row.addWidget(self.tile, 0, Qt.AlignTop)
         # the text beside the tile: one line sits level with the tile's middle, more grow downwards
         side = QWidget()
-        side.setMinimumHeight(40)
+        side.setMinimumHeight(D.METRIC['large_control'])
         col = QVBoxLayout(side)
         col.setContentsMargins(0, 0, 0, 0)
         col.setSpacing(0)
@@ -563,14 +564,14 @@ class MessageDialog(OwnTitleBar, _Dialog):
             col.addWidget(self.heading)
         if detail:
             if heading:
-                col.addSpacing(6)
+                col.addSpacing(D.METRIC['inset'])
             self.detail = _label(_breakable(detail), "MsgDetail", True)
             col.addWidget(self.detail)
         self.items = None
         if items:
             # every item the answer covers, each on a line of its own, scrolled with mouse or keys (a
             # joined line ended in "…" after six names; design review, finding 11)
-            col.addSpacing(6)
+            col.addSpacing(D.METRIC['inset'])
             self.items = QListWidget()
             self.items.setUniformItemSizes(True)
             self.items.addItems(list(items))
@@ -585,7 +586,7 @@ class MessageDialog(OwnTitleBar, _Dialog):
         self.text = _label(_breakable(shown), "MsgText", True)
         self.text.setVisible(bool(text))
         if text and (heading or detail):
-            col.addSpacing(6)
+            col.addSpacing(D.METRIC['inset'])
         col.addWidget(self.text)
         col.addStretch(1)
         for lb in (self.heading, self.detail, self.text):
@@ -600,7 +601,7 @@ class MessageDialog(OwnTitleBar, _Dialog):
         self._styles = styles
         for key, label, style in buttons:
             b = QPushButton(label)
-            b.setMinimumWidth(88)
+            b.setMinimumWidth(D.METRIC['action'])
             b.setCursor(Qt.PointingHandCursor)
             b.setAutoDefault(True)  # Enter presses the button that has the focus, no other
             if style == "primary":
@@ -646,13 +647,13 @@ class MessageDialog(OwnTitleBar, _Dialog):
         self.tile.setPixmap(_tile_pixmap(self._icon_name or icon, c[tone], c, max(2.0, self.devicePixelRatioF())))
         if self.heading is not None:
             self.heading.setStyleSheet(
-                f"QLabel {{ font-family: \"Segoe UI Variable Display\",\"Segoe UI\"; font-size: 13.5pt;"
+                f"QLabel {{ font-family:{D.stack('display')}; font-size: {D.PT['subhead']}pt;"
                 f" font-weight: 600; color: {c['text']}; }}")
         if self.detail is not None:
-            self.detail.setStyleSheet(f"QLabel {{ font-size: 10.5pt; color: {c['text']}; }}")
+            self.detail.setStyleSheet(f"QLabel {{ font-size: {D.PT['body']}pt; color: {c['text']}; }}")
         # under a title the text is the quiet part; alone it is the message itself
         quiet = self.heading is not None or self.detail is not None
-        self.text.setStyleSheet(f"QLabel {{ font-size: 10.5pt; color: {c['muted'] if quiet else c['text']}; }}")
+        self.text.setStyleSheet(f"QLabel {{ font-size: {D.PT['body']}pt; color: {c['muted'] if quiet else c['text']}; }}")
         # The destructive answer (Delete, Sign out) is the normal button with red text and a red layer
         # under the pointer (DESIGN §3), never a red fill: in Stealth the fill was the primary's colour.
         for key, b in self._buttons.items():
@@ -740,7 +741,7 @@ def warn(parent, title: str, text: str, *, heading: str = "", kind: str = "warni
 class Toggle(QCheckBox):
     """Windows 11 style switch drawn by hand (QSS cannot draw the knob)."""
 
-    PAD = 4  # room around the switch for the focus ring, so it is never clipped
+    PAD = D.SPACE['xs']  # room around the switch for the focus ring, so it is never clipped
 
     def __init__(self, text: str, palette: dict[str, str], state: bool = False) -> None:
         super().__init__(text)
@@ -749,7 +750,7 @@ class Toggle(QCheckBox):
         # asked before the switch goes on (by click, Space or a tap); False leaves it off and nothing is
         # saved, since the switch never changed
         self.ask_before_on = None
-        self.setMinimumHeight(30)
+        self.setMinimumHeight(D.METRIC['list_row'])
         self.setAttribute(Qt.WA_Hover)
 
     def nextCheckState(self) -> None:  # noqa: N802
@@ -837,7 +838,7 @@ class Combo(QComboBox):
         super().__init__(parent)
         self.setView(QListView())  # QSS ::item styling works on QListView
         self.setItemDelegate(QStyledItemDelegate())  # Fusion's menu delegate ignores QSS
-        self.setFixedHeight(32)
+        self.setFixedHeight(D.SPACE['xxl'])
         self.setCursor(Qt.PointingHandCursor)
         make_popup_round(self.view().window())
 
@@ -886,7 +887,7 @@ class Spin(QLineEdit):
 
         self.lo, self.hi = lo, hi
         self.setValidator(QIntValidator(lo, hi, self))
-        self.setFixedHeight(32)
+        self.setFixedHeight(D.SPACE['xxl'])
 
     def focusOutEvent(self, e) -> None:  # noqa: N802
         super().focusOutEvent(e)
@@ -918,7 +919,7 @@ def _free_text(folder: str) -> str:
 
 
 def _field(w: QLineEdit) -> QLineEdit:
-    w.setFixedHeight(32)
+    w.setFixedHeight(D.SPACE['xxl'])
     return w
 
 
@@ -974,8 +975,8 @@ class LoginDialog(OwnTitleBar, _Dialog):
         self._scroll.setWidget(self._login_body)
         frame.addWidget(self._scroll, 1)
         outer = QVBoxLayout(self._login_body)
-        outer.setContentsMargins(36, 6, 36, 20)  # (as the first-run steps: the fields as wide as the folder field)
-        outer.setSpacing(14)
+        outer.setContentsMargins(D.METRIC['tab'], D.METRIC['inset'], D.METRIC['tab'], D.METRIC['icon'])  # (as the first-run steps: the fields as wide as the folder field)
+        outer.setSpacing(D.METRIC['glyph'])
 
         self.pages = QStackedWidget()
         outer.addWidget(self.pages)
@@ -984,7 +985,7 @@ class LoginDialog(OwnTitleBar, _Dialog):
         p1 = QWidget()
         l1 = QVBoxLayout(p1)
         l1.setContentsMargins(0, 0, 0, 0)
-        l1.setSpacing(8)
+        l1.setSpacing(D.SPACE['s'])
         self.email = _field(QLineEdit(apple_id))
         self.email.setPlaceholderText(t("Apple ID (email)"))
         self.password = _field(QLineEdit())
@@ -992,7 +993,7 @@ class LoginDialog(OwnTitleBar, _Dialog):
         self.password.setEchoMode(QLineEdit.Password)
         self.password.returnPressed.connect(self._submit_credentials)
         for f in (self.email, self.password):
-            f.setMinimumHeight(36)  # (the design's field height)
+            f.setMinimumHeight(D.METRIC['tab'])  # (the design's field height)
         l1.addWidget(self.email)
         l1.addWidget(self.password)
         note = _label(
@@ -1007,7 +1008,7 @@ class LoginDialog(OwnTitleBar, _Dialog):
         p2 = QWidget()
         l2 = QVBoxLayout(p2)
         l2.setContentsMargins(0, 0, 0, 0)
-        l2.setSpacing(10)
+        l2.setSpacing(D.METRIC['gutter'])
         self.code_info = _label("", "Muted", True)
         self.code_info.setAlignment(Qt.AlignCenter)
         self.code = QLineEdit()
@@ -1017,7 +1018,7 @@ class LoginDialog(OwnTitleBar, _Dialog):
         self.password.setAccessibleName(t("Password"))
         self.code.setMaxLength(7)
         self.code.setAlignment(Qt.AlignCenter)
-        self.code.setStyleSheet("font-size: 20pt; letter-spacing: 8px; padding: 10px;")
+        self.code.setStyleSheet(f"font-size: {D.PT['page']}pt; letter-spacing: {D.SPACE['s']}px; padding: {D.METRIC['gutter']}px;")
         self.code.returnPressed.connect(self._submit_code)
         self.code.textChanged.connect(lambda t: len(t.replace(" ", "")) == 6 and self._submit_code())
         l2.addWidget(self.code_info)
@@ -1039,7 +1040,7 @@ class LoginDialog(OwnTitleBar, _Dialog):
         foot.setObjectName("Footer")
         foot.setAttribute(Qt.WA_StyledBackground, True)
         btns = QHBoxLayout(foot)
-        btns.setContentsMargins(36, 14, 36, 14)
+        btns.setContentsMargins(D.METRIC['tab'], D.METRIC['glyph'], D.METRIC['tab'], D.METRIC['glyph'])
         self.cancel = QPushButton(t("Cancel"))
         self.cancel.setObjectName("Link")
         self.cancel.setCursor(Qt.PointingHandCursor)
@@ -1299,8 +1300,8 @@ class SettingsDialog(_Dialog):
         head.setObjectName("SettingsHead")
         head.setFixedHeight(self.HEADER)
         hl = QHBoxLayout(head)
-        hl.setContentsMargins(20, 8, 12, 0)
-        hl.setSpacing(8)
+        hl.setContentsMargins(D.METRIC['icon'], D.SPACE['s'], D.SPACE['m'], 0)
+        hl.setSpacing(D.SPACE['s'])
         self.tab_title = _label("", "TabTitle")
         hl.addWidget(self.tab_title, 1, Qt.AlignVCenter)
         from .window_chrome import CaptionButton
@@ -1309,7 +1310,7 @@ class SettingsDialog(_Dialog):
         self.close_button = CaptionButton("close", head)
         self.close_button.setObjectName("CloseX")
         self.close_button.apply_palette(palette)
-        self.close_button.setFixedSize(32, 32)
+        self.close_button.setFixedSize(D.SPACE['xxl'], D.SPACE['xxl'])
         self.close_button.setCursor(Qt.PointingHandCursor)
         self.close_button.clicked.connect(self.close)
         hl.addWidget(self.close_button, 0, Qt.AlignVCenter)
@@ -1576,10 +1577,10 @@ class SettingsDialog(_Dialog):
         box = QWidget()
         outer = QVBoxLayout(box)
         outer.setContentsMargins(0, 0, 0, 0)
-        outer.setSpacing(4)
+        outer.setSpacing(D.SPACE['xs'])
         if title:
             lbl = _label(title, "SectionLabel")
-            lbl.setContentsMargins(4, 0, 0, 0)
+            lbl.setContentsMargins(D.SPACE['xs'], 0, 0, 0)
             outer.addWidget(lbl)
         card = SoftCard()
         card.setObjectName("SetCard")
@@ -1595,13 +1596,13 @@ class SettingsDialog(_Dialog):
         if group.count():
             line = QFrame()
             line.setObjectName("RowLine")
-            line.setFixedHeight(1)
+            line.setFixedHeight(D.METRIC['hairline'])
             group.addWidget(line)
         row = QFrame()
         row.setObjectName("SetRow")
         row.setMinimumHeight(min_height)
         lay = QHBoxLayout(row)
-        lay.setContentsMargins(14, 6, 12, 6)
+        lay.setContentsMargins(D.METRIC['glyph'], D.METRIC['inset'], D.SPACE['m'], D.METRIC['inset'])
         lay.setSpacing(CARD_GAP)
         group.addWidget(row)
         return row, lay
@@ -1611,7 +1612,7 @@ class SettingsDialog(_Dialog):
         right. icon: kept for callers (rows have no icons); title/sub: text or a label."""
         row, lay = self._row(group)
         col = QVBoxLayout()
-        col.setSpacing(1)
+        col.setSpacing(D.METRIC['hairline'])
         name = title if isinstance(title, QLabel) else _label(title, "RowLabel", True)
         if not isinstance(title, QLabel):
             name.setObjectName("RowLabel")
@@ -1665,9 +1666,9 @@ class SettingsDialog(_Dialog):
     def _info(self, group, lines, icon: str = "info") -> QFrame:
         """A row of things worth knowing: a few short lines in the quieter text."""
         row, lay = self._row(group)
-        lay.setContentsMargins(14, 10, 12, 10)
+        lay.setContentsMargins(D.METRIC['glyph'], D.METRIC['gutter'], D.SPACE['m'], D.METRIC['gutter'])
         col = QVBoxLayout()
-        col.setSpacing(6)
+        col.setSpacing(D.METRIC['inset'])
         lines = list(lines)
         for line in lines:
             col.addWidget(_label(("•  " + line) if len(lines) > 1 else line, "InfoLine", True))
@@ -1681,7 +1682,7 @@ class SettingsDialog(_Dialog):
         if group.count():
             line = QFrame()
             line.setObjectName("RowLine")
-            line.setFixedHeight(1)
+            line.setFixedHeight(D.METRIC['hairline'])
             group.addWidget(line)
         card = ClickCard()
         card.setObjectName("LinkRow")
@@ -1691,10 +1692,10 @@ class SettingsDialog(_Dialog):
         if sub:
             card.setAccessibleDescription(sub)
         row = QHBoxLayout(card)
-        row.setContentsMargins(14, 6, 12, 6)
+        row.setContentsMargins(D.METRIC['glyph'], D.METRIC['inset'], D.SPACE['m'], D.METRIC['inset'])
         row.setSpacing(CARD_GAP)
         col = QVBoxLayout()
-        col.setSpacing(1)
+        col.setSpacing(D.METRIC['hairline'])
         col.addWidget(_label(title, "RowLabel", True))
         if sub:
             col.addWidget(_label(sub, "RowSub", True))
@@ -1755,7 +1756,7 @@ class SettingsDialog(_Dialog):
             card = SoftCard()
             card.setObjectName("SetCard")
             v = QVBoxLayout(card)
-            v.setContentsMargins(18, 14, 18, 16)
+            v.setContentsMargins(D.METRIC['lead'], D.METRIC['glyph'], D.METRIC['lead'], D.SPACE['l'])
             bar = StorageBar(self.c, large=True)
             bar.set(self.storage.get("used", 0), self.storage["total"], list(self.storage.get("parts", [])))
             v.addWidget(bar)
@@ -2116,14 +2117,14 @@ class SettingsDialog(_Dialog):
         top = QWidget()
         row = QHBoxLayout(top)
         about.addWidget(top)
-        row.setContentsMargins(16, 14, 16, 14)
-        row.setSpacing(16)
+        row.setContentsMargins(D.SPACE['l'], D.METRIC['glyph'], D.SPACE['l'], D.METRIC['glyph'])
+        row.setSpacing(D.SPACE['l'])
         row.addWidget(_logo(44))
         col = QVBoxLayout()
         col.setSpacing(0)
         col.addWidget(_label(APP_NAME, "SetHead"))
         version = _label(t("Version {version}", version=VERSION), "SetSub")
-        version.setFont(_mono_font(12.5))  # (versions in Cascadia Mono)
+        version.setFont(_mono_font(D.PX['small']))  # (versions in Cascadia Mono)
         col.addWidget(version)
         row.addLayout(col, 1)
         check = QPushButton(t("Check for updates"))
@@ -2178,13 +2179,13 @@ class SettingsDialog(_Dialog):
         card = SoftCard()
         card.setObjectName("SetCard")
         outer = QVBoxLayout(card)
-        outer.setContentsMargins(16, 13, 16, 13)
-        outer.setSpacing(10)
+        outer.setContentsMargins(D.SPACE['l'], D.METRIC['small_glyph'], D.SPACE['l'], D.METRIC['small_glyph'])
+        outer.setSpacing(D.METRIC['gutter'])
         top = QHBoxLayout()
-        top.setSpacing(16)
+        top.setSpacing(D.SPACE['l'])
         top.addWidget(IconLabel("sliders", self.c, 20), 0, Qt.AlignTop)
         col = QVBoxLayout()
-        col.setSpacing(1)
+        col.setSpacing(D.METRIC['hairline'])
         state = _label("", "SetTitle", True)
         col.addWidget(state)
         col.addWidget(_label(t("For a bug report about syncing: records for {n} minutes what kind of "
@@ -2194,8 +2195,8 @@ class SettingsDialog(_Dialog):
         top.addLayout(col, 1)
         outer.addLayout(top)
         row = QHBoxLayout()
-        row.setContentsMargins(36, 0, 0, 0)
-        row.setSpacing(8)
+        row.setContentsMargins(D.METRIC['tab'], 0, 0, 0)
+        row.setSpacing(D.SPACE['s'])
         toggle = QPushButton()
         show = QPushButton(t("Show the file"))
         remove = QPushButton(t("Delete"))
@@ -2510,7 +2511,7 @@ class SettingsDialog(_Dialog):
 
 
 # shared parts of the compact windows (Drive folders, update, Find My) -------------------------
-_MONO = ["Cascadia Mono", "Cascadia Code", "Consolas"]
+_MONO = D.FONT["mono"]
 
 
 def _mono_font(px: float = 12.0) -> QFont:
@@ -2528,8 +2529,8 @@ def _footer_band(outer: QVBoxLayout) -> QHBoxLayout:
     foot.setObjectName("Footer")
     foot.setAttribute(Qt.WA_StyledBackground, True)
     fl = QHBoxLayout(foot)
-    fl.setContentsMargins(24, 12, 24, 12)
-    fl.setSpacing(8)
+    fl.setContentsMargins(D.SPACE['xl'], D.SPACE['m'], D.SPACE['xl'], D.SPACE['m'])
+    fl.setSpacing(D.SPACE['s'])
     outer.addWidget(foot)
     return fl
 
@@ -2540,13 +2541,13 @@ def _quiet_button(text: str) -> QPushButton:
     b.setCursor(Qt.PointingHandCursor)
     # (its own: over the glass a window's sheet gives every button a light layer; a link has none)
     b.setStyleSheet("QPushButton#Link { background: transparent; border: none; }"
-                    "QPushButton#Link:focus { border: 2px solid palette(highlight); border-radius: 4px; }")
+                    f"QPushButton#Link:focus {{ border: {D.SPACE['xxs']}px solid palette(highlight); border-radius: {D.RADIUS['menu_item']}px; }}")
     return b
 
 
 def _layer(c: dict[str, str]) -> str:
     """A light hover layer over a card (see-through, so it suits the glass and the plain theme)."""
-    return "rgba(255, 255, 255, 20)" if QColor(c["bg"]).lightness() < 128 else "rgba(0, 0, 0, 10)"
+    return D.css_layer('white_20') if QColor(c["bg"]).lightness() < 128 else D.css_layer('black_10')
 
 
 # iCloud Drive folders -----------------------------------------------------------------
@@ -2574,14 +2575,14 @@ class DriveFoldersDialog(OwnTitleBar, _Dialog):
 
     def _tree_style(self) -> None:
         self.tree.setStyleSheet(
-            "QTreeView { background: transparent; border: none; padding: 4px; }"
-            "QTreeView::item { padding: 5px 2px; border-radius: 6px; }"
+            f"QTreeView {{ background: transparent; border: none; padding: {D.SPACE['xs']}px; }}"
+            f"QTreeView::item {{ padding: {D.METRIC['compact_pad']}px {D.SPACE['xxs']}px; border-radius: {D.RADIUS['control']}px; }}"
             f"QTreeView::item:hover, QTreeView::item:selected {{ background: {_layer(self.c)}; color: {self.c['text']}; }}")
 
     def _paint_item(self, node) -> None:
         from .theme import service_color
 
-        node.setIcon(0, glyph("folder", service_color(self.c, "folder") or self.c["accent_fg"], 16))
+        node.setIcon(0, glyph("folder", service_color(self.c, "folder") or self.c["accent_fg"], D.SPACE['l']))
         node.setForeground(1, QColor(self.c.get("muted2", self.c["muted"])))
 
     def __init__(self, selection: list[str] | None, palette: dict[str, str], get_api,
@@ -2594,28 +2595,28 @@ class DriveFoldersDialog(OwnTitleBar, _Dialog):
         self._noted = False  # the line below the tree says so
         self._tasks: list = []
         self._updating = False
-        self.setMinimumWidth(480)
+        self.setMinimumWidth(D.METRIC['message'])
         self.resize(*_fit_screen(560, 600))
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
         body = QWidget()
         lay = QVBoxLayout(body)
-        lay.setContentsMargins(24, 22, 24, 16)
-        lay.setSpacing(4)
+        lay.setContentsMargins(D.SPACE['xl'], D.METRIC['mini_action'], D.SPACE['xl'], D.SPACE['l'])
+        lay.setSpacing(D.SPACE['xs'])
         outer.addWidget(body, 1)
         lay.addWidget(_label(t("What should be synced?"), "Title"))
         lay.addWidget(_label(t("Checked folders are downloaded and kept in sync. Unchecked folders stay in iCloud, "
                                "untouched. Files directly in iCloud Drive (outside any folder) are always synced."),
                              "Lead", True))
-        lay.addSpacing(12)
+        lay.addSpacing(D.SPACE['m'])
         card = SoftCard()
         cl = QVBoxLayout(card)
-        cl.setContentsMargins(4, 4, 4, 4)
+        cl.setContentsMargins(D.SPACE['xs'], D.SPACE['xs'], D.SPACE['xs'], D.SPACE['xs'])
         self.tree = QTreeWidget()
         self.tree.setColumnCount(2)
         self.tree.setHeaderHidden(True)
-        self.tree.setIconSize(QSize(16, 16))
+        self.tree.setIconSize(QSize(D.SPACE['l'], D.SPACE['l']))
         self.tree.setFrameShape(QFrame.NoFrame)
         self.tree.setAccessibleName(t("iCloud Drive folders"))
         self.tree.header().setStretchLastSection(False)
@@ -2626,7 +2627,7 @@ class DriveFoldersDialog(OwnTitleBar, _Dialog):
         self._tree_style()
         cl.addWidget(self.tree)
         lay.addWidget(card, 1)
-        lay.addSpacing(6)
+        lay.addSpacing(D.METRIC['inset'])
         info_row = QHBoxLayout()
         self.info = _label(t("Reading your iCloud Drive folders…"), "Muted", True)
         info_row.addWidget(self.info, 1)
@@ -2742,7 +2743,7 @@ class DriveFoldersDialog(OwnTitleBar, _Dialog):
             files, size = self.sizes.get(it.path, (0, 0))
             if files:
                 node.setText(1, t("{files} files · {size}", files=count_text(files), size=size_text(size)))
-                node.setFont(1, _mono_font(12))
+                node.setFont(1, _mono_font(D.PX['caption']))
                 node.setTextAlignment(1, Qt.AlignRight | Qt.AlignVCenter)
             self._paint_item(node)
             node.addChild(QTreeWidgetItem([t("Loading…"), ""]))  # makes it expandable
@@ -2962,14 +2963,14 @@ class PendingDialog(OwnTitleBar, _Dialog):
     def __init__(self, pending, palette: dict[str, str], root: Path | None = None, limit: int | None = None) -> None:
         super().__init__(t("Confirm deletion – {app}", app=APP_NAME))
         self.c, self.root, self.limit = palette, root, limit
-        self.setMinimumWidth(460)
+        self.setMinimumWidth(D.METRIC['folder_dialog'])
         self.resize(*_fit_screen(480, 260))
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
         body = QWidget()
         lay = QVBoxLayout(body)
-        lay.setContentsMargins(24, 22, 24, 18)
+        lay.setContentsMargins(D.SPACE['xl'], D.METRIC['mini_action'], D.SPACE['xl'], D.METRIC['lead'])
         lay.setSpacing(0)
         outer.addWidget(body, 1)
         self._icon = QLabel()  # (kept for apply_palette; the title says it all)
@@ -2977,7 +2978,7 @@ class PendingDialog(OwnTitleBar, _Dialog):
         self._strips: dict[str, QLabel] = {}
         self._one = bool(pending.to_pc) != bool(pending.to_cloud)  # one question: answers in the footer
         self._answers = QHBoxLayout()
-        self._answers.setSpacing(8)
+        self._answers.setSpacing(D.SPACE['s'])
 
         drive = getattr(pending, "service", "photos") == "drive"
         if pending.to_pc:
@@ -3002,7 +3003,7 @@ class PendingDialog(OwnTitleBar, _Dialog):
         foot.setObjectName("Footer")
         foot.setAttribute(Qt.WA_StyledBackground, True)
         fl = QHBoxLayout(foot)
-        fl.setContentsMargins(24, 12, 24, 12)
+        fl.setContentsMargins(D.SPACE['xl'], D.SPACE['m'], D.SPACE['xl'], D.SPACE['m'])
         later = QPushButton(t("Decide later"))
         later.setObjectName("Link")
         later.setCursor(Qt.PointingHandCursor)
@@ -3071,18 +3072,18 @@ class PendingDialog(OwnTitleBar, _Dialog):
         self._holders = getattr(self, "_holders", []) + [holder]
         self._titles = getattr(self, "_titles", [])
         if getattr(self, "_sections", 0):  # a second question: set it clearly apart from the first
-            lay.addSpacing(18)
+            lay.addSpacing(D.METRIC['lead'])
             sep = QFrame()
             sep.setObjectName("Sep")
             sep.setProperty("between", True)
             lay.addWidget(sep)
-            lay.addSpacing(16)
+            lay.addSpacing(D.SPACE['l'])
         self._sections = getattr(self, "_sections", 0) + 1
         # what the question is about scrolls when the screen is short; the answers stay in view
         outer_lay, content = lay, QWidget()
         lay = QVBoxLayout(content)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(8)
+        lay.setSpacing(D.SPACE['s'])
         head = _label(title, "Title", True)
         head.setProperty("plain", title)
         self._titles.append(head)
@@ -3097,8 +3098,8 @@ class PendingDialog(OwnTitleBar, _Dialog):
             from .panel_parts import Thumbs
 
             strip = QHBoxLayout()
-            strip.setContentsMargins(0, 6, 0, 2)
-            strip.setSpacing(4)
+            strip.setContentsMargins(0, D.METRIC['inset'], 0, D.SPACE['xxs'])
+            strip.setSpacing(D.SPACE['xs'])
             if self._thumbs is None:
                 self._thumbs = Thumbs(self)
                 self._thumbs.ready.connect(self._shot_ready)
@@ -3107,7 +3108,7 @@ class PendingDialog(OwnTitleBar, _Dialog):
                 if not Thumbs.wanted(path):
                     continue
                 shot = QLabel()
-                shot.setFixedSize(56, 56)
+                shot.setFixedSize(D.METRIC['media'], D.METRIC['media'])
                 shot.setToolTip(plain_tip(name))
                 shot.hide()  # shown once its picture is read
                 strip.addWidget(shot)
@@ -3131,7 +3132,7 @@ class PendingDialog(OwnTitleBar, _Dialog):
         lst.addItems(names)
         lst.setTextElideMode(Qt.ElideMiddle)
         lst.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        lst.setMinimumHeight(120)
+        lst.setMinimumHeight(D.METRIC['column'])
         # The global help handler offers the full name only when this list elides it.
         lst.setProperty("tipForClippedItems", True)
         lst.hide()
@@ -3159,9 +3160,9 @@ class PendingDialog(OwnTitleBar, _Dialog):
         outer_lay.addWidget(_FitScroll(content), 1)
 
         row = self._answers if self._one else QHBoxLayout()
-        row.setSpacing(8)  # (the two answers never touch)
+        row.setSpacing(D.SPACE['s'])  # (the two answers never touch)
         if not self._one:
-            row.setContentsMargins(0, 14, 0, 0)
+            row.setContentsMargins(0, D.METRIC['glyph'], 0, 0)
         b_no = QPushButton(no)
         b_yes = QPushButton(yes)
         b_yes.setObjectName("Danger")
@@ -3249,7 +3250,7 @@ class LayoutPicture(QWidget):
     def __init__(self, key: str, palette: dict[str, str]) -> None:
         super().__init__()
         self.key, self.c = key, palette
-        self.setFixedHeight(46)
+        self.setFixedHeight(D.METRIC['caption_hit'])
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
 
     def paintEvent(self, _e) -> None:  # noqa: N802
@@ -3258,7 +3259,7 @@ class LayoutPicture(QWidget):
         r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(self.c["tile"]))
-        p.drawRoundedRect(r, 6, 6)
+        p.drawRoundedRect(r, D.RADIUS['control'], D.RADIUS['control'])
         y = 10.0
         for kind, indent, frac in self.LINES.get(self.key, self.LINES["flat"]):
             if kind:
@@ -3287,13 +3288,13 @@ class LayoutOption(QFrame):
         _as_control(self, "radio")  # a screen reader hears a radio button, and whether it is the chosen one
         self.setAccessibleName(f"{title}: {example}")
         col = QVBoxLayout(self)
-        col.setContentsMargins(12, 12, 12, 12)
-        col.setSpacing(4)
+        col.setContentsMargins(D.SPACE['m'], D.SPACE['m'], D.SPACE['m'], D.SPACE['m'])
+        col.setSpacing(D.SPACE['xs'])
         from .theme import palette as _palette
 
         self.picture = LayoutPicture(key, palette or _palette("system"))
         col.addWidget(self.picture)
-        col.addSpacing(6)
+        col.addSpacing(D.METRIC['inset'])
         name = _label(title, "OptionTitle", True)
         col.addWidget(name)
         ex = _label(example, "Mono")
@@ -3333,7 +3334,7 @@ class StepDots(QWidget):
     def __init__(self, palette: dict[str, str], steps: int = 3, current: int = 0) -> None:
         super().__init__()
         self.c, self.steps, self.current = palette, steps, current
-        self.setFixedSize(steps * 22 + (steps - 1) * 6, 4)
+        self.setFixedSize(steps * 22 + (steps - 1) * 6, D.SPACE['xs'])
         self.setAccessibleName(t("Step {n} of {total}", n=current + 1, total=steps))
 
     def apply_palette(self, palette: dict[str, str]) -> None:
@@ -3351,7 +3352,7 @@ class StepDots(QWidget):
         p.setPen(Qt.NoPen)
         for i in range(self.steps):
             p.setBrush(QColor(self.c["accent"] if i <= self.current else self.c["track"]))
-            p.drawRoundedRect(QRectF(i * 28, 0, 22, 4), 2, 2)
+            p.drawRoundedRect(QRectF(i * 28, 0, 22, 4), D.RADIUS['progress'], D.RADIUS['progress'])
 
 
 class Hero(QWidget):
@@ -3368,7 +3369,7 @@ class Hero(QWidget):
         lay = QVBoxLayout(self)
         lay.setSpacing(0)
         logo = _logo(50)
-        logo.setFixedSize(60, 60)
+        logo.setFixedSize(D.METRIC['large_media'], D.METRIC['large_media'])
         logo.setAlignment(Qt.AlignCenter)
         logo.setObjectName("HeroLogo")
         self.logo = logo
@@ -3379,12 +3380,12 @@ class Hero(QWidget):
         self.title = _label("", "HeroBig", True)
         self.title.setAlignment(Qt.AlignCenter)
         lay.addWidget(self.title)
-        lay.addSpacing(6)
+        lay.addSpacing(D.METRIC['inset'])
         self.text = _label("", "Lead", True)
         self.text.setAlignment(Qt.AlignCenter)
-        self.text.setContentsMargins(24, 0, 24, 0)
+        self.text.setContentsMargins(D.SPACE['xl'], 0, D.SPACE['xl'], 0)
         lay.addWidget(self.text)
-        lay.addSpacing(16)
+        lay.addSpacing(D.SPACE['l'])
         self.dots = StepDots(palette, 3, step)
         lay.addWidget(self.dots, 0, Qt.AlignHCenter)
         self.set_compact(self._short_screen())
@@ -3404,7 +3405,7 @@ class Hero(QWidget):
         if on:
             self.layout().setContentsMargins(sp["xl"], sp["m"], sp["xl"], sp["s"])
         else:
-            self.layout().setContentsMargins(36, 30, 36, 14)
+            self.layout().setContentsMargins(D.METRIC['tab'], D.METRIC['list_row'], D.METRIC['tab'], D.METRIC['glyph'])
 
     def set_text(self, title: str, text: str, step: int) -> None:
         self.title.setText(title)
@@ -3454,7 +3455,7 @@ class FolderSetupDialog(OwnTitleBar, _Dialog):
         body = QWidget()
         body.setObjectName("Root")
         bl = QVBoxLayout(body)
-        bl.setContentsMargins(36, 6, 36, 20)
+        bl.setContentsMargins(D.METRIC['tab'], D.METRIC['inset'], D.METRIC['tab'], D.METRIC['icon'])
         bl.addWidget(self.steps)
         scroll.setWidget(body)
         outer.addWidget(scroll, 1)
@@ -3464,15 +3465,15 @@ class FolderSetupDialog(OwnTitleBar, _Dialog):
         one = QWidget()
         lay = QVBoxLayout(one)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(8)
+        lay.setSpacing(D.SPACE['s'])
         row = QHBoxLayout()
-        row.setSpacing(8)
+        row.setSpacing(D.SPACE['s'])
         self.path = QLineEdit(current or default_photos_dir())
         self.path.setObjectName("PathField")
         self.path.setAccessibleName(t("Photos folder"))
         from .theme import service_color
 
-        self.path.addAction(glyph("folder", service_color(palette, "photo") or palette["accent"], 16),
+        self.path.addAction(glyph("folder", service_color(palette, "photo") or palette["accent"], D.SPACE['l']),
                             QLineEdit.LeadingPosition)
         self.path.textChanged.connect(self._validate)
         browse = QPushButton(t("Browse…"))
@@ -3484,7 +3485,7 @@ class FolderSetupDialog(OwnTitleBar, _Dialog):
         self.msg = _label("", None, True)
         self.msg.hide()
         lay.addWidget(self.msg)
-        lay.addSpacing(8)
+        lay.addSpacing(D.SPACE['s'])
         lay.addWidget(_label(t("Layout"), "ListHead"))
         self.layout_choice = "flat"
         self.options: dict[str, LayoutOption] = {}
@@ -3498,7 +3499,7 @@ class FolderSetupDialog(OwnTitleBar, _Dialog):
         group.setAccessibleName(t("Layout"))
         cards = QHBoxLayout(group)
         cards.setContentsMargins(0, 0, 0, 0)
-        cards.setSpacing(8)
+        cards.setSpacing(D.SPACE['s'])
         for key, (title, example) in examples.items():
             opt = LayoutOption(title, example, key, palette)
             opt.clicked.connect(lambda k=key: self._pick_layout(k))
@@ -3516,12 +3517,12 @@ class FolderSetupDialog(OwnTitleBar, _Dialog):
         two = QWidget()
         lay2 = QVBoxLayout(two)
         lay2.setContentsMargins(0, 0, 0, 0)
-        lay2.setSpacing(8)
+        lay2.setSpacing(D.SPACE['s'])
         warn = SoftCard()
         warn.setObjectName("SetCard")
         wl = QHBoxLayout(warn)
-        wl.setContentsMargins(16, 14, 16, 16)
-        wl.setSpacing(14)
+        wl.setContentsMargins(D.SPACE['l'], D.METRIC['glyph'], D.SPACE['l'], D.SPACE['l'])
+        wl.setSpacing(D.METRIC['glyph'])
         from .glow import GlowTile
 
         wl.addWidget(GlowTile("shield", palette, palette["warn"], size=32, icon=17, radius=9), 0, Qt.AlignTop)
@@ -3533,7 +3534,7 @@ class FolderSetupDialog(OwnTitleBar, _Dialog):
         agree_card = SoftCard()
         agree_card.setObjectName("SetCard")
         al = QHBoxLayout(agree_card)
-        al.setContentsMargins(12, 8, 16, 8)
+        al.setContentsMargins(D.SPACE['m'], D.SPACE['s'], D.SPACE['l'], D.SPACE['s'])
         self.agree = Toggle(t("I understand and accept this"), palette)
         self.agree.setCursor(Qt.PointingHandCursor)
         self.agree.toggled.connect(lambda _on: self._validate())
@@ -3547,7 +3548,7 @@ class FolderSetupDialog(OwnTitleBar, _Dialog):
         foot.setObjectName("Footer")
         foot.setAttribute(Qt.WA_StyledBackground, True)
         btns = QHBoxLayout(foot)
-        btns.setContentsMargins(36, 14, 36, 14)
+        btns.setContentsMargins(D.METRIC['tab'], D.METRIC['glyph'], D.METRIC['tab'], D.METRIC['glyph'])
         self.back = QPushButton(t("Later"))
         self.back.setObjectName("Link")
         self.back.setCursor(Qt.PointingHandCursor)
@@ -3673,11 +3674,11 @@ class DeviceRow(SoftCard):
         from .panel_parts import TintTile
 
         self.setObjectName("Device")
-        self.setMinimumHeight(64)
+        self.setMinimumHeight(D.METRIC['preview'])
         self.dev, self.c, self.get_api = dev, palette, get_api
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(14, 12, 14, 12)
-        lay.setSpacing(14)
+        lay.setContentsMargins(D.METRIC['glyph'], D.SPACE['m'], D.METRIC['glyph'], D.SPACE['m'])
+        lay.setSpacing(D.METRIC['glyph'])
         self._tile = TintTile(36, 9)
         tl = QVBoxLayout(self._tile)
         tl.setContentsMargins(0, 0, 0, 0)
@@ -3686,7 +3687,7 @@ class DeviceRow(SoftCard):
         tl.addWidget(icon)
         self._icon = icon
         col = QVBoxLayout()
-        col.setSpacing(1)
+        col.setSpacing(D.METRIC['hairline'])
         name = _label(dev.name, "SetTitle", True)
         name.setTextFormat(Qt.PlainText)  # (names come from iCloud: never read as markup)
         plain, rich = self._details(dev)
@@ -3709,8 +3710,8 @@ class DeviceRow(SoftCard):
         self.sound_btn.clicked.connect(self._sound)
         for btn in (self.map_btn, self.sound_btn):
             btn.setCursor(Qt.PointingHandCursor)
-            btn.setIconSize(QSize(14, 14))
-            btn.setStyleSheet("min-height: 28px; max-height: 28px; padding: 0 12px;")  # small, as in the design
+            btn.setIconSize(QSize(D.METRIC['glyph'], D.METRIC['glyph']))
+            btn.setStyleSheet(f"min-height: {D.METRIC['compact_row']}px; max-height: {D.METRIC['compact_row']}px; padding: 0 {D.SPACE['m']}px;")  # small, as in the design
             lay.addWidget(btn, 0, Qt.AlignVCenter)
         self.apply_palette(palette)
 
@@ -3720,7 +3721,7 @@ class DeviceRow(SoftCard):
         Cascadia Mono). Returns it as plain text (screen readers) and as markup."""
         import html
 
-        mono = "<span style=\"font-family:'Cascadia Mono','Cascadia Code','Consolas'\">{}</span>"
+        mono = f"<span style=\"font-family:{D.stack('mono')}\">{{}}</span>"
         plain: list[str] = []
         rich: list[str] = []
         if dev.model:
@@ -3745,9 +3746,9 @@ class DeviceRow(SoftCard):
     def apply_palette(self, palette: dict[str, str]) -> None:
         self.c = palette
         self._tile.set_fill(None)  # the glyph stands bare (D24)
-        self._icon.setPixmap(glyph("device", palette["accent_fg"], 20).pixmap(QSize(20, 20)))
-        self.map_btn.setIcon(glyph("pin", palette["text"], 14))
-        self.sound_btn.setIcon(glyph("bell", palette["text"], 14))
+        self._icon.setPixmap(glyph("device", palette["accent_fg"], D.METRIC['icon']).pixmap(QSize(D.METRIC['icon'], D.METRIC['icon'])))
+        self.map_btn.setIcon(glyph("pin", palette["text"], D.METRIC['glyph']))
+        self.sound_btn.setIcon(glyph("bell", palette["text"], D.METRIC['glyph']))
 
     def _map(self) -> None:
         from PySide6.QtCore import QUrl
@@ -3856,24 +3857,24 @@ class UpdateDialog(OwnTitleBar, _Dialog):
         self.can_install = can_install
         self._task: Any = None
         self._cancel = False
-        self.setMinimumWidth(500)
+        self.setMinimumWidth(D.METRIC['dialog'])
         self.resize(*_fit_screen(580, 600))
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
         head = _GlowHead(self.c)
         hl = QHBoxLayout(head)
-        hl.setContentsMargins(24, 24, 24, 8)
-        hl.setSpacing(16)
+        hl.setContentsMargins(D.SPACE['xl'], D.SPACE['xl'], D.SPACE['xl'], D.SPACE['s'])
+        hl.setSpacing(D.SPACE['l'])
         logo = _logo(44)
-        logo.setFixedSize(52, 52)
+        logo.setFixedSize(D.METRIC['header'], D.METRIC['header'])
         hl.addWidget(logo, 0, Qt.AlignTop)
         col = QVBoxLayout()
-        col.setSpacing(2)
+        col.setSpacing(D.SPACE['xxs'])
         title = _label(t("Skyfold {version} is available", version=rel.version), "Title", True)
         title.setTextFormat(Qt.PlainText)
         col.addWidget(title)
-        mono = "<span style=\"font-family:'Cascadia Mono','Cascadia Code','Consolas'\">{}</span>"
+        mono = f"<span style=\"font-family:{D.stack('mono')}\">{{}}</span>"
         have = _label(html.escape(t("You have version {version}.", version="\x00")).replace(
             "\x00", mono.format(html.escape(VERSION))), "Lead", True)
         have.setTextFormat(Qt.RichText)
@@ -3884,14 +3885,14 @@ class UpdateDialog(OwnTitleBar, _Dialog):
         outer.addWidget(head)
         body = QWidget()
         lay = QVBoxLayout(body)
-        lay.setContentsMargins(24, 8, 24, 16)
-        lay.setSpacing(4)
+        lay.setContentsMargins(D.SPACE['xl'], D.SPACE['s'], D.SPACE['xl'], D.SPACE['l'])
+        lay.setSpacing(D.SPACE['xs'])
         outer.addWidget(body, 1)
         lay.addWidget(_label(t("What's new"), "GroupLabel"))
-        lay.addSpacing(4)
+        lay.addSpacing(D.SPACE['xs'])
         card = SoftCard()
         cl = QVBoxLayout(card)
-        cl.setContentsMargins(6, 6, 6, 6)
+        cl.setContentsMargins(D.METRIC['inset'], D.METRIC['inset'], D.METRIC['inset'], D.METRIC['inset'])
         self.notes = _ReleaseNotes()
         # links in the release notes: only https pages open (in the browser); a file or network
         # path written into them (the notes aren't covered by the build attestation) never does
@@ -3906,7 +3907,7 @@ class UpdateDialog(OwnTitleBar, _Dialog):
         self.notes.style_notes(self.c)
         cl.addWidget(self.notes)
         lay.addWidget(card, 1)
-        lay.addSpacing(8)
+        lay.addSpacing(D.SPACE['s'])
         self.status = _label(
             t("Skyfold downloads the new version, checks it, closes and starts again. Your settings and "
               "synced files stay as they are.") if can_install else
@@ -3996,37 +3997,37 @@ class FindMyDialog(OwnTitleBar, _Dialog):
 
     def apply_palette(self, palette: dict[str, str]) -> None:
         self.c = palette  # rows made later (Refresh) take the new colours too
-        self.refresh_btn.setIcon(glyph("sync", palette["text"], 14))
+        self.refresh_btn.setIcon(glyph("sync", palette["text"], D.METRIC['glyph']))
 
     def __init__(self, palette: dict[str, str], get_api) -> None:
         super().__init__(t("Find My – {app}", app=APP_NAME))
         self.setAttribute(Qt.WA_DeleteOnClose)
         self._closed = False
         self.c, self.get_api = palette, get_api
-        self.setMinimumWidth(560)
+        self.setMinimumWidth(D.METRIC['medium_dialog'])
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
         body = QWidget()
         lay = QVBoxLayout(body)
-        lay.setContentsMargins(24, 22, 24, 16)
-        lay.setSpacing(4)
+        lay.setContentsMargins(D.SPACE['xl'], D.METRIC['mini_action'], D.SPACE['xl'], D.SPACE['l'])
+        lay.setSpacing(D.SPACE['xs'])
         outer.addWidget(body, 1)
         head = QHBoxLayout()
-        head.setSpacing(12)
+        head.setSpacing(D.SPACE['m'])
         col = QVBoxLayout()
-        col.setSpacing(4)
+        col.setSpacing(D.SPACE['xs'])
         col.addWidget(_label(t("Find My"), "Title"))
         col.addWidget(_label(t("The location opens in Google Maps in your browser. "
                                "Lost device? Use iCloud.com for Lost Mode or erasing."), "Lead", True))
         head.addLayout(col, 1)
         self.refresh_btn = QPushButton(t("Refresh"))
-        self.refresh_btn.setIconSize(QSize(14, 14))
+        self.refresh_btn.setIconSize(QSize(D.METRIC['glyph'], D.METRIC['glyph']))
         self.refresh_btn.setCursor(Qt.PointingHandCursor)
         self.refresh_btn.clicked.connect(self.load)
         head.addWidget(self.refresh_btn, 0, Qt.AlignTop)
         lay.addLayout(head)
-        lay.addSpacing(12)
+        lay.addSpacing(D.SPACE['m'])
         self.info = _label(t("Locating your devices…"), "Muted", True)
         lay.addWidget(self.info)
         self.signin_btn = QPushButton(t("Sign in again"))
@@ -4037,8 +4038,8 @@ class FindMyDialog(OwnTitleBar, _Dialog):
         self.card = QWidget()
         self.card.setObjectName("Root")
         self.rows = QVBoxLayout(self.card)
-        self.rows.setContentsMargins(0, 0, 0, 2)
-        self.rows.setSpacing(4)
+        self.rows.setContentsMargins(0, 0, 0, D.SPACE['xxs'])
+        self.rows.setSpacing(D.SPACE['xs'])
         self.card.hide()
         self._devices_scroll = QScrollArea()
         self._devices_scroll.setWidgetResizable(True)

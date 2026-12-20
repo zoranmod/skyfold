@@ -15,7 +15,10 @@ from __future__ import annotations
 from PySide6.QtCore import QPoint, QRect, QSize
 from PySide6.QtGui import QCursor, QGuiApplication
 
-GAP = 10  # logical pixels between the window and every edge of the work area
+from . import tokens as D
+
+GAP = D.METRIC['gutter']  # logical pixels between the window and every edge of the work area
+
 
 
 def _axis(start: int, room: int, size: int, wanted: int) -> int:

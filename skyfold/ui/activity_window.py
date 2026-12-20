@@ -17,6 +17,7 @@ from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMessageBox,
                                QPushButton, QStackedWidget, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget)
 
+from . import tokens as D
 from ..i18n import t
 from ..ui_text import count_text
 from .dialogs import Combo, ask, run_async
@@ -251,7 +252,7 @@ class _Rows(QStyledItemDelegate):
 
         key = (name, colour)
         if key not in self._glyphs:
-            self._glyphs[key] = glyph(name, colour, 20)
+            self._glyphs[key] = glyph(name, colour, D.METRIC['icon'])
         return self._glyphs[key]
 
     def clear(self) -> None:
@@ -262,7 +263,7 @@ class _Rows(QStyledItemDelegate):
     def sizeHint(self, option, index) -> QSize:  # noqa: N802
         kind, data = index.data(ROLE) or ("entry", None)
         if kind == "day":
-            return QSize(option.rect.width(), 34)
+            return QSize(option.rect.width(), D.METRIC['field'])
         _e, starts, first, _ends = data
         return QSize(option.rect.width(), 46 + (self.GAP if starts and not first else 0))
 
@@ -277,7 +278,7 @@ class _Rows(QStyledItemDelegate):
         p.setRenderHint(QPainter.Antialiasing)
         if kind == "day":
             f = QFont(option.font)
-            f.setPixelSize(12)
+            f.setPixelSize(D.PX['caption'])
             f.setWeight(QFont.DemiBold)
             p.setFont(f)
             p.setPen(QColor(c["muted"]))
@@ -299,11 +300,11 @@ class _Rows(QStyledItemDelegate):
             fill = QColor(c["text"])
             fill.setAlphaF(0.08 if selected else 0.04)
             p.setBrush(fill)
-            p.drawRoundedRect(QRectF(r.adjusted(14, 3, -14, -3)), 6, 6)
+            p.drawRoundedRect(QRectF(r.adjusted(14, 3, -14, -3)), D.RADIUS['control'], D.RADIUS['control'])
         if option.state & QStyle.State_HasFocus and self.owner.list.hasFocus():
-            p.setPen(QColor(c.get("accent", "#4a90ff")))
+            p.setPen(QColor(c.get("accent", D.INK['lit'])))
             p.setBrush(Qt.NoBrush)
-            p.drawRoundedRect(QRectF(r.adjusted(14, 3, -14, -3)), 6, 6)
+            p.drawRoundedRect(QRectF(r.adjusted(14, 3, -14, -3)), D.RADIUS['control'], D.RADIUS['control'])
         title, detail = split_activity(e.text, e.kind)
         key = {"drive": "folder", "notes": "note", "bookmarks": "bookmark", "photos": "photo"}.get(e.area)
         colour = c.get("err_text", c["text"]) if e.kind == "error" else (
@@ -321,7 +322,7 @@ class _Rows(QStyledItemDelegate):
         left = r.left() + 52
         width = r.right() - 16 - time_w - 12 - left
         f = QFont(option.font)
-        f.setPixelSize(14)
+        f.setPixelSize(D.PX['body'])
         p.setFont(f)
         p.setPen(QColor(c["text"]))
         sub = detail or service_name(e.area)
@@ -330,7 +331,7 @@ class _Rows(QStyledItemDelegate):
         p.drawText(line, Qt.AlignLeft | Qt.AlignVCenter,
                    QFontMetrics(f).elidedText(title.replace("\n", " "), Qt.ElideMiddle, width))
         if sub:
-            f.setPixelSize(12)
+            f.setPixelSize(D.PX['caption'])
             p.setFont(f)
             p.setPen(QColor(c["muted"]))
             p.drawText(QRect(left, r.top() + 24, width, 17), Qt.AlignLeft | Qt.AlignVCenter,
@@ -345,11 +346,11 @@ class _Number(SoftCard):
         super().__init__(8)
         self.setObjectName("LibraryPane")
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(12, 10, 12, 10)
+        lay.setContentsMargins(D.SPACE['m'], D.METRIC['gutter'], D.SPACE['m'], D.METRIC['gutter'])
         lay.setSpacing(0)
         self.value = QLabel("–")
         f = self.value.font()
-        f.setPixelSize(20)
+        f.setPixelSize(D.PX['title'])
         f.setWeight(QFont.DemiBold)
         self.value.setFont(f)
         self.label = QLabel(label)
@@ -377,16 +378,16 @@ class ActivityDialog(LibraryDialog):
         self._closed = False
         self._entries: list[Entry] = []
         self._more = False
-        self.set_floor(520, 420)
+        self.set_floor(D.METRIC['tall_dialog'], D.METRIC['short_dialog'])
         frame = QVBoxLayout(self)
         frame.setContentsMargins(0, 0, 0, 0)
         frame.setSpacing(0)
         body = QVBoxLayout()
-        body.setContentsMargins(24, 12, 24, 20)
-        body.setSpacing(12)
+        body.setContentsMargins(D.SPACE['xl'], D.SPACE['m'], D.SPACE['xl'], D.METRIC['icon'])
+        body.setSpacing(D.SPACE['m'])
 
         scope = QHBoxLayout()
-        scope.setSpacing(8)
+        scope.setSpacing(D.SPACE['s'])
         self.period = Combo()
         for key, text in (("today", t("Today")), ("week", t("Last 7 days")), ("all", t("Last 90 days"))):
             self.period.addItem(text, key)
@@ -403,7 +404,7 @@ class ActivityDialog(LibraryDialog):
         body.addLayout(scope)
 
         numbers = QHBoxLayout()
-        numbers.setSpacing(8)
+        numbers.setSpacing(D.SPACE['s'])
         self.numbers = {"down": _Number(t("Downloaded")), "up": _Number(t("Uploaded")),
                         "deleted": _Number(t("Deleted")), "problems": _Number(t("Problems"))}
         for w in self.numbers.values():
@@ -411,7 +412,7 @@ class ActivityDialog(LibraryDialog):
         body.addLayout(numbers)
 
         tools = QHBoxLayout()
-        tools.setSpacing(8)
+        tools.setSpacing(D.SPACE['s'])
         self.kind = Combo()
         for key, text in (("", t("All changes")), ("down", t("Downloaded")), ("up", t("Uploaded")),
                           ("deleted", t("Deleted")), ("problems", t("Problems")), ("other", t("Other changes"))):
@@ -429,7 +430,7 @@ class ActivityDialog(LibraryDialog):
         self.pane = SoftCard(8)
         self.pane.setObjectName("LibraryPane")
         pl = QVBoxLayout(self.pane)
-        pl.setContentsMargins(1, 1, 1, 1)
+        pl.setContentsMargins(D.METRIC['hairline'], D.METRIC['hairline'], D.METRIC['hairline'], D.METRIC['hairline'])
         self.stack = QStackedWidget()
         self.list = QListWidget()
         self.list.setAccessibleName(t("Activity"))
@@ -475,10 +476,10 @@ class ActivityDialog(LibraryDialog):
             "QListWidget::item, QListWidget::item:selected, QListWidget::item:hover { background:transparent; }"
             # a choice's list opens in a window of its own: it needs its own surface (the frame makes
             # every scroll area see-through, and the list was then invisible)
-            f"QComboBox QAbstractItemView {{ background:{c['surface']}; border:1px solid {c['border']};"
-            f" border-radius:8px; padding:4px; outline:none; color:{c['text']}; }}"
+            f"QComboBox QAbstractItemView {{ background:{c['surface']}; border:{D.METRIC['hairline']}px solid {c['border']};"
+            f" border-radius:{D.RADIUS['card']}px; padding:{D.SPACE['xs']}px; outline:none; color:{c['text']}; }}"
             f"QComboBox QAbstractItemView > QWidget {{ background:{c['surface']}; }}"
-            f"QComboBox QAbstractItemView::item {{ min-height:30px; padding:0 10px; border-radius:4px; }}"
+            f"QComboBox QAbstractItemView::item {{ min-height:{D.METRIC['list_row']}px; padding:0 {D.METRIC['gutter']}px; border-radius:{D.RADIUS['menu_item']}px; }}"
             f"QComboBox QAbstractItemView::item:hover {{ background:{c['hover']}; }}"
             f"QComboBox QAbstractItemView::item:selected {{ background:{c['accent_soft']}; color:{c['text']}; }}")
         bar = self.title_bar

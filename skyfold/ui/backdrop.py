@@ -148,6 +148,6 @@ def glass_colours(c: dict[str, str], dark: bool) -> dict[str, str]:
 
 
 def rgba(text: str) -> QColor:
-    """'rgba(30, 33, 39, 185)' as a QColor."""
+    """Convert a CSS colour to QColor."""
     r, g, b, a = (int(x) for x in text.strip()[5:-1].split(","))
     return QColor(r, g, b, a)

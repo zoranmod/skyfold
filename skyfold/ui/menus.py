@@ -21,6 +21,7 @@ from PySide6.QtCore import QPoint, QRect, QRectF, QSize, Qt
 from PySide6.QtGui import QAction, QColor, QFont, QFontMetrics, QKeySequence, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QMenu, QWidget, QWidgetAction
 
+from . import tokens as D
 from . import placement
 from .icons import draw_logo, glyph
 from .theme import service_color, state_color, theme_kind
@@ -28,16 +29,16 @@ from .theme import service_color, state_color, theme_kind
 GLYPH = "skyfold_glyph"  # the action's icon name, kept on it so a new theme can draw it again
 TONE = "skyfold_tone"  # "danger" for an item that ends something (Quit)
 
-PAD = 5  # around the rows, inside the menu's edge
+PAD = D.METRIC['compact_pad']  # around the rows, inside the menu's edge
 OPTIONAL = "skyfold_optional"  # an item that steps aside when even the compact menu would not fit
-ROW, ROW_COMPACT = 34, 28  # a row's height; compact where the whole menu would not fit the screen
-TILE, ICON = 24, 16  # the tile (only on the item under the pointer, D24) and the line icon
-TILE_X = 11  # the tile from the row's left edge: centred under the header's 30 px app tile
-TEXT_X = 49  # labels, and the header's two lines
-LOGO = 30
-HEADER, HEADER_COMPACT = 50, 42
-TRAY_WIDTH = 248  # the tray menu is at least this wide (the header needs the room)
-RADIUS = 8  # the solid menu's own corners; on glass Windows rounds them
+ROW, ROW_COMPACT = D.METRIC['field'], D.METRIC['compact_row']  # a row's height; compact where the whole menu would not fit the screen
+TILE, ICON = D.SPACE['xl'], D.SPACE['l']  # the tile (only on the item under the pointer, D24) and the line icon
+TILE_X = D.METRIC['small_sign']  # the tile from the row's left edge: centred under the header's 30 px app tile
+TEXT_X = D.METRIC['menu_text']  # labels, and the header's two lines
+LOGO = D.METRIC['list_row']
+HEADER, HEADER_COMPACT = D.METRIC['menu_head'], D.METRIC['setting_row']
+TRAY_WIDTH = D.METRIC['tray_menu']  # the tray menu is at least this wide (the header needs the room)
+RADIUS = D.RADIUS['card']  # the solid menu's own corners; on glass Windows rounds them
 
 
 def menu_style(compact: bool = False) -> str:
@@ -45,9 +46,9 @@ def menu_style(compact: bool = False) -> str:
     label starting after the tile; a separator is a hairline with 4 px above and below."""
     pad = (ROW_COMPACT if compact else ROW) - 22
     top, bottom = pad // 2, pad - pad // 2
-    return (f"QMenu {{ background: transparent; border: 0px; padding: {PAD}px; }}"
-            f"QMenu::item {{ min-height: 22px; padding: {top}px 18px {bottom}px {TEXT_X}px; font-size: 10.5pt; }}"
-            f"QMenu::separator {{ height: 1px; margin: {2 if compact else 4}px 0px; }}")
+    return (f"QMenu {{ background: transparent; border: 0; padding: {PAD}px; }}"
+            f"QMenu::item {{ min-height: {D.METRIC['mini_action']}px; padding: {top}px {D.METRIC['lead']}px {bottom}px {TEXT_X}px; font-size: {D.PT['body']}pt; }}"
+            f"QMenu::separator {{ height: {D.METRIC['hairline']}px; margin: {2 if compact else 4}px 0; }}")
 
 
 def colours(c: dict[str, str], glass: bool) -> dict[str, QColor]:
@@ -59,13 +60,13 @@ def colours(c: dict[str, str], glass: bool) -> dict[str, QColor]:
     dark = kind != "light"
     if glass:
         g = glass_colours(c, dark)
-        out = {"line": rgba(g["stroke"]), "ground": QColor(0, 0, 0, 1), "edge": QColor(0, 0, 0, 0)}
+        out = {"line": rgba(g["stroke"]), "ground": QColor(*D.LAYER['black_1']), "edge": QColor(*D.LAYER['black_0'])}
     else:
-        out = {"line": QColor(255, 255, 255, 22) if dark else QColor(0, 0, 0, 18),
-               "ground": QColor("#0b0b0c" if kind == "oled" else c["surface"]),
-               "edge": QColor(255, 255, 255, 30) if dark else QColor(0, 0, 0, 26)}
-    out["hover"] = QColor(255, 255, 255, 24) if dark else QColor(0, 0, 0, 15)
-    out["tile"] = QColor(255, 255, 255, 20) if dark else QColor(0, 0, 0, 13)  # a neutral item's tile
+        out = {"line": QColor(*D.LAYER['white_22']) if dark else QColor(*D.LAYER['black_18']),
+               "ground": QColor(D.INK['oled_menu'] if kind == "oled" else c["surface"]),
+               "edge": QColor(*D.LAYER['white_30']) if dark else QColor(*D.LAYER['black_26'])}
+    out["hover"] = QColor(*D.LAYER['white_24']) if dark else QColor(*D.LAYER['black_15'])
+    out["tile"] = QColor(*D.LAYER['white_20']) if dark else QColor(*D.LAYER['black_13'])  # a neutral item's tile
     return out
 
 
@@ -117,11 +118,11 @@ class _Header(QWidget):
 
     def _fonts(self) -> tuple[QFont, QFont]:
         title = QFont(self.font())
-        title.setFamilies(["Segoe UI Variable Display", "Segoe UI"])
-        title.setPointSizeF(11)
+        title.setFamilies(D.FONT["display"])
+        title.setPointSizeF(D.PT['heading'])
         title.setWeight(QFont.DemiBold)
         status = QFont(self.font())
-        status.setPointSizeF(9)
+        status.setPointSizeF(D.PT['caption'])
         return title, status
 
     def sizeHint(self) -> QSize:  # noqa: N802
@@ -154,7 +155,7 @@ class _Header(QWidget):
         line = QRect(TEXT_X, y + tm.height(), self.width() - TEXT_X - 8, sm.height())
         mark = QRectF(TEXT_X, line.center().y() - 6 + 1, 13, 13)
         if self.state == "syncing":  # the two arrows, as beside "Syncing…" on the panel
-            p.drawPixmap(mark.toRect(), glyph("sync", colour, 13).pixmap(QSize(13, 13), _density(p)))
+            p.drawPixmap(mark.toRect(), glyph("sync", colour, D.METRIC['small_glyph']).pixmap(QSize(D.METRIC['small_glyph'], D.METRIC['small_glyph']), _density(p)))
         else:  # a 7 px dot in a soft halo of its colour, the panel's own status dot
             p.setPen(Qt.NoPen)
             p.setBrush(_alpha(colour, 0.22))
@@ -329,19 +330,19 @@ class Menu(QMenu):
         if current:
             p.setPen(Qt.NoPen)
             p.setBrush(look["under"] or col["hover"])
-            p.drawRoundedRect(QRectF(r), 6, 6)
+            p.drawRoundedRect(QRectF(r), D.RADIUS['control'], D.RADIUS['control'])
         tile = QRectF(r.left() + TILE_X, r.top() + (r.height() - TILE) / 2, TILE, TILE)
         if current and look["tile"] is not None:  # at rest the glyph stands bare (D24)
             p.setPen(Qt.NoPen)
             p.setBrush(look["tile"])
-            p.drawRoundedRect(tile, 7, 7)
+            p.drawRoundedRect(tile, D.SIZE['caption_button_tile_radius'], D.SIZE['caption_button_tile_radius'])
         name = action.property(GLYPH) or ""
         if name:
             at = QRect(int(tile.left() + (TILE - ICON) / 2), int(tile.top() + (TILE - ICON) / 2), ICON, ICON)
             # (the picture made for this screen's own pixel density: sharp at 125 % and 150 % too)
             p.drawPixmap(at, glyph(name, look["icon"].name(), ICON).pixmap(QSize(ICON, ICON), _density(p)))
         font = QFont(self.font())
-        font.setPointSizeF(10.5)  # (the size the style sheet measured the row with)
+        font.setPointSizeF(D.PT['body'])  # (the size the style sheet measured the row with)
         p.setFont(font)
         p.setPen(look["text"])
         # at the right: a check on the chosen item, an arrow for a submenu, or the item's shortcut

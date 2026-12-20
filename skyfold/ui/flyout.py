@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from . import tokens as D
 from ..config import APP_NAME
 from ..i18n import t
 from ..worker import fmt_time
@@ -152,7 +153,7 @@ def round_corners(widget: QWidget) -> None:
 ARROWS_DEG_PER_MS = 0.36  # the small arrows by "Syncing…": one turn a second
 RING_DEG_PER_MS = 0.576  # the arc in the status ring: a little faster
 
-BADGE = 32  # header badges (status, iCloud storage): small round buttons beside the gear
+BADGE = D.SPACE['xxl']  # header badges (status, iCloud storage): small round buttons beside the gear
 
 
 def _footer_when(ts: str) -> str:
@@ -247,13 +248,13 @@ class StatusDot(QWidget):
         p.setRenderHint(QPainter.Antialiasing)
         p.setPen(Qt.NoPen)
         own = self.c is OLED or monochrome(self.c)  # (these two take the status colours from their palette)
-        fill = state_color(self.c, self.state) if own else STATE_COLORS.get(self.state, "#22c55e")
+        fill = state_color(self.c, self.state) if own else STATE_COLORS.get(self.state, D.INK['idle'])
         p.setBrush(QColor(fill))
         p.drawEllipse(1, 1, BADGE - 2, BADGE - 2)
         name = {"idle": "check", "syncing": "sync", "paused": "pause", "error": "error",
                 "auth": "error", "offline": "cloud", "setup": "folder", "attention": "error"}.get(self.state, "check")
         g = 16
-        glyph(name, self.c["accent_text"] if own else "#ffffff", g).paint(p, QRect((BADGE - g) // 2, (BADGE - g) // 2, g, g))
+        glyph(name, self.c["accent_text"] if own else D.INK['paper'], g).paint(p, QRect((BADGE - g) // 2, (BADGE - g) // 2, g, g))
 
 
 class StorageRing(QWidget):
@@ -277,12 +278,12 @@ class StorageRing(QWidget):
         p.setPen(QPen(QColor(self.c["track"]), w))
         p.drawEllipse(r)
         full = self.fraction >= 0.9
-        warning = self.c["err"] if self.c is OLED or monochrome(self.c) else "#ef4444"
+        warning = self.c["err"] if self.c is OLED or monochrome(self.c) else D.INK['alert']
         p.setPen(QPen(QColor(warning if full else self.c["accent"]), w, Qt.SolidLine, Qt.RoundCap))
         p.drawArc(r, 90 * 16, -int(360 * 16 * self.fraction))
         p.setPen(QColor(self.c["text"]))
         f = p.font()
-        f.setPixelSize(9)
+        f.setPixelSize(D.PX['micro'])
         f.setBold(True)
         p.setFont(f)
         p.drawText(self.rect(), Qt.AlignCenter, f"{round(self.fraction * 100)}%")
@@ -302,8 +303,8 @@ class StorageBar(QFrame):
         self.setFocusPolicy(Qt.StrongFocus)
         self.setCursor(Qt.PointingHandCursor)
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(4, 3, 4, 3)
-        lay.setSpacing(6)
+        lay.setContentsMargins(D.SPACE['xs'], D.METRIC['marker'], D.SPACE['xs'], D.METRIC['marker'])
+        lay.setSpacing(D.METRIC['inset'])
         head = QHBoxLayout()
         self.title = QLabel(t("iCloud storage"))
         self.title.setObjectName("Hint")
@@ -314,7 +315,7 @@ class StorageBar(QFrame):
         head.addWidget(self.amount)
         lay.addLayout(head)
         self.bar = QWidget()
-        self.bar.setFixedHeight(6)
+        self.bar.setFixedHeight(D.METRIC['inset'])
         self.bar.paintEvent = self._paint_bar  # type: ignore[method-assign]
         lay.addWidget(self.bar)
         self.legend = QLabel("")
@@ -328,11 +329,11 @@ class StorageBar(QFrame):
         self.details.hide()
         if large:
             lay.setContentsMargins(0, 0, 0, 0)
-            lay.setSpacing(10)
+            lay.setSpacing(D.METRIC['gutter'])
             self.title.setObjectName("StorageHead")
             self.title.setTextFormat(Qt.RichText)
             self.amount.setObjectName("SetSub")
-            self.bar.setFixedHeight(8)
+            self.bar.setFixedHeight(D.SPACE['s'])
             self.setFocusPolicy(Qt.NoFocus)  # (nothing to open: everything is shown)
             self.setCursor(Qt.ArrowCursor)
 
@@ -358,11 +359,11 @@ class StorageBar(QFrame):
             used = used.rpartition(" ")[0]
         self.amount.setText(f"{used} / {total}")
         if self.large:
-            self.title.setText(f'<span style="font-size:15pt;font-weight:600">{size(self.used)}</span>&nbsp; '
+            self.title.setText(f'<span style="font-size:{D.PT['title']}pt;font-weight:600">{size(self.used)}</span>&nbsp; '
                                + t("of {total} used", total=size(self.total)))
             self.amount.setText(t("{free} free", free=size(max(0, self.total - self.used))))
         self.legend.setText("&nbsp;&nbsp;&nbsp;&nbsp;".join(
-            f'<span style="color:{self.c[key]};font-size:10pt">&#9679;</span>&nbsp;{label}&nbsp;<b>{size(n)}</b>'
+            f'<span style="color:{self.c[key]};font-size:{D.PT['dot']}pt">●</span>&nbsp;{label}&nbsp;<b>{size(n)}</b>'
             for label, n, key in self.parts if n))
         pct = round(100 * self.used / self.total) if self.total else 0
         self.details.setText(t("{pct}% used · {free} available", pct=pct, free=size(max(0, self.total - self.used))))
@@ -458,20 +459,20 @@ class ServiceRow(QFrame):
 
     def __init__(self, glyph_name: str, name: str, palette: dict[str, str]) -> None:
         super().__init__()
-        self._hover_fill = QColor(0, 0, 0, 0)
-        self._ring_color = QColor(0, 0, 0, 0)
+        self._hover_fill = QColor(*D.LAYER['black_0'])
+        self._ring_color = QColor(*D.LAYER['black_0'])
         self.setObjectName("Row")
         self.setCursor(Qt.PointingHandCursor)
         self.setFocusPolicy(Qt.StrongFocus)  # Tab reaches it; Enter or Space opens it, like a button
         self.glyph_name = glyph_name
-        self.setMinimumHeight(58)
+        self.setMinimumHeight(D.METRIC['service_row'])
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(12, 9, 12, 9)
-        lay.setSpacing(12)
+        lay.setContentsMargins(D.SPACE['m'], D.METRIC['badge'], D.SPACE['m'], D.METRIC['badge'])
+        lay.setSpacing(D.SPACE['m'])
         self.icon = GlowTile(glyph_name, palette, service_color(palette, glyph_name) or palette["muted"],
                              size=32, icon=20, radius=9)
         col = QVBoxLayout()
-        col.setSpacing(2)
+        col.setSpacing(D.SPACE['xxs'])
         self.name = QLabel(name)
         self.name.setObjectName("RowTitle")
         self._checked = ""
@@ -480,9 +481,9 @@ class ServiceRow(QFrame):
         col.addWidget(self.name)
         col.addWidget(self.detail)
         self.dot = QLabel()
-        self.dot.setFixedSize(8, 8)
+        self.dot.setFixedSize(D.SPACE['s'], D.SPACE['s'])
         self.chevron = QLabel()
-        self.chevron.setFixedSize(14, 14)
+        self.chevron.setFixedSize(D.METRIC['glyph'], D.METRIC['glyph'])
         self.when = QLabel()  # when the service was last checked, short ("23:17"), as the activity's times
         self.when.setObjectName("ActWhen")
         lay.addWidget(self.icon, 0, Qt.AlignVCenter)
@@ -495,7 +496,7 @@ class ServiceRow(QFrame):
     def apply_palette(self, palette: dict[str, str]) -> None:
         self.c = palette
         self.icon.set_palette(palette, service_color(palette, self.glyph_name) or palette["muted"])
-        self.chevron.setPixmap(glyph("chevron", palette.get("muted2", palette["muted"]), 14).pixmap(QSize(14, 14)))
+        self.chevron.setPixmap(glyph("chevron", palette.get("muted2", palette["muted"]), D.METRIC['glyph']).pixmap(QSize(D.METRIC['glyph'], D.METRIC['glyph'])))
 
     def set(self, detail: str, state: str | None, checked: str = "", when: str = "", shorter: str = "") -> None:
         """detail: the one quiet line; checked: when it was last checked (tooltip and screen readers);
@@ -512,7 +513,7 @@ class ServiceRow(QFrame):
         if state in (None, "idle", "syncing"):  # nothing to flag: the row stays quiet
             self.dot.setStyleSheet("background: transparent;")
         else:
-            self.dot.setStyleSheet(f"background: {state_color(self.c, state)}; border-radius: 4px;")
+            self.dot.setStyleSheet(f"background: {state_color(self.c, state)}; border-radius: {D.RADIUS['menu_item']}px;")
 
     def _fit_detail(self) -> None:
         """The whole line where it fits; else the shorter one (design review, finding 40)."""
@@ -649,8 +650,8 @@ class ActivityRow(QFrame):
             self.setProperty("link", True)
             self.setCursor(Qt.PointingHandCursor)
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(4, 5, 4, 5)
-        lay.setSpacing(12)
+        lay.setContentsMargins(D.SPACE['xs'], D.METRIC['compact_pad'], D.SPACE['xs'], D.METRIC['compact_pad'])
+        lay.setSpacing(D.SPACE['m'])
         self.tile = TintTile(32, 9)  # drawn smoothly (a style sheet's rounded corners are jagged)
         self.tile.setObjectName("FileTile")
         self.thumbed = False
@@ -736,7 +737,7 @@ class ActivityRow(QFrame):
                 name = "note"  # a note changed: the note glyph, not an arrow (told by the service, not its
                 # colour: in Stealth every service has the same grey)
         self.tile.set_fill(None)  # the bare glyph in the service's colour, no tile behind it (D24)
-        self.icon.setPixmap(glyph(name, color, 18).pixmap(QSize(18, 18)))
+        self.icon.setPixmap(glyph(name, color, D.METRIC['lead']).pixmap(QSize(D.METRIC['lead'], D.METRIC['lead'])))
 
     def _service_key(self) -> str | None:
         """The service this entry is about: folder (Drive), note, bookmark, photo, or None."""
@@ -794,7 +795,7 @@ class ActivityRow(QFrame):
         p.setRenderHint(QPainter.Antialiasing)
         top = self.CARD_GAP if self.group_start else 0
         bottom = self.CARD_GAP if getattr(self, "group_end", True) else 0
-        layer = QColor(self.c.get("text", "#888888"))
+        layer = QColor(self.c.get("text", D.INK['muted']))
         layer.setAlphaF(0.055)
         p.fillPath(group_card(QRectF(self.rect()).adjusted(0, top, 0, -bottom), self.group_start,
                               getattr(self, "group_end", True), tokens.RADIUS["card"]), layer)
@@ -842,7 +843,7 @@ class Banner(QFrame):
         super().__init__()
         self.setObjectName({"warn": "Warn", "info": "Info"}.get(kind, "Err"))
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(12, 10, 10, 10)
+        lay.setContentsMargins(D.SPACE['m'], D.METRIC['gutter'], D.METRIC['gutter'], D.METRIC['gutter'])
         self.text = QLabel()
         self.text.setTextFormat(Qt.PlainText)
         self.text.setWordWrap(True)
@@ -869,7 +870,7 @@ class Flyout(QWidget):
     folderClicked = Signal(str)  # the folder of "photos" | "drive" | "notes"
     openUpdate = Signal()
 
-    WIDTH = 376
+    WIDTH = D.METRIC['panel']
 
     def __init__(self, palette: dict[str, str]) -> None:
         super().__init__(None, Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
@@ -909,8 +910,8 @@ class Flyout(QWidget):
         self._scroll.setWidget(body)
         outer.addWidget(self._scroll, 1)
         root = QVBoxLayout(body)
-        root.setContentsMargins(12, 12, 12, 8)
-        root.setSpacing(8)
+        root.setContentsMargins(D.SPACE['m'], D.SPACE['m'], D.SPACE['m'], D.SPACE['s'])
+        root.setSpacing(D.SPACE['s'])
 
         # header
         head = QHBoxLayout()
@@ -926,9 +927,9 @@ class Flyout(QWidget):
         self.account.hide()
         self._app_title = app_title
         status = QHBoxLayout()
-        status.setSpacing(5)
+        status.setSpacing(D.METRIC['compact_pad'])
         self.status_icon = QLabel()
-        self.status_icon.setFixedSize(13, 13)
+        self.status_icon.setFixedSize(D.METRIC['small_glyph'], D.METRIC['small_glyph'])
         self._spin = QTimer(self)  # turns the sync arrows next to "Syncing…" while a pass runs
         self._spin.setInterval(16)  # (about 60 frames a second: a smooth turn)
         self._spin.setTimerType(Qt.PreciseTimer)
@@ -947,8 +948,8 @@ class Flyout(QWidget):
         titles.addLayout(status)
         self.gear = QToolButton()
         self.gear.setIcon(glyph("gear", palette["muted"]))
-        self.gear.setIconSize(QSize(18, 18))
-        self.gear.setFixedSize(34, 34)
+        self.gear.setIconSize(QSize(D.METRIC['lead'], D.METRIC['lead']))
+        self.gear.setFixedSize(D.METRIC['field'], D.METRIC['field'])
         self.gear.setToolTip(t("Settings"))
         self.gear.setCursor(Qt.PointingHandCursor)
         self.gear.clicked.connect(self.openSettings)
@@ -956,7 +957,7 @@ class Flyout(QWidget):
         self.dot = StatusDot(palette)
         self.storage_ring = StorageRing(palette)
         self.storage_ring.hide()
-        head.setSpacing(12)
+        head.setSpacing(D.SPACE['m'])
         head.addWidget(logo)
         head.addLayout(titles, 1)
         self.dot.hide()  # the status line under the title says it now (kept for its state logic)
@@ -1000,17 +1001,17 @@ class Flyout(QWidget):
         card.setObjectName("Card")
         self.status_card = card
         cl = QVBoxLayout(card)
-        cl.setContentsMargins(12, 8, 12, 8)
-        cl.setSpacing(8)
+        cl.setContentsMargins(D.SPACE['m'], D.SPACE['s'], D.SPACE['m'], D.SPACE['s'])
+        cl.setSpacing(D.SPACE['s'])
         # one height in every state, the same as a service row below it: the panel never moves, and the
         # room goes to the recent activity
-        card.setFixedHeight(58)
+        card.setFixedHeight(D.METRIC['service_row'])
         row = QHBoxLayout()
-        row.setSpacing(12)
+        row.setSpacing(D.SPACE['m'])
         self.badge = StateBadge(palette, 38)
         row.addWidget(self.badge, 0, Qt.AlignVCenter)
         txt = QVBoxLayout()
-        txt.setSpacing(1)
+        txt.setSpacing(D.METRIC['hairline'])
         txt.addStretch(1)
         self.status_title = QLabel(STATE_TITLES["idle"])
         self.status_title.setObjectName("HeroTitle")
@@ -1064,7 +1065,7 @@ class Flyout(QWidget):
         services.setObjectName("Card")
         self.services_card = services
         sl = QVBoxLayout(services)
-        sl.setContentsMargins(0, 0, 0, 2)  # (room for the card's edge and its shadow)
+        sl.setContentsMargins(0, 0, 0, D.SPACE['xxs'])  # (room for the card's edge and its shadow)
         sl.setSpacing(0)
         self.row_photos = ServiceRow("photo", t("Photos"), palette)
         self.row_drive = ServiceRow("folder", t("iCloud Drive"), palette)
@@ -1091,7 +1092,7 @@ class Flyout(QWidget):
 
         # activity
         sec = QHBoxLayout()
-        sec.setContentsMargins(4, 6, 4, 0)
+        sec.setContentsMargins(D.SPACE['xs'], D.METRIC['inset'], D.SPACE['xs'], 0)
         lbl = QLabel(t("Recent activity"))
         lbl.setObjectName("ListHead")
         self.last_sync = QLabel("")
@@ -1116,7 +1117,7 @@ class Flyout(QWidget):
         sec.addWidget(lbl)
         sec.addStretch(1)
         sec.addWidget(self.all_btn)
-        sec.addSpacing(10)
+        sec.addSpacing(D.METRIC['gutter'])
         sec.addWidget(self.clear_btn)
         self.last_sync.hide()  # each service row now shows its own "checked …" time
         root.addLayout(sec)
@@ -1125,7 +1126,7 @@ class Flyout(QWidget):
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.list.setFrameShape(QFrame.NoFrame)
         self.list.setFocusPolicy(Qt.NoFocus)  # its rows take the focus themselves
-        self.list.setStyleSheet("QScrollBar:vertical { width: 6px; margin: 0; }")  # a slim bar, only when it scrolls
+        self.list.setStyleSheet(f"QScrollBar:vertical {{ width: {D.METRIC['inset']}px; margin: 0; }}")  # a slim bar, only when it scrolls
         self._rows_box = QWidget()
         self._rows_box.setObjectName("Root")
         self._rows = QVBoxLayout(self._rows_box)
@@ -1147,14 +1148,14 @@ class Flyout(QWidget):
         bar = QFrame()
         bar.setObjectName("BottomBar")
         bl = QHBoxLayout(bar)
-        bl.setContentsMargins(12, 10, 12, 10)
-        bl.setSpacing(8)
+        bl.setContentsMargins(D.SPACE['m'], D.METRIC['gutter'], D.SPACE['m'], D.METRIC['gutter'])
+        bl.setSpacing(D.SPACE['s'])
 
         def bar_button(text: str, slot, tip: str = "", kind=QToolButton) -> QToolButton:
             b = kind()
             b.setObjectName("Bar")
             b.setToolButtonStyle(Qt.ToolButtonIconOnly)
-            b.setIconSize(QSize(18, 18))
+            b.setIconSize(QSize(D.METRIC['lead'], D.METRIC['lead']))
             b.setText(text)
             b.setAccessibleName(tip or text)  # (no tooltip: the footer stays quiet under the mouse)
             b.setCursor(Qt.PointingHandCursor)
@@ -1171,8 +1172,8 @@ class Flyout(QWidget):
         self.sync_btn = bar_button(t("Sync now"), self._on_sync_clicked, kind=CenteredButton)
         self.sync_btn.setProperty("primary", True)
         self.sync_btn.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
-        self.sync_btn.setIconSize(QSize(16, 16))
-        self.sync_btn.setFixedSize(132, 34)  # Stop takes Sync now's place: the same size, the same spot
+        self.sync_btn.setIconSize(QSize(D.SPACE['l'], D.SPACE['l']))
+        self.sync_btn.setFixedSize(D.METRIC['input'], D.METRIC['field'])  # Stop takes Sync now's place: the same size, the same spot
         self.open_btn = bar_button(t("Open folder"), self._open_folder_menu)  # (iCloud Drive's, when it syncs)
         self.folder_btn = bar_button(t("Find My"), self.findMy, t("Find My devices…"))  # (name kept: other code refers to it)
         self.more_btn = bar_button(t("More"), self._more_menu)
@@ -1201,7 +1202,7 @@ class Flyout(QWidget):
             f"QScrollArea, QScrollArea > QWidget > QWidget {{ background: transparent; }}"
             f"SoftCard {{ qproperty-fill: {g['card']}; qproperty-stroke: {g['stroke']}; qproperty-shade: {g['shade']}; }}"
             f"SoftCard[hot=\"true\"] {{ qproperty-fill: {g['hover']}; }}"
-            f"QFrame#BottomBar {{ background: {g['foot']}; border-top: 1px solid {g['stroke']}; }}"
+            f"QFrame#BottomBar {{ background: {g['foot']}; border-top: {D.METRIC['hairline']}px solid {g['stroke']}; }}"
             f"QFrame#Row {{ qproperty-hoverFill: {g['hover']}; }}"
             f"QFrame#ActRow[link=\"true\"]:hover {{ background: {g['hover']}; }}"
             f"QToolButton#Bar {{ background: {g['control']}; border-color: {g['stroke2']}; }}"
@@ -1435,7 +1436,7 @@ class Flyout(QWidget):
                 "offline": "cloud", "setup": "folder", "attention": "error"}.get(state, "check")
         color = state_color(self.c, state)
         if icon == "sync":  # syncing: the turning arrows (the user liked them; other states show a dot)
-            pix = glyph("sync", color, 13).pixmap(QSize(13, 13), max(1.0, self.devicePixelRatioF()))
+            pix = glyph("sync", color, D.METRIC['small_glyph']).pixmap(QSize(D.METRIC['small_glyph'], D.METRIC['small_glyph']), max(1.0, self.devicePixelRatioF()))
         else:
             pix = _status_dot(color, max(1.0, self.devicePixelRatioF()))
         self.status_icon.setPixmap(pix)
