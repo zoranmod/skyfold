@@ -868,16 +868,16 @@ class BookmarksWindow(LibraryDialog):
                 self.status.setText(t("Choose up to {count} changes at a time.", count=MAX_PENDING))
                 return
             changes = [self.model.rows[i].change for i in sorted(self.model.picks)]
-        if not changes or any(not c or c["profile"] == "safari" for c in changes):
+        if not changes or any(not change or change["profile"] == "safari" for change in changes):
             return
         rows = []
-        for c in changes:
-            if c["before"]:
-                label = t("Delete") if c["kind"] == "delete" else t("Before")
-                rows.append(self._version_row(c["profile"], c["before"], label))
-            if c["after"]:
-                rows.append(self._version_row(c["profile"], c["after"], _kind(c["kind"])))
-        danger = any(c["kind"] == "delete" for c in changes)
+        for change in changes:
+            if change["before"]:
+                label = t("Delete") if change["kind"] == "delete" else t("Before")
+                rows.append(self._version_row(change["profile"], change["before"], label))
+            if change["after"]:
+                rows.append(self._version_row(change["profile"], change["after"], _kind(change["kind"])))
+        danger = any(change["kind"] == "delete" for change in changes)
         self._preview(t("Delete bookmark?") if danger else t("Review changes"),
                       t("This removes the bookmark from this browser. Its own sync may affect other devices.")
                       if danger else t("Changes wait for the browser to reconnect. Track them in History & undo."),
