@@ -1,6 +1,6 @@
 # Safari bookmarks · supervised protocol study
 
-**Live trial paused. The renamed link later acquired a duplicate on both devices. No general write support.** The portable client still treats Safari as a read-only source. The lab's LocalAdapter continues to reject real endpoints. A private read-only run used an existing owner-approved session with Skyfold stopped. No account, personal values, raw records, device identifiers, session information or tokens belong in this repository.
+**The first rename later acquired a duplicate. A separate control with Mac sync reportedly off stayed stable for 15 minutes. No general write support.** The portable client still treats Safari as a read-only source. The lab's LocalAdapter continues to reject real endpoints. A private read-only run used an existing owner-approved session with Skyfold stopped. No account, personal values, raw records, device identifiers, session information or tokens belong in this repository.
 
 ## Evidence from the Bookmarks zone
 
@@ -60,6 +60,10 @@ Immediate confirmation proves only that the server accepted the change at that p
 ### Separate control after the owner disabled Safari sync on the Mac
 
 The previous rename trial remains stopped. The owner reported disabling sync on the Mac. This cannot be established from a Windows zone read. The separate control permits a single new link to a different example domain, in the original folder and only with both previous identities preserved. The runner requires the entire zone to match the saved post-duplicate snapshot before dispatch. Neither previous link is a target. A clean immediate read cannot rule out another late duplicate or prove which device caused one.
+
+The owner saw the new control on the iPhone. A fresh backup and exact dry run preceded one conditional rename, which changed only the title and its generation. The original record identity, position, URL and parent stayed the same. The owner saw the new name once and no old name on iPhone. Paired full reads immediately after the update, after 10 minutes 51 seconds and after 15 minutes 25 seconds agreed. There was one control URL and no new record. Both earlier links were preserved.
+
+This single control used a different URL and a fresh identity. It does not prove the Mac caused the previous duplication or that the control will survive rejoining. The next useful observation is a full snapshot after the Mac rejoins, without another programmatic write in between. Keep production Safari writes disabled.
 
 ## Boundaries of this run
 

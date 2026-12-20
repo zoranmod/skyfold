@@ -5,7 +5,7 @@ import pytest
 
 from . import link_trial, rename_trial
 from .probe import Halt
-from .test_link_trial import setup_trial
+from .test_link_trial import _previous_pair, setup_trial
 
 
 def _trial():
@@ -39,6 +39,37 @@ def test_delayed_second_identity_blocks_followup_even_with_exact_rename_receipt(
     assert later == original and "synthetic" not in str(error.value)
     with pytest.raises(Halt, match="Zone changed"):
         rename_trial.recheck(before, confirmed, confirmed[:1], root, key, reply)
+
+
+def test_control_rename_preserves_previous_pair_and_detects_late_copy():
+    baseline, folder, key, device = _previous_pair()
+    root = folder["recordName"]
+    body = json.loads(link_trial.control_wire(baseline, folder, key, device))
+    leaf = dict(body["operations"][0]["record"], recordChangeTag="initial", deleted=False)
+    leaf["fields"]["ParentFolder"]["value"]["zoneID"].update(
+        zoneType="REGULAR_CUSTOM_ZONE", ownerRecordName="fixture")
+    before = baseline + [leaf]
+    with pytest.raises(Halt):
+        rename_trial.wire(baseline, before, root, leaf)
+    for item in baseline[1:]:
+        with pytest.raises(Halt):
+            rename_trial.wire(baseline, before, root, item, control=True)
+    request = json.loads(rename_trial.wire(baseline, before, root, leaf, control=True))
+    operation, = request["operations"]
+    record = operation["record"]
+    assert operation["operationType"] == "update" and record["recordName"] == key
+    assert record["recordChangeTag"] == "initial"
+    assert set(record["fields"]) == {"Title", rename_trial.GENERATION}
+    confirmed = deepcopy(before)
+    confirmed[-1]["fields"].update(record["fields"])
+    confirmed[-1]["recordChangeTag"] = "updated"
+    args = root, key, {"records": [deepcopy(confirmed[-1])]}
+    assert rename_trial.recheck(before, confirmed, confirmed[::-1], *args, control=True).tag_changed
+    later = confirmed + [dict(leaf, recordName="another")]
+    with pytest.raises(Halt, match="Late duplicate"):
+        rename_trial.recheck(before, confirmed, later, *args, control=True)
+    with pytest.raises(Halt):
+        rename_trial.recheck(before, confirmed, confirmed[1:], *args, control=True)
 
 
 def test_rename_is_conditional_and_preserves_other_fields():
