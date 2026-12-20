@@ -101,6 +101,22 @@ def test_compare_only_unambiguous_additions_to_writable_profiles(window):
     assert all(a["kind"] == "add" for a in api.actions)
 
 
+def test_periodic_browser_check_preserves_current_row_and_updates_time(window):
+    win, api = window
+    win.nav.setCurrentRow(7)
+    win.table.selectRow(2)
+    row, hint = win._current(), win.hint.text()
+    api.profiles[1]["updated"] += 600
+    win._poll()
+    _wait(win)
+    assert win._current() is row
+    assert win.hint.text() != hint
+    api.profiles[1]["items"].clear()
+    win.refresh()
+    _wait(win)
+    assert win._current() is None
+
+
 def test_stale_review_cannot_copy_removed_source(window):
     win, api = window
     win.select.click()

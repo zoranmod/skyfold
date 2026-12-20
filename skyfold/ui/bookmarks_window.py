@@ -70,6 +70,12 @@ def _folder(profile, item):
     return profile["folders"].get(item["folder"]) or profile["scope"]
 
 
+def _contents(data):
+    # A browser checks in about once a minute. Its timestamp alone must
+    # not reset the table, selection or keyboard focus.
+    return dict(data, profiles=[dict(p, updated=None) for p in data["profiles"]])
+
+
 def _relative(profile, item):
     if item["folder"] == profile["root"]:
         return ""
@@ -1076,6 +1082,7 @@ class BookmarksWindow(LibraryDialog):
                     self.status.setText(message)
                     if self._data != data:
                         first = self._data is None
+                        rebuild = first or _contents(self._data) != _contents(data)
                         self._data = data
                         self.profiles = _profiles(data)
                         if first:
@@ -1084,9 +1091,16 @@ class BookmarksWindow(LibraryDialog):
                             self.profile = None
                             if self.view == "profile":
                                 self.view = "all"
-                        self._navigation()
-                        self._filters()
-                        self._populate()
+                        if rebuild:
+                            self._navigation()
+                            self._filters()
+                            self._populate()
+                        elif self.view == "compare":
+                            self._profile_icons()
+                        elif self.profile:
+                            p = self.profiles[self.profile]
+                            self.hint.setText(t("{folder} · Last snapshot {date}", folder=p["scope"],
+                                                date=_date(p["updated"])))
             if self._again is not None:
                 self.refresh(self._again)
         self._read_task = run_async(read, done, lambda _: done(None))
