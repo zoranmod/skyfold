@@ -47,7 +47,7 @@ def css():
         "weight": font["body"]["weight"], "strong": font["body_strong"]["weight"],
         "stroke": size["icon_stroke"],
         "text-font": family("text"), "display": family("display"), "mono": family("mono"),
-        "shade": TOKENS["shadow"]["card_dark"], "hover-time": f'{TOKENS["motion"]["hover_ms"]}ms',
+        "shade": TOKENS["shadow"]["card_dark"], "hover-time": f'{TOKENS["motion"]["hover_in_ms"]}ms',
     })
     return (":root{" + common + palette("light", LIGHT) + "color-scheme:var(--color-mode);}\n"
             "@media (prefers-color-scheme: dark){:root{" + palette("dark", DARK) + "}}\n"
