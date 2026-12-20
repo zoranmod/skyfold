@@ -59,13 +59,18 @@ def test_observed_shape_redacts_every_value(kind):
     assert result.tag_changed and result.changed == (("Title", "ENCRYPTED_BYTES/base64/UTF-8"),)
 
 
-def test_phone_created_top_folder_without_optional_groups():
+def _phone_folder():
     row = _sample(FOLDER)
     fields = row["fields"]
     fields["ParentFolder"]["value"]["recordName"] = TOP
     for group in ("ShowIconOnly", "IsTabGroup"):
         for suffix in ("", "_generation", "_deviceIdentifier"):
             del fields[group + suffix]
+    return row
+
+
+def test_phone_created_top_folder_without_optional_groups():
+    row = _phone_folder()
     existing = _sample(FOLDER)
     existing["recordName"] = "unrelated"
     existing["fields"]["Title"] = encoded("Earlier folder")
@@ -74,6 +79,30 @@ def test_phone_created_top_folder_without_optional_groups():
     assert len(result.changed) == 14
     assert dict(result.changed)["Position"] == "BYTES/base64/zlib/default.sortValues"
     assert "sample-" not in repr(result)
+
+
+def test_phone_rename_with_unrelated_additions_stops_whole_zone_check():
+    original = _phone_folder()
+    renamed = deepcopy(original)
+    renamed["recordChangeTag"] = "sample-next"
+    renamed["modified"]["timestamp"] += 10
+    fields = renamed["fields"]
+    fields["Title"] = encoded("Sample rename")
+    fields["IdentityHash"]["value"] = base64.b64encode(b"opaque-other").decode()
+    fields["TitleAndIdentityHash_deviceIdentifier"]["value"] = "sample-other-device"
+    fields["TitleAndIdentityHash_generation"]["value"] += 1
+    extra = [dict(_sample(FOLDER), recordName=f"sample-added-{i}") for i in range(2)]
+    with pytest.raises(Halt, match="exactly one"):
+        observe([original], [renamed, *extra])
+    # Isolated comparison describes the known record only. No write authorization.
+    change = observe([original], [renamed])
+    assert change.kind == "modified" and change.tag_changed
+    assert dict(change.changed) == {
+        "IdentityHash": "BYTES", "Title": "ENCRYPTED_BYTES/base64/UTF-8",
+        "TitleAndIdentityHash_deviceIdentifier": "STRING",
+        "TitleAndIdentityHash_generation": "NUMBER_INT64",
+    }
+    assert "sample" not in repr(change).lower()
 
 
 def test_one_new_folder_is_not_necessarily_the_requested_folder():

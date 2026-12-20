@@ -27,6 +27,10 @@ A separate iPhone creation was verified. Two complete reads matched. Exactly one
 
 This iPhone folder contained Title, IdentityHash, ParentFolder, Position (populated sortValues), DateAdded, MinimumAPIVersion and the generation/device pairs for TitleAndIdentityHash, ParentAndPosition, DateAdded and MinimumAPIVersion. The ShowIconOnly and IsTabGroup groups were absent. The synthetic test reproduces this shape without replaying any private value.
 
+On the iPhone rename, two fresh complete reads agreed. The same recordName had a new recordChangeTag. ParentFolder and Position stayed identical and the new title appeared once. The changed fields were Title, IdentityHash, TitleAndIdentityHash_deviceIdentifier and TitleAndIdentityHash_generation. A title-only fixture update is not a verified Safari rename. This observation does not show who produces the companion values or that a web write could omit them.
+
+Two additional empty folders appeared in the same interval, one at the top and another under Favorites. Their source cannot be inferred from timing. No other existing record changed. The whole-zone single-change guard correctly stopped. Comparing the two versions of the known folder separately is useful **only for read diagnostics**. Never filter out other changes to pass a write preflight. Use a new verified snapshot as the next baseline.
+
 Use `check_new_top_folder` against the pre-creation snapshot to verify the raw parent as well as the displayed title and location. The export can also put an item with an absent parent at the top. Compare subsequent snapshots separately with `observe` to distinguish a rename on the same identity from another new item. Neither result grants permission to write to the observed folder.
 
 ## Boundaries of this run
