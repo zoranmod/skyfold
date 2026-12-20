@@ -11,6 +11,7 @@ own (a file of the same name that Skyfold didn't write is left alone).
 from __future__ import annotations
 
 import base64
+import hashlib
 import html
 import json
 import logging
@@ -268,6 +269,21 @@ def as_json(nodes: list[Item]) -> list[dict]:
 CACHE_LOCK = threading.Lock()
 
 
+def _local_keys(nodes, owner):
+    """Pair cached positions with account-scoped identities, outside the browser tree."""
+    keys = {}
+    stack = [(nodes, "root")]
+    while stack:
+        children, parent = stack.pop()
+        for index, item in enumerate(children):
+            path = f"{parent}.{index}"
+            if item.is_folder:
+                stack.append((item.children, path))
+            else:
+                keys[path] = hashlib.sha256((owner + "\0" + item.name).encode()).hexdigest()
+    return keys
+
+
 def save_cache(nodes: list[Item], current: Callable[[], bool] | None = None, *, apple_id: str = "") -> None:
     """What the extension gets (see native_host): written after every complete read.
     current: is the account this was read for still signed in? (No: NotCurrent, nothing written.)
@@ -278,7 +294,8 @@ def save_cache(nodes: list[Item], current: Callable[[], bool] | None = None, *, 
     from .native_host import cache_file, cache_owner
 
     path = cache_file()
-    data = json.dumps({"owner": cache_owner(apple_id),
+    owner = cache_owner(apple_id)
+    data = json.dumps({"owner": owner, "local_keys": _local_keys(nodes, owner),
                        "updated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                        "tree": as_json(nodes)}, ensure_ascii=False)
     with CACHE_LOCK:

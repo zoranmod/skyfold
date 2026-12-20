@@ -336,6 +336,9 @@ def enqueue(db, owner, key, requests, *, source="", inverse=""):
                 additions.add(url_key(address))
         positions = {v["folder"]: data["stamps"].get(v["folder"]) for v in (before, after) if v}
         command = dict(kind=kind, before=before, after=after, parents=positions)
+        if source == "safari":
+            require(kind == "add")
+            command["safari_key"] = request["source_id"]
         if kind == "delete":
             command["copies"] = _siblings(data, before)
         elif inverse and kind == "add":

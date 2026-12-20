@@ -363,6 +363,126 @@ def test_pause_holds_user_edits_until_next_verified_read(org):
     assert b.sync([link()])[0]["kind"] == "delete"
 
 
+def _safari_cache(*paths):
+    bookmarks.save_cache([bookmarks.Item(str(i), False, "Test", f"https://{p}.invalid/")
+                          for i, p in enumerate(paths)], apple_id="one@example.invalid")
+
+
+@pytest.mark.parametrize("initial,steps", [
+    (("x", "x"), [("x", "y")]),             # edited one of two identical addresses
+    (("x",), [(), ("y",)]),                 # same identity returns with an edited address
+    (("x",), [(), ("x",)]),                 # temporarily absent
+    (("x",), [("y",), ("y", "x")]),        # delayed old copy after an address edit
+])
+def test_safari_reappearing_or_edited_link_needs_review(org, initial, steps):
+    b = Browser()
+    b.sync([])
+    _safari_cache(*initial)
+    org.smart("safari", b.id, True)
+    for step in steps:
+        _safari_cache(*step)
+        assert not b.sync([])
+    _safari_cache(*steps[-1], "fresh")
+    op, = b.sync([])
+    assert op["after"]["url"] == "https://fresh.invalid/"
+
+
+@pytest.mark.parametrize("scenario", ["gone", "duplicate", "unreadable"])
+def test_safari_pending_rechecked_on_browser_reconnect(org, monkeypatch, scenario):
+    from skyfold import organizer
+
+    b = Browser()
+    b.sync([])
+    _safari_cache("base")
+    org.smart("safari", b.id, True)
+    _safari_cache("base", "waiting")
+    assert org.snapshot()["history"][0]["status"] == "queued"
+    # The independent cache was saved, but the organizer missed its notification.
+    monkeypatch.setattr(organizer, "safari_changed", lambda: None)
+    if scenario == "unreadable":
+        native_host.cache_file().unlink()
+    else:
+        _safari_cache("base", *(["waiting", "waiting"] if scenario == "duplicate" else []))
+    org.queue([dict(profile=b.id, kind="add", after=link())])
+    op, = b.sync([])
+    assert op["after"]["url"] == link()["url"]
+    if scenario == "unreadable":
+        _safari_cache("base", "waiting")
+        op, = b.sync([link()])
+        assert op["after"]["url"] == "https://waiting.invalid/"
+    else:
+        assert "cancelled" in [r["status"] for r in org.snapshot()["history"]]
+
+
+def test_changed_address_and_late_old_copy_in_one_snapshot(org):
+    b = Browser()
+    b.sync([])
+    original = bookmarks.Item("private-original", False, "One", "https://a.invalid/")
+    changed = bookmarks.Item("private-original", False, "One", "https://b.invalid/")
+    replay = bookmarks.Item("late", False, "One", original.url)
+    bookmarks.save_cache([original], apple_id="one@example.invalid")
+    org.smart("safari", b.id, True)
+    bookmarks.save_cache([replay, changed], apple_id="one@example.invalid")
+    assert not b.sync([])
+    fresh = bookmarks.Item("new", False, "One", "https://c.invalid/")
+    bookmarks.save_cache([fresh, changed, replay], apple_id="one@example.invalid")
+    op, = b.sync([])
+    assert op["after"]["url"] == fresh.url
+    assert "safari_key" not in op
+
+
+def test_safari_private_keys_never_reach_browser(org):
+    import json
+
+    folder = bookmarks.Item("private-folder", True, "Folder")
+    folder.children.append(bookmarks.Item("private-id", False, "One", "https://a.invalid/"))
+    bookmarks.save_cache([folder], apple_id="one@example.invalid")
+    raw = native_host.cache_file().read_text(encoding="utf-8")
+    assert "private-id" not in raw
+    key = json.loads(raw)["local_keys"]["root.0.0"]
+    reply = native_host.answer(dict(cmd="bookmarks", local_keys=True))
+    assert key not in repr(reply) and "local_keys" not in reply
+    assert reply["tree"] == [{"t": "Folder", "c": [{"t": "One", "u": "https://a.invalid/"}]}]
+    bookmarks.save_cache([folder], apple_id="two@example.invalid")
+    assert key not in native_host.cache_file().read_text(encoding="utf-8")
+
+
+def test_safari_legacy_cache_requires_fresh_baseline(org):
+    import json
+
+    b = Browser()
+    b.sync([])
+    _safari_cache("base")
+    path = native_host.cache_file()
+    legacy = json.loads(path.read_text(encoding="utf-8"))
+    legacy.pop("local_keys")
+    path.write_text(json.dumps(legacy), encoding="utf-8")
+    org.smart("safari", b.id, True)
+    _safari_cache("base", "existing")
+    assert not b.sync([])
+    _safari_cache("base", "existing", "fresh")
+    op, = b.sync([])
+    assert op["after"]["url"] == "https://fresh.invalid/"
+
+
+@pytest.mark.parametrize("missed", [True, False])
+def test_safari_queued_link_replaced_by_identical_copy(org, monkeypatch, missed):
+    from skyfold import organizer
+
+    b = Browser()
+    b.sync([])
+    _safari_cache("base")
+    org.smart("safari", b.id, True)
+    _safari_cache("base", "pending")
+    if missed:
+        monkeypatch.setattr(organizer, "safari_changed", lambda: None)
+    bookmarks.save_cache([bookmarks.Item("0", False, "Test", "https://base.invalid/"),
+                          bookmarks.Item("replacement", False, "Test", "https://pending.invalid/")],
+                         apple_id="one@example.invalid")
+    assert not b.sync([])
+    assert org.snapshot()["history"][0]["status"] == "cancelled"
+
+
 def test_address_change_in_safari_stays_for_review(org):
     b = Browser()
     b.sync([])

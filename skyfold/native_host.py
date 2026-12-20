@@ -138,6 +138,11 @@ def answer(msg: dict) -> dict:
         return respond(msg)
     if cmd != "bookmarks":
         return {"ok": False, "error": "unknown"}
+    return cached_bookmarks()
+
+
+def cached_bookmarks(*, local_keys=False):
+    """Only the in-process organizer can request private source identities."""
     try:
         from . import auth
 
@@ -165,7 +170,10 @@ def answer(msg: dict) -> dict:
         return {"ok": False, "error": "no-bookmarks"}
     if not _valid_tree(data.get("tree")):
         return {"ok": False, "error": "unreadable"}
-    return {"ok": True, "updated": data.get("updated"), "tree": data["tree"]}
+    result = {"ok": True, "updated": data.get("updated"), "tree": data["tree"]}
+    if local_keys:
+        result["local_keys"] = data.get("local_keys")
+    return result
 
 
 def serve(inp=None, out=None) -> int:

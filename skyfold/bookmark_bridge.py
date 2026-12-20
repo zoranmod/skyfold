@@ -5,7 +5,7 @@ import json
 import secrets
 
 from . import bookmark_store as store
-from .organizer import smart_additions
+from .organizer import safari_candidates, smart_additions, source_matches
 
 
 def _release(db, owner, profile):
@@ -16,14 +16,26 @@ def _release(db, owner, profile):
                (owner, key))
     result = []
     lookup = store.index(profile)
-    for row in db.execute("SELECT token,data FROM actions WHERE owner=? AND profile=? "
+    safari = None
+    checked_safari = False
+    for row in db.execute("SELECT token,data,source FROM actions WHERE owner=? AND profile=? "
                           "AND status='queued' ORDER BY rowid", (owner, key)):
         command = store.unpack(row["data"], owner)
+        if row["source"] == "safari":
+            if not checked_safari:
+                safari = safari_candidates(owner)
+                checked_safari = True
+            if safari is None:
+                continue  # no verified cache yet, keep other commands independent
+            if not source_matches(command, safari, safari=True):
+                db.execute("UPDATE actions SET status='cancelled' WHERE token=?", (row["token"],))
+                continue
         if not store.valid_action(command, profile, lookup):
             db.execute("UPDATE actions SET status='stale' WHERE token=?", (row["token"],))
             continue
         db.execute("UPDATE actions SET status='sent' WHERE token=?", (row["token"],))
         command.pop("parents")
+        command.pop("safari_key", None)
         command.pop("copies", None)
         result.append(dict(command, token=row["token"]))
         if len(result) == 5:

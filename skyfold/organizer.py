@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from datetime import datetime
+from hashlib import sha256
 from pathlib import Path
 
 from . import bookmark_store as store
@@ -11,7 +12,7 @@ from . import native_host
 
 def safari_profile(owner):
     """Use the same complete, account-checked cache as the read-only extension."""
-    data = native_host.answer({"cmd": "bookmarks"})
+    data = native_host.cached_bookmarks(local_keys=True)
     if not data.get("ok") or store.active_owner() != owner:
         return None
     try:
@@ -19,6 +20,9 @@ def safari_profile(owner):
     except (TypeError, ValueError, OverflowError):
         updated = 0
     folders, links = {"root": "Safari"}, []
+    keys = data["local_keys"]
+    identified = isinstance(keys, dict)
+    used = set()
     stack = [(data["tree"], "root")]
     while stack:
         nodes, parent = stack.pop()
@@ -33,25 +37,64 @@ def safari_profile(owner):
                     store.text(node["t"], 1024, empty=True)
                 except ValueError:
                     continue
-                links.append(dict(id=key, stamp="", title=node["t"], url=node["u"], index=n,
+                identity = keys.get(key) if identified else None
+                if (not isinstance(identity, str) or len(identity) != 64
+                        or any(c not in "0123456789abcdef" for c in identity) or identity in used):
+                    identified = False
+                    identity = key
+                used.add(identity)
+                links.append(dict(id=identity, stamp="", title=node["t"], url=node["u"], index=n,
                                   folder=parent, changed=0))
     return dict(id="safari", browser="Safari", label="iCloud", updated=updated, scope="Safari",
-                root="root", folders=folders, items=links)
+                root="root", folders=folders, items=links, identified=identified)
 
 
 def _baseline(data):
-    return dict(urls=[store.url_key(row["url"]) for row in data["items"]],
-                ids=[[row["id"], row["stamp"]] for row in data["items"]] if data["id"] != "safari" else [])
+    state = dict(urls=[store.url_key(row["url"]) for row in data["items"]],
+                 ids=[[row["id"], row["stamp"]] for row in data["items"]])
+    if data["id"] == "safari":
+        state["identified"] = data["identified"]
+    return state
+
+
+def _url_history_key(url):
+    # Do not retain the full address of a removed Safari bookmark.
+    return sha256(url.encode("utf-8")).hexdigest()
+
+
+def _unique_links(data):
+    counts = Counter()
+    current = {}
+    for row in data["items"]:
+        url = store.url_key(row["url"])
+        counts[url] += 1
+        if counts[url] == 1:
+            current[url] = row
+        else:
+            current.pop(url, None)
+    return counts, current
+
+
+def safari_candidates(owner):
+    """Recheck queued automatic copies even if a cache notification was missed."""
+    data = safari_profile(owner)
+    return _unique_links(data)[1] if data and data["identified"] else None
+
+
+def source_matches(command, current, *, safari):
+    after = command["after"]
+    original = current.get(after["url"])
+    return (original is not None and original["title"] == after["title"]
+            and (not safari or original["id"] == command.get("safari_key")))
 
 
 def smart_additions(db, owner, data):
     """Only previously unseen, unambiguous additions. Never chase a removal or edit."""
     src = data["id"]
     rules = db.execute("SELECT * FROM rules WHERE owner=? AND source=?", (owner, src)).fetchall()
-    if not rules:
+    if not rules or (src == "safari" and not data["identified"]):
         return
-    counts = Counter(store.url_key(r["url"]) for r in data["items"])
-    current = {store.url_key(r["url"]): r for r in data["items"] if counts[store.url_key(r["url"])] == 1}
+    counts, current = _unique_links(data)
     # A -> B and B -> C are separate permissions. A copy just delivered to B
     # is not a new user bookmark to forward into C (e.g. a work profile).
     delivered = set()
@@ -66,29 +109,51 @@ def smart_additions(db, owner, data):
         where = (owner, src, target)
         baseline = store.unpack(rule["data"], owner)
         ids, seen = set(map(tuple, baseline["ids"])), set(baseline["urls"])
+        retired = dict.fromkeys(baseline.get("retired", ()))
+        missing_ids = dict.fromkeys(baseline.get("missing_ids", ()))
         dest = store.profile(db, owner, target)
         unavailable = {store.url_key(r["url"]) for r in dest["items"]}
         # A queued auto-copy may outlive a browser process. Invalidate it if
         # the source changes again before the destination reconnects.
         for row in db.execute("SELECT token,data FROM actions WHERE owner=? AND source=? AND profile=? "
                               "AND status='queued'", where):
-            after = store.unpack(row["data"], owner)["after"]
-            original = current.get(after["url"])
-            if not original or original["title"] != after["title"]:
+            command = store.unpack(row["data"], owner)
+            if not source_matches(command, current, safari=src == "safari"):
                 db.execute("UPDATE actions SET status='cancelled' WHERE token=?", (row["token"],))
         pending = store.pending(db, owner, target)
         unavailable.update(store.url_key(a["after"]["url"]) for a in pending if a["after"])
-        new = [dict(kind="add", after=dict(title=r["title"], url=url, folder=dest["root"]))
+        new = [dict(kind="add", source_id=r["id"], after=dict(title=r["title"], url=url, folder=dest["root"]))
                for url, r in current.items()
                if url not in seen and url not in delivered and url not in unavailable
-               and (r["id"], r["stamp"]) not in ids]
+               and (r["id"], r["stamp"]) not in ids and r["id"] not in missing_ids
+               and (not retired or _url_history_key(url) not in retired)]
         # Large imports are for manual comparison. Never split them into silent small batches.
-        # The Safari export has no stable local IDs. A removal alongside a
-        # new URL might be an edit. Leave that comparison for manual review.
-        ambiguous = src == "safari" and not seen.issubset(counts)
+        # Rebaseline legacy rules once. Even losing one of two copies of the
+        # same URL can mean a replacement under a new record identity.
+        ambiguous = src == "safari" and (not baseline.get("identified")
+                                         or not Counter(baseline["urls"]) <= counts)
         if not ambiguous and 0 < len(new) <= min(25, store.MAX_PENDING - len(pending)):
             store.enqueue(db, owner, target, new, source=src)
         state = _baseline(data)
+        if src == "safari":
+            # A delayed client can reintroduce the old address after a rename or
+            # deletion. Remember absences across restarts, scoped to this rule.
+            if retired:
+                for url in counts.keys() - seen:
+                    retired.pop(_url_history_key(url), None)
+            if baseline.get("identified"):
+                present = {row["id"] for row in data["items"]}
+                for key in present:
+                    missing_ids.pop(key, None)
+                for key, _ in baseline["ids"]:
+                    if key not in present:
+                        missing_ids[key] = None
+                if missing_ids:
+                    state["missing_ids"] = list(missing_ids)[-store.MAX_LINKS:]
+            for url in sorted(seen - counts.keys()):
+                retired[_url_history_key(url)] = None
+            if retired:
+                state["retired"] = list(retired)[-store.MAX_LINKS:]
         if baseline != state:
             db.execute("UPDATE rules SET data=? WHERE owner=? AND source=? AND target=?",
                        (store.pack(state, owner), *where))

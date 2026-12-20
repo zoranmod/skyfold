@@ -5,7 +5,7 @@ All notable changes to Skyfold are listed here. The format follows [Keep a Chang
 ## [Unreleased]
 
 ### Added
-- **Bookmarks window (preview).** Compare profiles, search by site or folder, inspect duplicates and export selected links. With the matching 1.1.0 extension and portable app, connect one folder or all supported personal folders. Review browser changes, undo individual edits and recover missing addresses from saved versions. Smart Sync optionally copies new links in one direction. Safari stays read-only.
+- **Bookmarks window (preview).** Compare profiles, search by site or folder, inspect duplicates and export selected links. With the matching 1.1.0 extension and portable app, connect one folder or all supported personal folders. Review browser changes, undo individual edits and recover missing addresses from saved versions. Smart Sync optionally copies new links in one direction. It checks Safari record identity, holds back returning addresses and checks pending automatic copies again when a browser reconnects. Safari stays read-only.
 - **Optional services.** General settings now also control iCloud Drive, Notes and Bookmarks. The panel and tray menu show enabled services only.
 
 ### Fixed
