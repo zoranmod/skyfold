@@ -1,6 +1,6 @@
 # Safari bookmarks · supervised protocol study
 
-**The first rename later acquired a duplicate. A separate control with Mac sync reportedly off stayed stable for 15 minutes. No general write support.** The portable client still treats Safari as a read-only source. The lab's LocalAdapter continues to reject real endpoints. A private read-only run used an existing owner-approved session with Skyfold stopped. No account, personal values, raw records, device identifiers, session information or tokens belong in this repository.
+**The first rename later acquired a duplicate. A separate control stayed stable through the Mac rejoining. No general write support.** The portable client still treats Safari as a read-only source. The lab's LocalAdapter continues to reject real endpoints. A private read-only run used an existing owner-approved session with Skyfold stopped. No account, personal values, raw records, device identifiers, session information or tokens belong in this repository.
 
 ## Evidence from the Bookmarks zone
 
@@ -63,7 +63,9 @@ The previous rename trial remains stopped. The owner reported disabling sync on 
 
 The owner saw the new control on the iPhone. A fresh backup and exact dry run preceded one conditional rename, which changed only the title and its generation. The original record identity, position, URL and parent stayed the same. The owner saw the new name once and no old name on iPhone. Paired full reads immediately after the update, after 10 minutes 51 seconds and after 15 minutes 25 seconds agreed. There was one control URL and no new record. Both earlier links were preserved.
 
-This single control used a different URL and a fresh identity. It does not prove the Mac caused the previous duplication or that the control will survive rejoining. The next useful observation is a full snapshot after the Mac rejoins, without another programmatic write in between. Keep production Safari writes disabled.
+The owner then re-enabled Safari sync on the Mac and selected Merge. The Mac briefly showed the earlier control title, then only the new one alongside the two original links. Two complete reads after that report and another two 15 minutes 22 seconds later matched the confirmed post-rename snapshot exactly. The control retained its identity and had one URL occurrence. Both older records remained present. No programmatic write took place during the rejoin test.
+
+The transient display of the old name is not evidence of a separate CloudKit record. In contrast, the earlier duplicate had a distinct identity. This control used a different URL and a fresh identity. It cannot determine the cause of the earlier duplication or guarantee that later merges are safe. Keep production Safari writes disabled.
 
 ## Boundaries of this run
 
