@@ -1395,9 +1395,13 @@ class SettingsDialog(_Dialog):
         return min(max(tallest, self._held if self.isVisible() else 0), self._limit())
 
     def _limit(self) -> int:
-        """Up to the screen (less a margin) the window is on."""
+        """Up to the screen's work area the window is on, less the small margin _set_height keeps above
+        the taskbar and under the top: a tab that fits on the screen never scrolls (92% of the screen
+        left the tallest tab, General, a few pixels of scroll on a 1080p screen)."""
         screen = self.screen() or QApplication.primaryScreen()
-        return int(screen.availableGeometry().height() * 0.92) if screen is not None else 900
+        if screen is None:
+            return 900
+        return screen.availableGeometry().height() - 2 * tokens.SPACE["s"]
 
     def _fit(self, animate: bool = False) -> None:
         """Glide to the tab's own height (180 ms), as Skyshot's Settings does."""
@@ -1790,14 +1794,15 @@ class SettingsDialog(_Dialog):
                       t("Turned on and off in Windows' Startup apps.") if store.packaged()
                       else t("Skyfold waits quietly in the system tray."), self.autostart)
         self.notif = Combo()
-        self.notif.addItem(t("Skyfold's own"), "skyfold")
-        self.notif.addItem(t("Windows' own"), "windows")
+        self.notif.addItem(t("Skyfold cards"), "skyfold")
+        self.notif.addItem(t("Windows notifications"), "windows")
         self.notif.addItem(t("Important only"), "off")  # (sign-in, deletions to confirm, updates)
         self.notif.setCurrentIndex(max(0, self.notif.findData(
             self.s.notification_style if self.s.notifications else "off")))
         self._setting(win, "bell", t("Notifications"),
-                      t("Skyfold's own keep quiet during Do Not Disturb. Important only still shows sign-in, "
-                        "deletions waiting for your OK and updates."), self._wide(self.notif))
+                      t("Skyfold cards show above the tray. Windows notifications stay in the "
+                        "Notification Center. Important only: sign-in, deletions to confirm, updates."),
+                      self._wide(self.notif))
         self.tray_style = Combo()
         self.tray_style.addItem(t("Blue, as the app"), "colour")
         self.tray_style.addItem(t("White or black"), "mono")
