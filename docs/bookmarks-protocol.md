@@ -1,6 +1,6 @@
 # Safari bookmarks · supervised protocol study
 
-**One created link seen on both devices. The earlier folder required a native rename for the Mac title. No general write support.** The portable client still treats Safari as a read-only source. The lab's LocalAdapter continues to reject real endpoints. A private read-only run used an existing owner-approved session with Skyfold stopped. No account, personal values, raw records, device identifiers, session information or tokens belong in this repository.
+**Live trial paused. The renamed link later acquired a duplicate on both devices. No general write support.** The portable client still treats Safari as a read-only source. The lab's LocalAdapter continues to reject real endpoints. A private read-only run used an existing owner-approved session with Skyfold stopped. No account, personal values, raw records, device identifiers, session information or tokens belong in this repository.
 
 ## Evidence from the Bookmarks zone
 
@@ -48,6 +48,14 @@ The owner restored the folder title on the iPhone. The original identity, positi
 The isolated first-rename trial permits only a tagged update of that exact leaf at the version returned by creation. It changes the title and its group generation, checks an independent read and never retries. The network runner and all private artifacts remain outside this repository.
 
 The earlier manually added link subsequently appeared in the intended folder with the requested title and original identity. A second link to the same address appeared at the top under a different identity. The origin of that second record is unknown. Neither link was created by the runner. A URL match is insufficient to deduplicate or select an edit target.
+
+### Delayed duplicate after rename — stop
+
+The conditional update received HTTP 200. Two immediate full reads showed the new title on the original identity, unchanged address and position, and no other changes. The owner first saw the new title alone on the iPhone. After reopening Safari on the Mac, the owner saw both titles on the Mac and then on the iPhone.
+
+Two later full reads showed a separate live record for the old title in the same folder with the same URL. Its creation timestamp was about ten minutes after the rename. The confirmed renamed record and every other previously observed record were unchanged. The new record had IdentityHash and a different position. The renamed record still lacked IdentityHash. Source metadata on the additional record matched that of the earlier extra copy of a manually added link and Mac-associated observation folders. This is consistent with a device replaying older data. It does not prove which client caused it, whether missing metadata contributed, or whether a particular waiting period is sufficient.
+
+Immediate confirmation proves only that the server accepted the change at that point. Recheck the confirmed snapshot after device sync and before any subsequent trial operation. `rename_trial.recheck` rejects a later second identity even if the original receipt is still valid. Do not adopt or delete the extra record, retry the rename, or advance to other mutations. Keep both copies for diagnosis. A future controlled retest should include a native-only baseline and an offline client rejoining before judging success.
 
 ## Boundaries of this run
 

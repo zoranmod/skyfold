@@ -18,6 +18,29 @@ def _trial():
     return baseline, baseline + [deepcopy(receipt)], folder["recordName"], receipt
 
 
+def test_delayed_second_identity_blocks_followup_even_with_exact_rename_receipt():
+    baseline, before, root, receipt = _trial()
+    key = receipt["recordName"]
+    body = json.loads(rename_trial.wire(baseline, before, root, receipt))
+    confirmed = deepcopy(before)
+    confirmed[1]["fields"].update(body["operations"][0]["record"]["fields"])
+    confirmed[1]["recordChangeTag"] = "new-version"
+    reply = {"records": [deepcopy(confirmed[1])]}
+    assert rename_trial.recheck(before, confirmed, confirmed[::-1], root, key, reply).tag_changed
+
+    copy = deepcopy(receipt)
+    copy["recordName"] = "synthetic-later-id"
+    copy["recordChangeTag"] = "synthetic-later-version"
+    copy["fields"]["IdentityHash"] = {"type": "BYTES", "value": "YQ=="}
+    later = confirmed + [copy]
+    original = deepcopy(later)
+    with pytest.raises(Halt, match="Late duplicate") as error:
+        rename_trial.recheck(before, confirmed, later, root, key, reply)
+    assert later == original and "synthetic" not in str(error.value)
+    with pytest.raises(Halt, match="Zone changed"):
+        rename_trial.recheck(before, confirmed, confirmed[:1], root, key, reply)
+
+
 def test_rename_is_conditional_and_preserves_other_fields():
     baseline, before, root, receipt = _trial()
     body = json.loads(rename_trial.wire(baseline, before, root, receipt))

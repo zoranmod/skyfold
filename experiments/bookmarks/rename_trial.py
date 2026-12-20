@@ -65,3 +65,23 @@ def check(before, after, root, key, reply):
                    ("recordName", "recordType", "recordChangeTag", "fields"))):
         raise Halt("Update receipt mismatch.")
     return result
+
+
+def recheck(before, confirmed, later, root, key, reply):
+    """Detect divergence after initial success. No retry, cleanup or adoption."""
+    result = check(before, confirmed, root, key, reply)
+    expected, current = _index(confirmed), _index(later)
+    for other, row in current.items():
+        if other == key or row.get("deleted") or row.get("recordType") != LINK:
+            continue
+        fields = row.get("fields")
+        if not isinstance(fields, dict):
+            raise Halt("Incomplete follow-up record.")
+        parent = fields.get("ParentFolder")
+        ref = parent.get("value") if isinstance(parent, dict) else None
+        if (isinstance(ref, dict) and ref.get("recordName") == root
+                and bm._text(fields.get("URL")) == URL and other not in expected):
+            raise Halt("Late duplicate in trial folder. Keep both and stop.")
+    if not _same(expected, current):
+        raise Halt("Zone changed after the rename. Stop.")
+    return result
