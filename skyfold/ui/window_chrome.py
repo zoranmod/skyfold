@@ -187,12 +187,15 @@ class CaptionButton(QAbstractButton):
             edge.setAlpha(_SINGLE["edge_alpha"])
             p.setPen(QPen(edge, D.STROKE["hairline"]))
             p.setBrush(Qt.NoBrush)
-            radius = D.SIZE["caption_button_tile_radius"] - 0.5
-            p.drawRoundedRect(tile.adjusted(0.5, 0.5, -0.5, -0.5), radius, radius)
+            inset = D.STROKE["hairline"] / 2
+            radius = D.SIZE["caption_button_tile_radius"] - inset
+            p.drawRoundedRect(tile.adjusted(inset, inset, -inset, -inset), radius, radius)
         if self.hasFocus() and self._keyboard:  # (reached with Tab only: the app's focus ring)
             p.setPen(QPen(QColor(self.c.get("focus_ring", D.INK['paper'])), D.STROKE["outline"]))
             p.setBrush(Qt.NoBrush)
-            p.drawRoundedRect(tile.adjusted(-2, -2, 2, 2), D.RADIUS['card'], D.RADIUS['card'])
+            # Leave real air between the focus stroke and the outer window frame.
+            margin = D.STROKE["hairline"]
+            p.drawRoundedRect(tile.adjusted(-margin, -margin, margin, margin), D.RADIUS["card"], D.RADIUS["card"])
         self._draw_sign(p, sign)
         p.end()
 
@@ -201,21 +204,37 @@ class CaptionButton(QAbstractButton):
         p.setRenderHint(QPainter.Antialiasing)
         p.setPen(QPen(colour, _CAPTION["stroke"], Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
         p.setBrush(Qt.NoBrush)
-        cx, cy = self.width() // 2, self.height() // 2
+        # All four signs share the same centred envelope. Snap the horizontal
+        # stroke in device coordinates, including a fractional widget origin.
+        center = QRectF(self.rect()).center()
         half = _CAPTION["sign"] / 2
-        box = QRectF(cx - half + 0.5, cy - half + 0.5, 2 * half - 1, 2 * half - 1)
+        inset = D.STROKE["hairline"] / 2
+        cx, cy = center.x(), center.y()
+        side = _CAPTION["sign"] - 2 * inset
+        box = QRectF(cx - side / 2, cy - side / 2, side, side)
         if self.kind == "min":
-            p.drawLine(QPointF(cx - half, cy + 0.5), QPointF(cx + half, cy + 0.5))
+            transform = p.deviceTransform()
+            scale = transform.m22()
+            if scale > 0:
+                physical = transform.map(center).y()
+                offset = (round(_CAPTION["stroke"] * scale) % 2) / 2
+                cy += (round(physical - offset) + offset - physical) / scale
+            p.drawLine(QPointF(cx - half, cy), QPointF(cx + half, cy))
         elif self.kind == "max":
-            p.drawRoundedRect(box, D.METRIC['outline'], D.METRIC['outline'])
+            p.drawRoundedRect(box, D.METRIC["outline"], D.METRIC["outline"])
         elif self.kind == "restore":
-            p.drawRoundedRect(QRectF(box.left(), box.top() + 2, 7, 7), D.METRIC['outline'], D.METRIC['outline'])
-            p.drawPolyline([QPointF(box.left() + 2.5, box.top() + 0.5), QPointF(box.right() - 1.5, box.top() + 0.5)])
-            p.drawPolyline([QPointF(box.right() - 0.5, box.top() + 1.5), QPointF(box.right() - 0.5, box.bottom() - 2.5)])
-            p.drawArc(QRectF(box.right() - 3.5, box.top() + 0.5, 3, 3), 0, 90 * 16)
+            shift = D.SPACE["xxs"]
+            front = box.adjusted(0, shift, -shift, 0)
+            p.drawRoundedRect(front, D.METRIC["outline"], D.METRIC["outline"])
+            back = QPainterPath(QPointF(front.left() + shift, box.top()))
+            radius = D.METRIC["outline"]
+            back.lineTo(box.right() - radius, box.top())
+            back.quadTo(box.topRight(), QPointF(box.right(), box.top() + radius))
+            back.lineTo(box.right(), front.bottom() - shift)
+            p.drawPath(back)
         else:
-            p.drawLine(QPointF(cx - 4.5, cy - 4.5), QPointF(cx + 5.5, cy + 5.5))
-            p.drawLine(QPointF(cx + 5.5, cy - 4.5), QPointF(cx - 4.5, cy + 5.5))
+            p.drawLine(box.topLeft(), box.bottomRight())
+            p.drawLine(box.topRight(), box.bottomLeft())
 
 
 class TitleBar(QWidget):
@@ -279,7 +298,8 @@ class TitleBar(QWidget):
         self.update()
 
     def icon_rect(self) -> QRect:
-        return QRect(ICON_LEFT, (self.height() - 16) // 2, 16, 16)
+        size = D.METRIC["l"]
+        return QRect(ICON_LEFT, (self.height() - size) // 2, size, size)
 
     def zone(self, pos: QPoint) -> str:
         """What the title row has at pos (its own coordinates): the maximize button ("max"), another
@@ -311,7 +331,11 @@ class TitleBar(QWidget):
         font.setPixelSize(D.PX['caption'])
         p.setFont(font)
         p.setPen(self.text_colour())
-        room = max(0, self.min_button.x() - 8 - TEXT_LEFT)
+        # Hidden buttons keep stale positions. Also reserve the search field
+        # and sidebar control when a library puts them in its title row.
+        first = min((child.x() for child in self.findChildren(QWidget, options=Qt.FindDirectChildrenOnly)
+                     if not child.isHidden() and child.x() >= TEXT_LEFT), default=self.width())
+        room = max(0, first - D.SPACE["s"] - TEXT_LEFT)
         text = QFontMetricsF(font).elidedText(self.name, Qt.ElideRight, room)
         p.drawText(QRectF(TEXT_LEFT, 0, room, self.height() - 1), Qt.AlignVCenter | Qt.AlignLeft, text)
         p.end()
