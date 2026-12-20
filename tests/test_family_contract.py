@@ -24,6 +24,8 @@ def test_ui_literals_and_references():
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "QPen":
                 if len(node.args) > 1 and isinstance(node.args[1], ast.Constant) and node.args[1].value:
                     violations.append((path.name, node.lineno))
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "css_layer":
+                assert node.args[0].value in tokens.LAYER
             if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Attribute):
                 owner = node.value
                 if isinstance(owner.value, ast.Name) and owner.value.id == "D" and isinstance(node.slice, ast.Constant):

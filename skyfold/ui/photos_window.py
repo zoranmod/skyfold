@@ -1070,7 +1070,7 @@ class Card(QAbstractButton):
         p.setPen(QColor(D.INK['paper']))
         f = QFont(self.font())
         f.setFamilies(D.FONT["display"])
-        f.setPixelSize(D.PX["hero"] if not self.mosaic else D.PX["title"])
+        f.setPixelSize(D.PX["cover"] if not self.mosaic else D.PX["title"])
         f.setWeight(QFont.DemiBold)
         p.setFont(f)
         p.drawText(r.adjusted(16, 0, -16, -32), Qt.AlignLeft | Qt.AlignBottom, self.title)
@@ -1800,7 +1800,7 @@ class PhotosWindow(LibraryDialog):
             f"#PhotosToast{{background:transparent;border:none;padding:{D.METRIC['gutter']}px {D.SPACE['l']}px;color:{c['text']}}}"
             f"#PhotosViewer, #PhotosViewerBar {{background:transparent}}"
             f"#PhotosViewer QLabel{{color:{c['text']};background:transparent}}"
-            f"QLabel#PhotosTitle {{color:{c['text']};background:transparent;font-family:{D.stack('display')};font-size:{D.PX['amount']}px;font-weight:600}}"
+            f"QLabel#PhotosTitle {{color:{c['text']};background:transparent;font-family:{D.stack('display')};font-size:{D.PX['hero']}px;font-weight:600}}"
             f"QLabel#PhotosSubtitle {{color:{_css(u['text2'])};background:transparent;font-size:{D.PT['small']}pt}}"
             f"QLabel#PhotosSelCount {{color:{_css(u['text2'])};background:transparent;font-size:{D.PX['label']}px;font-weight:600}}"
             f"QLabel#PhotosDate {{font-family:{D.stack('display')};font-size:{D.PX['body']}px;font-weight:600}}"

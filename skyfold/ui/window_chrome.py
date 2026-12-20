@@ -202,9 +202,10 @@ class CaptionButton(QAbstractButton):
         p.setPen(QPen(colour, _CAPTION["stroke"], Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
         p.setBrush(Qt.NoBrush)
         cx, cy = self.width() // 2, self.height() // 2
-        box = QRectF(cx - 5 + 0.5, cy - 5 + 0.5, 9, 9)
+        half = _CAPTION["sign"] / 2
+        box = QRectF(cx - half + 0.5, cy - half + 0.5, 2 * half - 1, 2 * half - 1)
         if self.kind == "min":
-            p.drawLine(QPointF(cx - 5, cy + 0.5), QPointF(cx + 5, cy + 0.5))
+            p.drawLine(QPointF(cx - half, cy + 0.5), QPointF(cx + half, cy + 0.5))
         elif self.kind == "max":
             p.drawRoundedRect(box, D.METRIC['outline'], D.METRIC['outline'])
         elif self.kind == "restore":
