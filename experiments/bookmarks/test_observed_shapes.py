@@ -5,7 +5,7 @@ from copy import deepcopy
 
 import pytest
 
-from .observe import check_new_top_folder, observe
+from .observe import check_new_link, check_new_top_folder, observe
 from .probe import TOP, Halt, encoded
 from .transport import FOLDER, LINK, _position
 
@@ -103,6 +103,36 @@ def test_phone_rename_with_unrelated_additions_stops_whole_zone_check():
         "TitleAndIdentityHash_generation": "NUMBER_INT64",
     }
     assert "sample" not in repr(change).lower()
+
+
+@pytest.mark.parametrize("case", ["ok", "parent", "title", "url", "hidden", "additional", "changed"])
+def test_observe_first_link_by_parent_identity(case):
+    folder = _phone_folder()
+    parent_id = folder["recordName"]
+    link = dict(_sample(LINK), recordName="sample-link")
+    link["fields"]["ParentFolder"]["value"]["recordName"] = parent_id
+    expected = (parent_id, "Sample text", "https://example.invalid/sample")
+    before = [folder]
+    after = [folder, link]
+    if case == "ok":
+        result = check_new_link(before, after, *expected)
+        assert result.kind == "created" and "sample" not in repr(result).lower()
+        return
+    if case == "parent":
+        link["fields"]["ParentFolder"]["value"]["recordName"] = "sample-other"
+    elif case in ("title", "url"):
+        link["fields"][case.upper() if case == "url" else "Title"] = encoded("sample-other")
+    elif case == "hidden":
+        folder["fields"]["IsTabGroup"] = {"type": "NUMBER_INT64", "value": 1}
+    elif case == "additional":
+        extra = dict(link, recordName="sample-other")
+        before.append(extra)
+        after.append(extra)
+    elif case == "changed":
+        after[0] = dict(folder, recordChangeTag="sample-next")
+    with pytest.raises(Halt) as error:
+        check_new_link(before, after, *expected)
+    assert "sample" not in str(error.value).lower()
 
 
 def test_one_new_folder_is_not_necessarily_the_requested_folder():

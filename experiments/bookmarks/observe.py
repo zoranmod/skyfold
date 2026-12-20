@@ -143,6 +143,34 @@ def check_new_top_folder(before: list, after: list, expected: str) -> Change:
     return result
 
 
+def check_new_link(before: list, after: list, folder_id: str, title: str, url: str) -> Change:
+    """Read-only check of one device-created link in a known, previously empty folder."""
+    result = observe(before, after)
+    if result.kind != "created" or result.record_type != LINK or not title or not url:
+        raise Halt("Expected one new bookmark.")
+    old, new = _index(before), _index(after)
+    key, = new.keys() - old.keys()
+    fields = new[key]["fields"]
+    if (dict(result.changed).get("ParentFolder") != "REFERENCE/NONE/Bookmarks"
+            or fields["ParentFolder"]["value"]["recordName"] != folder_id
+            or bm._text(fields.get("Title")) != title or bm._text(fields.get("URL")) != url):
+        raise Halt("Unexpected bookmark or destination.")
+    try:
+        folder = old[folder_id]
+        if (folder["recordType"] != FOLDER or folder.get("deleted")
+                or folder["fields"]["ParentFolder"]["value"]["recordName"] != TOP):
+            raise Halt("Expected a live top-level folder.")
+        children = [row["recordName"] for row in after if not row.get("deleted")
+                    and row.get("fields", {}).get("ParentFolder", {}).get("value", {}).get("recordName") == folder_id]
+        parent, = [node for node in bm.build(after) if node.name == folder_id and node.is_folder]
+        child, = parent.children
+    except Exception:
+        raise Halt("Expected one visible bookmark in the observed folder.") from None
+    if children != [key] or child.name != key or child.is_folder or child.title != title or child.url != url:
+        raise Halt("Unexpected contents of observed folder.")
+    return result
+
+
 def observe(before: list, after: list) -> Change:
     """Exactly one identity must differ. Never return titles, addresses, IDs or version values."""
     try:
