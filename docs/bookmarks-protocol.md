@@ -23,6 +23,10 @@ Apple documents [CloudKit modify operations](https://developer.apple.com/library
 
 After a Mac-side creation, repeated reads showed one additional empty BookmarkList with a populated Position, a version tag and the folder field groups above. All earlier records were unchanged. The new folder initially had a default name and a reference to Favorites. The requested top-level name and parent were **not** established by that delta. The timing alone does not identify a user action. No CloudKit mutation was sent.
 
+A separate iPhone creation was verified. Two complete reads matched. Exactly one new empty BookmarkList appeared with the expected title, both at the raw top parent and once at the top of the exported tree. No previous record changed, including the earlier folder. This confirms the iPhone-to-web read path only. It does not establish Mac delivery, write permissions, or whether CloudKit supplies any of these fields on create.
+
+This iPhone folder contained Title, IdentityHash, ParentFolder, Position (populated sortValues), DateAdded, MinimumAPIVersion and the generation/device pairs for TitleAndIdentityHash, ParentAndPosition, DateAdded and MinimumAPIVersion. The ShowIconOnly and IsTabGroup groups were absent. The synthetic test reproduces this shape without replaying any private value.
+
 Use `check_new_top_folder` against the pre-creation snapshot to verify the raw parent as well as the displayed title and location. The export can also put an item with an absent parent at the top. Compare subsequent snapshots separately with `observe` to distinguish a rename on the same identity from another new item. Neither result grants permission to write to the observed folder.
 
 ## Boundaries of this run

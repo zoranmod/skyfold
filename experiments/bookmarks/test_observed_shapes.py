@@ -59,6 +59,23 @@ def test_observed_shape_redacts_every_value(kind):
     assert result.tag_changed and result.changed == (("Title", "ENCRYPTED_BYTES/base64/UTF-8"),)
 
 
+def test_phone_created_top_folder_without_optional_groups():
+    row = _sample(FOLDER)
+    fields = row["fields"]
+    fields["ParentFolder"]["value"]["recordName"] = TOP
+    for group in ("ShowIconOnly", "IsTabGroup"):
+        for suffix in ("", "_generation", "_deviceIdentifier"):
+            del fields[group + suffix]
+    existing = _sample(FOLDER)
+    existing["recordName"] = "unrelated"
+    existing["fields"]["Title"] = encoded("Earlier folder")
+    existing["fields"]["ParentFolder"]["value"]["recordName"] = TOP
+    result = check_new_top_folder([existing], [row, existing], "Sample text")
+    assert len(result.changed) == 14
+    assert dict(result.changed)["Position"] == "BYTES/base64/zlib/default.sortValues"
+    assert "sample-" not in repr(result)
+
+
 def test_one_new_folder_is_not_necessarily_the_requested_folder():
     row = _sample(FOLDER)
     parent = row["fields"]["ParentFolder"]["value"]
