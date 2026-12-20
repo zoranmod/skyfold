@@ -4,6 +4,10 @@ All notable changes to Skyfold are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Added
+- **Bookmarks window (preview).** Compare profiles, search by site or folder, inspect duplicates and export selected links. With the matching 1.1.0 extension and portable app, connect one folder or all supported personal folders. Review browser changes, undo individual edits and recover missing addresses from saved versions. Smart Sync optionally copies new links in one direction. Safari stays read-only.
+- **Optional services.** General settings now also control iCloud Drive, Notes and Bookmarks. The panel and tray menu show enabled services only.
+
 ### Fixed
 - **A busy iCloud no longer shows as a failed photo deletion.** When Apple's server is busy (503, 429) or the connection drops, Skyfold tries again at once and once more at the next sync. A red line appears only when it still fails then, and a deletion iCloud did but didn't confirm is not reported as a failure.
 - **Tray panel on small screens.** At 1366×768 with 150 % or 200 % scaling, the Photos, iCloud Drive and Notes rows drew over one another. The panel now scrolls above its buttons. The tray menu keeps Quit in sight on the smallest screens.

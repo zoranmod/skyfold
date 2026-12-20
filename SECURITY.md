@@ -31,6 +31,7 @@ These paths are for the portable app. The Microsoft Store version uses its packa
 | Crash log | `%LOCALAPPDATA%\Skyfold\crash.log` | only if Skyfold ever crashes: the parts of the program that were running (function names); no note text, file contents or password |
 | Account picture | `%LOCALAPPDATA%\Skyfold\account-….png` | the photo on your own card in Contacts, small; deleted by **Sign out** |
 | Safari bookmarks | `%LOCALAPPDATA%\Skyfold\safari-bookmarks.json` | Local copy for the browser extension, separate from the HTML export and browser bookmarks |
+| Optional bookmark organizer | `%LOCALAPPDATA%\Skyfold\bookmark-organizer.sqlite3` and `bookmark-connection` | Windows DPAPI protects the bookmark payloads, saved versions, pending edits and previous values. Local IDs, binding, times and operation states are metadata. A process running as the same Windows user can access this content. |
 | Settings | `data\settings.json` next to `Skyfold.exe`, or `%LOCALAPPDATA%\Skyfold\data` | Includes your Apple ID email and local folder paths. If you choose to reset a damaged file, its recovery copy is kept in this folder. |
 
 **Sign out** blocks the current session, records the sign-out for the next launch and tries to remove saved session files, cached account pictures, connection diagnostics and the browser extension's local data file. If Windows prevents sign-out from finishing, use *Try again* before leaving the PC. The database, Drive listing, log and email in settings can remain. A later sign-in to the same account can continue where it stopped.

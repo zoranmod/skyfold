@@ -36,7 +36,7 @@
 - **Albums as folders.** Every album you made in Photos also appears under `Albums\`, as hard links that take **no extra disk space** (on a drive without hard links, such as a FAT or exFAT USB drive, they are full copies).
 - **iCloud Drive, two-way.** Sync your whole Drive or just the folders you choose. Changes include new files, edits, moves, renames and deletions. If a file changed on both sides, Skyfold keeps both copies. Folders others share with you are download-only by default.
 - **Apple Notes, read and searched on the PC.** Click *Notes* in the tray panel for a Notes window with your folders, your notes and the note itself, with its checklists, tables, pictures and scans. Search finds words in the text of your notes too, with or without accents, and you can zoom the text, sort the list and fill the screen. Every unlocked note is also saved as a web page in the same folders as in Notes, plus a `Notes.html` library you can open in any browser. One-way (iCloud → PC) and read-only.
-- **Safari bookmarks.** Import the HTML file into Firefox, Chrome or Edge, or use the Edge extension for automatic updates. This works one way, from Safari to your PC.
+- **Bookmarks.** Read your Safari bookmarks on the PC, compare browser profiles and review changes. Safari is read-only. The optional organizer requires portable Skyfold and the matching extension.
 - **Find My.** See your devices, their battery levels and last-seen times, open a map or **Play sound**. Apple may ask you to sign in again to use Find My.
 - **iCloud storage** at a glance in the tray panel.
 - **Activity at a glance.** The tray panel's recent activity shows each sync pass together, and each service's card says when it was last checked. *All activity* opens the last 90 days: what was downloaded, uploaded and deleted, by service and by day, with the totals.
@@ -96,6 +96,19 @@
 
 - **HTML import** creates a separate copy. Importing again can add a second folder. Before removing an old copy, move any bookmarks you added to a safe place.
 - **The Edge extension** replaces the contents of its folder when the Safari copy changes. Keep personal bookmarks outside that folder. Signing out of Skyfold leaves the browser copy in place. Your browser may sync it to other devices.
+
+### Organize browser bookmarks (preview)
+
+This preview needs the extension from this branch (1.1.0) and the matching portable app. An earlier store extension only supports the Safari copy. For now use a separate test profile. The organizer has been tested with synthetic data in Edge, Chromium and Firefox. Chrome, Brave, Vivaldi, Opera and Opera GX are selectable but still need individual release checks. The Microsoft Store app cannot connect to the extension.
+
+1. Turn on **Bookmarks** in **Settings → General**. You can also toggle Notes and iCloud Drive here. Disabled services disappear from the panel and tray menu.
+2. In the extension choose **Manage a folder in Skyfold**. Name this profile and choose one folder, or explicitly confirm **All personal folders** if offered. Repeat for each profile. The organizer pauses the Safari mirror in that profile. The mirror folder, managed items and non-HTTP(S) links are excluded.
+3. Open **Bookmarks** from the tray. Compare two sources, inspect differences and review additions. Open a browser profile to create, edit, move or delete individual bookmarks. The browser's own sync may propagate these edits to other devices. A missing bookmark never causes an automatic deletion.
+4. Use **History & undo** to check results or cancel a queued change. The extension checks after edits and about once a minute while the browser is running. A closed browser must reconnect. This interval does not change the six-hour Safari refresh. If a result is uncertain, inspect the browser before trying again.
+
+**Smart Sync** is optional and directional. It copies new unique addresses into the chosen destination folder (Other Bookmarks for the whole profile). Existing differences, duplicates, batches over 25 new links, edits and deletions need review. An edited Safari address may appear as a new address. This is not a two-way Safari sync.
+
+**Backups** offers up to ten previous versions of each connected browser selection. Review missing addresses before restoring them. Existing links stay in place. If a folder is gone, check the proposed destination. **Disconnect folder**, switching off Bookmarks, changing Apple accounts or signing out clears local organizer history when cleanup succeeds. Export important links to a new HTML file first. See the [extension privacy policy](extension/PRIVACY.md).
 
 ## Why not iCloud for Windows?
 
@@ -178,6 +191,7 @@ To uninstall the portable version, turn off *Start with Windows* and *Safari boo
   - Optional connection diagnostics use `%LOCALAPPDATA%\Skyfold\connections.log` and one rotated file, up to 512 KB each. They include times, request types, server and service categories, recognised path labels, status codes and durations. Request bodies, full URLs, credentials and file names are excluded. The recording stops automatically and the files remain until removed. Use **Settings → About → Connection diagnostics → Delete**.
   - If Skyfold ever crashes: `%LOCALAPPDATA%\Skyfold\crash.log`, with the parts of the program that were running (no note text, file contents or password).
   - With Safari bookmarks on: your bookmarks' titles and addresses in `%LOCALAPPDATA%\Skyfold\safari-bookmarks.json` (for the browser extension), besides the exported HTML file.
+  - With the organizer connected, selected browser snapshots and changes in `bookmark-organizer.sqlite3` in the same private folder. Windows protects bookmark content for the current Windows user. Exported HTML remains readable.
 - **Protect your saved session.** Someone who can read the files in `%LOCALAPPDATA%\Skyfold\session` may be able to access your iCloud while the session is valid. Use a PC you trust and choose **Settings → General → Sign out** to end the local session. This leaves downloaded files, exports and bookmarks already copied into your browser on the PC.
 - To report a security problem privately, see [SECURITY.md](SECURITY.md).
 
