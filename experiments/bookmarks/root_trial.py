@@ -83,6 +83,11 @@ def wire(before, key, device):
 def verify(before, after, key, response):
     """Require both a matching receipt and an independent, isolated addition."""
     change = check_new_top_folder(before, after, TITLE)
+    _check_receipt(before, after, key, response, FOLDER)
+    return change
+
+
+def _check_receipt(before, after, key, response, kind):
     previous, current = _index(before), _index(after)
     if current.keys() - previous.keys() != {key}:
         raise Halt("Wrong new identity.")
@@ -93,10 +98,9 @@ def verify(before, after, key, response):
         raise Halt("Ambiguous reply.")
     row = results[0]
     if (row.get("serverErrorCode") or row.get("deleted") or row.get("recordName") != key
-            or row.get("recordType") != FOLDER or row.get("recordChangeTag") != current[key]["recordChangeTag"]
+            or row.get("recordType") != kind or row.get("recordChangeTag") != current[key]["recordChangeTag"]
             or not _same(row.get("fields"), current[key]["fields"])):
         raise Halt("Reply does not match independent read.")
-    return change
 
 
 def check_device_rename(before, after, key, expected):

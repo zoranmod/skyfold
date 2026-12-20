@@ -36,6 +36,15 @@ def test_position_update_does_not_prove_a_device_rename():
     renamed["fields"]["Title"] = encoded("Sample renamed")
     result = check_device_rename([later], [renamed], key, "Sample renamed")
     assert result.changed == (("Title", "ENCRYPTED_BYTES/base64/UTF-8"),)
+    # Actual device rename filled in both groups together. No single field
+    # can be singled out as the reason why the title appeared on the Mac.
+    additional = {"IdentityHash", "TitleAndIdentityHash_generation",
+                  "TitleAndIdentityHash_deviceIdentifier", "MinimumAPIVersion",
+                  "MinimumAPIVersion_generation", "MinimumAPIVersion_deviceIdentifier"}
+    for field in additional:
+        renamed["fields"][field] = folder["fields"][field]
+    result = check_device_rename([later], [renamed], key, "Sample renamed")
+    assert set(dict(result.changed)) == additional | {"Title"}
     with pytest.raises(Halt):
         check_device_rename([later], [renamed], _id(), "Sample renamed")
     with pytest.raises(Halt):
