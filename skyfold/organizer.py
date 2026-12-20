@@ -106,12 +106,19 @@ def safari_changed():
                 smart_additions(db, owner, data)
 
 
-def _history(db, owner):
+def _history(db, owner, revisions):
     rows = db.execute("SELECT * FROM actions WHERE owner=? ORDER BY rowid DESC", (owner,)).fetchall()
     reversing = {row["inverse"] for row in rows if row["status"] in ("queued", "sent", "unknown")}
     for row in rows:
         change = store.unpack(row["data"], owner)
+        # A short-lived preview for the UI only. Do not alter the authoritative
+        # browser snapshot used for diff, conflict checks, backups or Undo.
+        pending = row["status"] in ("queued", "sent")
+        awaiting = (row["status"] == "done" and change.get("confirmed_on")
+                    and revisions.get(row["profile"]) == change["confirmed_on"])
+        preview = {k: change[k] for k in ("before", "after")} if pending or awaiting else None
         yield dict(token=row["token"], profile=row["profile"], kind=change["kind"], time=row["created"],
+                   preview=preview,
                    status=row["status"], title=(change["after"] or change["before"])["title"],
                    undoable=row["status"] == "done" and row["token"] not in reversing and not row["inverse"])
 
@@ -129,7 +136,8 @@ class Organizer:
                 "SELECT data FROM profiles WHERE owner=? ORDER BY rowid", (self.owner,))]
             if safari:
                 profiles.insert(0, safari)
-            return dict(profiles=profiles, history=list(_history(db, self.owner)),
+            revisions = {p["id"]: p.pop("revision", None) for p in profiles}
+            return dict(profiles=profiles, history=list(_history(db, self.owner, revisions)),
                         versions=[dict(row) for row in db.execute(
                             "SELECT token,profile,created AS time,size AS count FROM versions "
                             "WHERE owner=? ORDER BY rowid DESC", (self.owner,))],

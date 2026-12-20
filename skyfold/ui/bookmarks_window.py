@@ -1,6 +1,6 @@
 """Local Bookmarks library and review window. No browser profiles or network access here.
 
-The browser bridge supplies scoped snapshots. Only an explicit review can queue a change.
+The browser bridge supplies scoped snapshots. Save queues one edit. Deletes and batches require review.
 Missing bookmarks never imply deletion. Compare uses literal addresses, including fragments.
 """
 from __future__ import annotations
@@ -8,24 +8,26 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import datetime
+from itertools import chain
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from PySide6.QtCore import QAbstractTableModel, QModelIndex, QRect, QSignalBlocker, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QKeySequence, QPainter, QPen, QShortcut
-from PySide6.QtWidgets import (QAbstractItemView, QFileDialog, QHBoxLayout, QHeaderView,
+from PySide6.QtCore import QAbstractTableModel, QModelIndex, QRect, QSignalBlocker, Qt, QTimer, QUrl
+from PySide6.QtGui import QColor, QDesktopServices, QFont, QKeySequence, QPainter, QPen, QShortcut
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFileDialog, QHBoxLayout, QHeaderView,
                                QLineEdit, QListWidget, QListWidgetItem, QPushButton, QSizePolicy,
                                QSplitter, QStackedWidget, QStyle, QStyledItemDelegate, QStyleOptionViewItem,
                                QTableView, QVBoxLayout, QWidget)
 from shiboken6 import isValid
 
-from ..bookmark_store import MAX_PENDING, url_key, web
+from ..bookmark_store import MAX_PENDING, text, url_key, web
 from ..i18n import t
 from . import theme, tokens as D
 from .bookmark_art import browser_icon
 from .dialogs import Combo, _label, _palette_of, run_async
 from .icons import glyph
 from .library_frame import LibraryDialog, SearchField
+from .menus import Menu
 from .panel_parts import SoftCard
 from .safe_text import plain_tip
 from .settings_parts import ElidedLabel
@@ -105,6 +107,8 @@ class _Row:
     item: dict
     change: dict | None = None
     duplicate: bool = False
+    waiting: str = ""
+    problem: str = ""
 
 
 def _row_key(row):
@@ -112,6 +116,8 @@ def _row_key(row):
     if row is None:
         return None
     item = row.item if isinstance(row.item, dict) else {}
+    if item.get("id") and row.profile != "safari":
+        return row.profile, item["id"], item.get("stamp")
     return (row.profile, item.get("token"), item.get("id"), item.get("url"), row.cells[0])
 
 
@@ -185,7 +191,8 @@ class _Rows(QAbstractTableModel):
         return None
 
     def selectable(self, i):
-        return self.mode == "library" or (self.mode == "compare" and self.rows[i].change is not None)
+        return (0 <= i < len(self.rows) and not self.rows[i].waiting and
+                (self.mode == "library" or (self.mode == "compare" and self.rows[i].change is not None)))
 
     def flags(self, index):
         flags = super().flags(index)
@@ -198,6 +205,10 @@ class _Rows(QAbstractTableModel):
             return None
         i, j = index.row(), index.column()
         cell = self.rows[i].cells[j]
+        if not j and role in (Qt.ToolTipRole, Qt.AccessibleTextRole):
+            notice = self.rows[i].waiting or self.rows[i].problem
+            if notice:
+                cell += "\n" + notice
         if role in (Qt.DisplayRole, Qt.AccessibleTextRole):
             return cell
         if role == Qt.ToolTipRole:
@@ -370,7 +381,7 @@ class _Title(QStyledItemDelegate):
             if on:
                 glyph("check", c["accent_text"], D.METRIC["glyph"]).paint(painter, hit)
             rect.setLeft(hit.right() + D.SPACE["s"])
-        elif index.model().mode == "compare":
+        elif index.model().mode == "compare" or index.model().rows[index.row()].waiting:
             rect.setLeft(rect.left() + D.METRIC["glyph"] + D.SPACE["s"])
         if rect.width() >= D.METRIC["pane"]:
             size = D.SIZE["icon_grid"]
@@ -398,7 +409,11 @@ class _Title(QStyledItemDelegate):
         sub.setPointSizeF(D.PT["caption"])
         top, bottom = D.METRIC["icon"], D.METRIC["lead"]
         rect.setTop(rect.y() + (rect.height() - top - bottom) // 2)
-        for value, font, height, color in ((title, heading, top, c["text"]), (url, sub, bottom, c["muted"])):
+        row = index.model().rows[index.row()]
+        state = row.waiting or row.problem
+        hint = "err" if row.problem else "accent_fg" if state else "muted"
+        for value, font, height, color in ((title, heading, top, c["text"]),
+                                           (state or url, sub, bottom, c[hint])):
             rect.setHeight(height)
             painter.setFont(font)
             painter.setPen(QColor(color))
@@ -493,6 +508,12 @@ class BookmarksWindow(LibraryDialog):
         self.view = "all"
         self.profile = None
         self._pending = None
+        self._context = None
+        self._reveal = None
+        self._failed_rows = {}
+        self._previews = {}
+        self._reserved = {}
+        self._adds = {}
         self._target = self._original = None
         self.setWindowFlags(self.windowFlags() | Qt.WindowMaximizeButtonHint)
         self.setAttribute(Qt.WA_DeleteOnClose)
@@ -614,7 +635,12 @@ class BookmarksWindow(LibraryDialog):
         self.table.setItemDelegateForColumn(1, _Difference(self.table))
         self.table.setItemDelegateForColumn(2, _Difference(self.table))
         self.table.clicked.connect(self._proposal)
-        self.table.activated.connect(lambda *_: self._inspect())
+        self.table.activated.connect(lambda *_: self._activate())
+        self.table.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.table.customContextMenuRequested.connect(self._show_context)
+        for key in ("Shift+F10", "Menu"):
+            shortcut = QShortcut(QKeySequence(key), self.table, activated=self._show_context)
+            shortcut.setContext(Qt.WidgetShortcut)
         self.model.dataChanged.connect(self._update_buttons)
         self.table.selectionModel().currentChanged.connect(self._update_buttons)
         lay.addWidget(self.table, 1)
@@ -627,7 +653,7 @@ class BookmarksWindow(LibraryDialog):
         self.inspect = _button(t("Inspect"), self._inspect)
         self.export = _button(t("Export…"), self._export)
         self.backups = _button(t("Backups"), self._backups)
-        self.review = _button(t("Review changes"), self._review, "Primary")
+        self.review = _button(t("Review changes"), self._review)
         self.undo = _button(t("Undo"), self._undo)
         lay.addLayout(_line(self.select, self.count, self.backups, self.inspect, self.export, self.review, self.undo))
 
@@ -641,7 +667,7 @@ class BookmarksWindow(LibraryDialog):
     def _proposal(self, index):
         # Click the last column to inspect the proposal. This never queues it.
         if self.model.mode == "compare" and index.column() == 2 and self.pages.currentWidget() == self.home:
-            self._inspect()
+            self._activate()
 
     def _build_editor(self):
         self.editor, lay = self._page()
@@ -664,8 +690,12 @@ class BookmarksWindow(LibraryDialog):
         lay.addWidget(self.explanation)
         lay.addStretch()
         self.remove = _button(t("Delete"), self._delete, "Danger")
-        self.save = _button(t("Review changes"), self._save, "Primary")
-        lay.addLayout(_line(self.remove, None, _button(t("Cancel"), self._back), self.save))
+        self.save = _button(t("Save"), self._save, "Primary")
+        self.cancel_edit = _button(t("Cancel"), self._back)
+        lay.addLayout(_line(self.remove, None, self.cancel_edit, self.save))
+        for field in (self.name, self.address):
+            field.textChanged.connect(self._validate)
+        self.edit_folder.currentIndexChanged.connect(self._validate)
 
     def _build_review(self):
         self.confirm, lay = self._page()
@@ -675,7 +705,7 @@ class BookmarksWindow(LibraryDialog):
         self.summary = _Rows(self)
         self.changes = _table(self.summary)
         self.changes.setAccessibleName(t("Review changes"))
-        self.accept_change = _button(t("Queue changes"), self._apply, "Primary")
+        self.accept_change = _button(t("Save changes"), self._apply, "Primary")
         self.back = _button(t("Back"), self._back)
         lay.addWidget(self.prompt)
         lay.addWidget(self.detail)
@@ -837,19 +867,92 @@ class BookmarksWindow(LibraryDialog):
     def _sources(self):
         return [self.profiles[self.profile]] if self.profile else self.profiles.values()
 
+    def _check_receipts(self, data, message):
+        # History is read in the same SQLite snapshot as the profiles.
+        # Never use the preview as the input to a write or a sync comparison.
+        previous = {e["token"]: e.get("preview") for e in self._data["history"]} if self._data else {}
+        self._previews.clear()
+        self._reserved.clear()
+        self._adds = {}
+        failed = confirmed = cancelled = False
+        for event in data["history"]:
+            key, status = event["profile"], event["status"]
+            preview = event.get("preview")
+            if not preview:
+                last = previous.get(event["token"])
+                if last or (self._data is not None and event["token"] not in previous):
+                    if status in ("unknown", "stale"):
+                        failed = True
+                        if last and last["before"]:
+                            old = last["before"]
+                            self._failed_rows[key, old["id"]] = (old.get("stamp"), _status(status))
+                    confirmed |= status == "done"
+                    cancelled |= status == "cancelled"
+                continue
+            before, after = preview["before"], preview["after"]
+            if after:
+                self._reserved.setdefault(key, set()).add(url_key(after["url"]))
+            state = (t("Confirmed") if status == "done" else
+                     t("Deletion pending") if not after else t("Waiting for the browser"))
+            if before:
+                self._failed_rows.pop((key, before["id"]), None)
+                self._previews[key, before["id"]] = (after, state)
+            else:
+                self._adds[key, url_key(after["url"])] = (after, state)
+        if self._failed_rows:
+            visible = {(p["id"], i["id"]): i.get("stamp") for p in data["profiles"] for i in p["items"]}
+            self._failed_rows = {k: v for k, v in self._failed_rows.items() if k in visible and visible[k] == v[0]}
+        waiting = bool(self._previews or self._adds)
+        self.poll.setInterval(2000 if waiting else 12000)
+        if failed:
+            return t("Change not confirmed. Check the browser and History & undo.")
+        if not waiting:
+            if cancelled:
+                return t("Change cancelled.")
+            if confirmed or message == t("Waiting for the browser"):
+                return t("Confirmed") if confirmed else t("Check History & undo for the result.")
+        return message
+
+    def _compare_preview(self, row, peers):
+        preview = self._previews.get((row.profile, row.item["id"]))
+        if row.profile == "safari" and not row.duplicate and not row.change:
+            preview = peers.get(url_key(row.item["url"]))
+        if not preview and row.change:
+            preview = self._adds.get((row.change["profile"], url_key(row.item["url"])))
+        if preview:
+            after, row.waiting = preview
+            item = after or row.item
+            # The underlying row can belong to Safari. Do not present a
+            # counterpart edit as if it were a change to Safari itself.
+            if row.profile == "safari":
+                item = row.item
+            if after and row.profile != "safari":
+                row.item = dict(row.item, **after)
+            row.cells = (item["title"] + "\n" + item["url"], row.cells[1], row.waiting)
+            row.change = None
+        return row
+
     def _library(self):
         folder, domain = self.folder.currentData(), self.domain.currentData()
         for p in self._sources():
             counts = Counter(url_key(v["url"]) for v in p["items"]) if self.view == "duplicates" else None
-            for item in p["items"]:
-                if counts is not None and counts[url_key(item["url"])] < 2:
+            pending = [(item, state) for (profile, _), (item, state) in self._adds.items() if profile == p["id"]]
+            for original, state in chain(((i, "") for i in p["items"]), pending):
+                item = original
+                if not state:
+                    after, state = self._previews.get((p["id"], original["id"]), (None, ""))
+                    if after:
+                        item = dict(original, **after)
+                if counts is not None and counts[url_key(original["url"])] < 2:
                     continue
                 if folder and _folder(p, item) != folder or domain and _domain(item["url"]) != domain:
                     continue
                 scope = _name(p)
                 if self.view == "recent":
                     scope += "\n" + _date(item.get("changed"))
-                yield _Row((item["title"] + "\n" + item["url"], _folder(p, item), scope), p["id"], item)
+                problem = self._failed_rows.get((p["id"], item.get("id")), (None, ""))[1]
+                yield _Row((item["title"] + "\n" + item["url"], _folder(p, item), scope),
+                           p["id"], item, waiting=state, problem=problem)
 
     def _history(self):
         for event in self._data["history"]:
@@ -891,7 +994,15 @@ class BookmarksWindow(LibraryDialog):
             a, b = self.left.currentData(), self.right.currentData()
             same = []
             if a and b:
-                rows = list(_compare(self.profiles[a], self.profiles[b], same))
+                peers = {}
+                if a == "safari" and self._previews:
+                    for item in self.profiles[b]["items"]:
+                        preview = self._previews.get((b, item["id"]))
+                        if preview:
+                            peers[url_key(item["url"])] = preview
+                rows = [self._compare_preview(r, peers) for r in _compare(self.profiles[a], self.profiles[b], same)]
+                for row in same:
+                    self._compare_preview(row, peers)
                 empty = t("No differences found.")
             else:
                 empty = (t("A profile disconnected. Choose a replacement to compare again.")
@@ -940,7 +1051,12 @@ class BookmarksWindow(LibraryDialog):
                 return all(term in text for term in terms)
             rows = [r for r in rows if matches(r)]
             empty = t("No matching bookmarks.")
-        kept = _row_key(self._current()) if self.model.mode == mode else None
+        current = self._current() if self.model.mode == mode else None
+        kept = _row_key(current)
+        reveal, self._reveal = self._reveal, None
+        if current and not reveal and mode == "library" and current.waiting and not current.item.get("id"):
+            # The first ACK assigns a real browser ID to a pending add.
+            reveal = (current.profile, url_key(current.item["url"]))
         self.model.populate(rows, headers, mode)
         self.empty.setText(empty)
         self.empty.setVisible(not rows)
@@ -948,8 +1064,13 @@ class BookmarksWindow(LibraryDialog):
         if rows:
             # A refresh with new content keeps the row the user picked, if it is still there.
             at = next((i for i, r in enumerate(rows) if _row_key(r) == kept), 0) if kept else 0
+            if reveal and mode == "library":
+                found = [i for i, row in enumerate(rows) if row.profile == reveal[0]
+                         and url_key(row.item["url"]) == reveal[1]]
+                if len(found) == 1:
+                    at = found[0]
             self.table.selectRow(at)
-            if at:
+            if at or reveal:
                 self.table.scrollTo(self.model.index(at, 0))
         self._update_buttons()
 
@@ -962,11 +1083,14 @@ class BookmarksWindow(LibraryDialog):
         row = self._current()
         n = len(m.picks)
         self.count.setText(t("{count} selected", count=n) if n else t("Shown: {count}", count=len(m.rows)))
-        self.select.setEnabled(bool(m.rows) and (m.mode != "compare" or any(r.change for r in m.rows)))
+        self.select.setEnabled(any(m.selectable(i) for i in range(len(m.rows))))
         self.select.setText(t("Clear selection") if n else t("Select all"))
         self.export.setEnabled(bool(n))
         self.review.setEnabled(bool(n))
-        self.inspect.setEnabled(row is not None)
+        self.inspect.setEnabled(bool(row and not row.waiting))
+        if self.view != "history":
+            self.inspect.setText(t("Edit") if row and row.profile != "safari" and self.view != "compare"
+                                 else t("Inspect"))
         if self.view == "history":
             self.undo.setText(t("Cancel change") if row and row.item["status"] == "queued" else t("Undo"))
             self.undo.setEnabled(bool(row and (row.item["undoable"] or row.item["status"] == "queued")))
@@ -988,6 +1112,7 @@ class BookmarksWindow(LibraryDialog):
 
     def _drop_detail(self):
         self._pending = self._target = self._original = None
+        self._addresses = set()
         self.destination.setToolTip("")
         self.edit_folder.setToolTip("")
         self.summary.populate([], (), "")
@@ -1001,9 +1126,91 @@ class BookmarksWindow(LibraryDialog):
         if self.profile and self.profile != "safari":
             self._edit(self.profile, None)
 
+    def _activate(self):
+        row = self._current()
+        if not row or row.waiting or self.pages.currentWidget() != self.home:
+            return
+        if self.view != "compare" or row.change:
+            self._inspect()
+            return
+        # Directly edit the displayed copy. If the source is read-only,
+        # a unique browser counterpart is the only editable version.
+        if row.profile == "safari" and not row.duplicate:
+            other = next((k for k in self._selected_pair if k != "safari"), None)
+            profile = self.profiles.get(other)
+            if profile:
+                key = url_key(row.item["url"])
+                peers = [i for i in profile["items"] if url_key(i["url"]) == key]
+                if len(peers) == 1:
+                    self._edit(other, peers[0])
+                    return
+        self._edit(row.profile, row.item)
+
+    def _row_menu(self, row):
+        menu = Menu(self.c, self.table)
+
+        def run(action):
+            # An in-flight snapshot can replace the model while the menu is open.
+            if (not self.closed and self.pages.currentWidget() == self.home
+                    and not self._writing and self._current() is row):
+                action()
+
+        def add(icon, label, callback, tone=""):
+            menu.add(icon, label, lambda: run(callback), tone=tone)
+
+        def remove():
+            self._review([dict(profile=row.profile, kind="delete", before=row.item, after=None)])
+
+        if row.profile != "safari" and not row.waiting:
+            add("bookmark", t("Edit"), lambda: self._edit(row.profile, row.item))
+            add("folder", t("Move to…"), lambda: self._edit(row.profile, row.item, move=True))
+            add("trash", t("Delete"), remove, "danger")
+            menu.addSeparator()
+        address = row.item["url"]
+        add("file", t("Copy address"), lambda: self._copy_address(address))
+        try:
+            url = QUrl(web(address), QUrl.StrictMode)
+        except ValueError:
+            return menu
+        if url.isValid() and url.scheme() in ("http", "https") and url.host():
+            add("globe", t("Open in browser"), lambda: self._open_url(url))
+        return menu
+
+    def _copy_address(self, address):
+        QApplication.clipboard().setText(address)
+        self.status.setText(t("Address copied."))
+
+    def _open_url(self, url):
+        if not QDesktopServices.openUrl(url):
+            self.status.setText(t("Could not open this address."))
+
+    def _show_context(self, pos=None):
+        if self.view == "history" or self._writing or self.pages.currentWidget() != self.home:
+            return
+        viewport = self.table.viewport()
+        keyboard = pos is None or pos.x() < 0
+        index = self.table.currentIndex() if keyboard else self.table.indexAt(pos)
+        if not index.isValid():
+            return
+        self.table.selectRow(index.row())
+        if keyboard:
+            pos = self.table.visualRect(index).center()
+        menu = self._row_menu(self._current())
+        if self._context is not None:
+            self._context.close()
+        self._context = menu
+
+        def closed():
+            if self._context is menu:
+                self._context = None
+            menu.deleteLater()
+
+        menu.aboutToHide.connect(closed)
+        menu.popup(viewport.mapToGlobal(pos))
+
     def _inspect(self):
         row = self._current()
-        if row is None:
+        if row is None or row.waiting:
             return
         if self.view == "history":
             self._backup(row.item)
@@ -1033,14 +1240,21 @@ class BookmarksWindow(LibraryDialog):
                 self.changes.selectRow(i)
                 break
 
-    def _edit(self, key, item, copy=None):
+    def _edit(self, key, item, copy=None, *, move=False):
+        if item and (key, item["id"]) in self._previews:
+            self.status.setText(t("Waiting for the browser"))
+            return
         p = self.profiles[key]
+        self._addresses = {url_key(i["url"]) for i in p["items"]} if key != "safari" else set()
+        self._addresses.update(self._reserved.get(key, ()))
         self._target, self._original = key, item
+        self._pending = None
         self._page_show(self.editor)
         readonly = key == "safari"
         self.edit_heading.setText(t("Safari is read-only") if readonly else t("Edit bookmark") if item
                                   else t("New bookmark"))
-        self.origin.setText(t("Copy from {name}", name=_name(self.profiles[copy.profile])) if copy else _place(p))
+        self.origin.setVisible(copy is not None)
+        self.origin.setText(t("Copy from {name}", name=_name(self.profiles[copy.profile])) if copy else "")
         _fill(self.destination, [(_place(p), key)], key)
         self.destination.setEnabled(False)
         value = item or (copy.item if copy else {})
@@ -1052,34 +1266,58 @@ class BookmarksWindow(LibraryDialog):
         _fill(self.edit_folder, [(title or p["scope"], folder) for folder, title in p["folders"].items()],
               item["folder"] if item else p["root"])
         self.edit_folder.setEnabled(not readonly)
+        self.cancel_edit.setText(t("Back") if readonly else t("Cancel"))
         self.explanation.setText(t("Edit this bookmark in Safari.") if readonly else
                                  t("Changes apply only to the selected browser and folder."))
         self.remove.setVisible(bool(item and not readonly))
         self.save.setVisible(not readonly)
-        self.name.setFocus()
+        self._validate()
+        if move:
+            self.edit_folder.setFocus()
+            self.edit_folder.showPopup()
+        else:
+            self.name.setFocus()
 
-    def _save(self):
-        if not self._target or self._target == "safari":
-            return
+    def _validate(self, *_):
+        if self._target is None or self._target == "safari":
+            self.save.setEnabled(False)
+            return None
         title, url = self.name.text().strip(), self.address.text().strip()
+        after = dict(title=title, url=url, folder=self.edit_folder.currentData())
+        problem = ""
         try:
+            text(title, 1024)
             web(url)
-            if not title:
+            parsed = QUrl(url, QUrl.StrictMode)
+            if not parsed.isValid() or not parsed.host():
                 raise ValueError
         except ValueError:
-            self.status.setText(t("Enter a name and an HTTP or HTTPS address."))
+            problem = t("Enter a name and an HTTP or HTTPS address.")
+        else:
+            key = url_key(url)
+            original = self._original
+            same_url = original and url_key(original["url"]) == key
+            if not same_url and key in self._addresses:
+                problem = t("The browser already has this address. Check Duplicates.")
+            elif after["folder"] not in self.profiles[self._target]["folders"]:
+                problem = t("Choose a folder.")
+            elif same_url and original["title"] == title and original["folder"] == after["folder"]:
+                problem = t("Nothing changed.")
+        self.save.setEnabled(not problem)
+        self.status.setText(problem if title or url or self._original else "")
+        # Keep the action row still when the last validation warning disappears.
+        self.status.show()
+        return None if problem else after
+
+    def _save(self):
+        if self._writing or self.pages.currentWidget() != self.editor:
             return
-        after = {"title": title, "url": url, "folder": self.edit_folder.currentData()}
-        if self._original and all(self._original[key] == value for key, value in after.items()):
-            self.status.setText(t("Nothing changed."))
-            return
-        key = url_key(url)
-        if (not self._original or url_key(self._original["url"]) != key) and any(
-                url_key(item["url"]) == key for item in self.profiles[self._target]["items"]):
-            self.status.setText(t("The browser already has this address. Check Duplicates."))
-            return
-        kind = "update" if self._original else "add"
-        self._review([{"profile": self._target, "kind": kind, "before": self._original, "after": after}])
+        after = self._validate()
+        if after:
+            change = dict(profile=self._target, kind="update" if self._original else "add",
+                          before=self._original, after=after)
+            self._pending = ("queue", [change])
+            self._apply()
 
     def _delete(self):
         if self._original and self._target != "safari":
@@ -1097,7 +1335,10 @@ class BookmarksWindow(LibraryDialog):
         self.accept_change.setEnabled(True)
         self.accept_change.setVisible(pending is not None)
         self.accept_change.setText(action)
-        self.accept_change.setObjectName("Danger" if danger else "Primary")
+        role = "Danger" if danger else "Primary"
+        if danger and pending and pending[0] == "queue":
+            role = "Destructive"
+        self.accept_change.setObjectName(role)
         self.accept_change.style().unpolish(self.accept_change)
         self.accept_change.style().polish(self.accept_change)
         self.back.setFocus()
@@ -1127,7 +1368,7 @@ class BookmarksWindow(LibraryDialog):
         self._preview(t("Delete bookmark?") if danger else t("Review changes"),
                       t("This removes the bookmark from this browser. Its own sync may affect other devices.")
                       if danger else t("Changes wait for the browser to reconnect. Track them in History & undo."),
-                      rows, ("queue", changes), t("Delete") if danger else t("Queue changes"), danger)
+                      rows, ("queue", changes), t("Delete") if danger else t("Save changes"), danger)
 
     def _smart_enabled(self):
         pair = self.left.currentData(), self.right.currentData()
@@ -1221,6 +1462,20 @@ class BookmarksWindow(LibraryDialog):
         picker.open()
 
 
+    def _reveal_saved(self, change):
+        # An add can be thousands of rows away. Keep filters that still match.
+        target, after = change["profile"], change["after"]
+        p = self.profiles[target]
+        folder = _folder(p, after)
+        if self.folder.currentData() not in (None, folder):
+            self.folder.setCurrentIndex(0)
+        if self.domain.currentData() not in (None, _domain(after["url"])):
+            self.domain.setCurrentIndex(0)
+        fields = " ".join((after["title"], after["url"], folder, _name(p))).casefold()
+        if any(term not in fields for term in self.search.text().casefold().split()):
+            self.search.clear()
+        self._reveal = (target, url_key(after["url"]))
+
     def _apply(self):
         if not self._pending or self._writing:
             return
@@ -1238,8 +1493,13 @@ class BookmarksWindow(LibraryDialog):
                 self._edit(row.profile, row.item)
             return
         def finished(_):
+            if method == "queue" and self.pages.currentWidget() == self.editor and self.model.mode == "library":
+                self._reveal_saved(obj[0])
             self._back()
-            messages = {"queue": t("Changes queued. See History & undo for confirmation."),
+            if self.model.picks:
+                self.model.toggle_all()
+            self.home.setEnabled(False)
+            messages = {"queue": t("Waiting for the browser"),
                         "cancel": t("Change cancelled."), "undo": t("Undo queued. Check History & undo."),
                         "smart": t("Smart Sync updated.")}
             self.refresh(messages[method])
@@ -1286,7 +1546,10 @@ class BookmarksWindow(LibraryDialog):
     def _poll(self):
         # Never disturb a decision or a batch selection while a user is working.
         # Nobody is looking at a minimised or hidden window: skip the work until it is shown again.
-        if self.isVisible() and not self.isMinimized() and not self.model.picks and not self.search.hasFocus() and not any(
+        if (self.closed or self._reading or self._context is not None or not self.isVisible()
+                or self.isMinimized() or self.model.picks or self.pages.currentWidget() != self.home):
+            return
+        if not any(
                 w.view().isVisible() for w in (self.folder, self.domain, self.left, self.right)):
             self.refresh(self.status.text())
 
@@ -1327,8 +1590,8 @@ class BookmarksWindow(LibraryDialog):
                         self.empty.setText(self.status.text())
                         self.table.hide()
                 else:
-                    self.status.setText(message)
                     if self._data != data:
+                        self.status.setText(self._check_receipts(data, message))
                         first = self._data is None
                         rebuild = first or _contents(self._data) != _contents(data)
                         self._data = data
@@ -1350,6 +1613,9 @@ class BookmarksWindow(LibraryDialog):
                             p = self.profiles[self.profile]
                             self.hint.setText(t("{folder} · Last snapshot {date}", folder=p["scope"],
                                                 date=_date(p["updated"])))
+                    elif message:
+                        self._reveal = None
+                        self.status.setText(message)
             if self._again is not None:
                 self.refresh(self._again)
         self._read_task = run_async(read, done, lambda _: done(None))
@@ -1369,6 +1635,7 @@ class BookmarksWindow(LibraryDialog):
         self.reload.setIcon(glyph("sync", c["text"]))
         self.setStyleSheet(self.frame_style() + (
             ("" if self.glass else f"SoftCard#LibraryPane {{ qproperty-fill:{c['bg']}; }}")
+            + theme.action_style(c, "QPushButton#Destructive", "destructive")
             + f"QPushButton#ToggleNavigation {{ padding:0; background:transparent; border:none; }}"
             f"QPushButton#ToggleNavigation:hover {{ background:{c['hover']}; }}"
             f"QPushButton#ToggleNavigation:focus {{ border:{D.METRIC['hairline']}px solid {c['focus_ring']}; }}"
@@ -1434,7 +1701,8 @@ class BookmarksWindow(LibraryDialog):
             self.split.setSizes([0, self.width()])
 
     def keyPressEvent(self, event):  # noqa: N802
-        if event.key() == Qt.Key_Escape:
+        if event.key() in (Qt.Key_Escape, Qt.Key_Back) or (
+                event.key() == Qt.Key_Left and event.modifiers() == Qt.AltModifier):
             if self.pages.currentWidget() != self.home:
                 self._back()
                 return
@@ -1448,6 +1716,13 @@ class BookmarksWindow(LibraryDialog):
             return
         self.closed = True
         self.poll.stop()
+        if self._context is not None:
+            self._context.close()
+        self._previews.clear()
+        self._reserved.clear()
+        self._adds.clear()
+        self._failed_rows.clear()
+        self._reveal = None
         self._debounce.stop()
         self._generation += 1
         picker = getattr(self, "_picker", None)

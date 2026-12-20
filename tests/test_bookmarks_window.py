@@ -224,8 +224,8 @@ def test_manual_add_chosen_folder_and_invalid_scheme(window):
     win.address.setText("https://example.invalid/plan?q=1#top")
     win.edit_folder.setCurrentIndex(1)
     win.save.click()
-    win.accept_change.click()
     _wait(win)
+    assert win.pages.currentWidget() == win.home
     assert api.actions[0]["after"]["folder"] == "books"
     assert api.actions[0]["profile"] == "other"
 

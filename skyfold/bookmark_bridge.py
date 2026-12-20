@@ -66,6 +66,9 @@ def _chunk(db, owner, key, msg, previous):
         rows.extend(chunk)
     rows.extend(items)
     data = store.snapshot_profile(meta, rows, previous)
+    # ACK and the extension's post-write snapshot are separate transactions.
+    # A timestamp cannot distinguish snapshots within one second.
+    data["revision"] = secrets.token_hex(16)
     if msg["root"] == "@all":
         # The browser's virtual tree root is never a writable destination.
         store.require(any(r["id"] == meta["defaultFolder"] and not r["url"] and
@@ -112,6 +115,7 @@ def _ack(db, owner, profile, msg):
             store.require(store.same(after, verified))
             command["after"] = verified
         result = "done"
+        command["confirmed_on"] = profile.get("revision")
         if row["inverse"]:
             db.execute("UPDATE actions SET status='undone' WHERE owner=? AND token=?",
                        (owner, row["inverse"]))
