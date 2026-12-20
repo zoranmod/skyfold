@@ -4,6 +4,8 @@ edit freely, tests/test_i18n_de.py checks that every text has one and keeps its 
 from __future__ import annotations
 
 DE: dict[str, str] = {
+    'Choose a profile': 'Profil auswählen',
+    'A profile disconnected. Choose a replacement to compare again.': 'Ein Profil wurde getrennt. Wähle ein anderes Profil für den Vergleich.',
     'Compare bookmarks': 'Lesezeichen vergleichen',
     'Differences': 'Unterschiede',
     'Matches': 'Übereinstimmungen',

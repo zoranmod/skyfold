@@ -286,6 +286,7 @@ class _Source(Combo):
         super().__init__()
         self.setObjectName("BrowserSource")
         self.library = window
+        self.setPlaceholderText(t("Choose a profile"))
         self.setAccessibleName(label)
         self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         self.setMinimumWidth(D.METRIC["action"])
@@ -594,8 +595,9 @@ class BookmarksWindow(LibraryDialog):
         lay.addLayout(_line(self.heading, self.add, self.smart, self.reload))
         self.folder = _combo(t("Folder"))
         self.domain = _combo(t("Website"))
-        self.left.activated.connect(lambda *_: self._pair_changed(self.left))
-        self.right.activated.connect(lambda *_: self._pair_changed(self.right))
+        self._selected_pair = (None, None)
+        self.left.currentIndexChanged.connect(lambda *_: self._pair_changed(self.left))
+        self.right.currentIndexChanged.connect(lambda *_: self._pair_changed(self.right))
         for box in (self.domain, self.folder):
             box.activated.connect(self._populate)
         self.pair = (self.left, self.swap, self.right, self.smart)
@@ -728,7 +730,10 @@ class BookmarksWindow(LibraryDialog):
                     profile = self.profiles[key]
                     box.setItemIcon(i, self._profile_icon(key))
                     box.setItemData(i, plain_tip(_place(profile)), Qt.ToolTipRole)
-            if box.currentData() in self.profiles:
+            if box.currentData() not in self.profiles:
+                box.setToolTip(t("Choose a profile"))
+                box.setAccessibleDescription(t("Choose a profile"))
+            else:
                 p = self.profiles[box.currentData()]
                 box.setAccessibleDescription(self._scope(p))
                 box.update()
@@ -772,28 +777,51 @@ class BookmarksWindow(LibraryDialog):
             target = self.table if self.table.isVisible() else self.search
             target.setFocus(Qt.OtherFocusReason)
 
+    def _set_pair(self, left, right):
+        # Never publish an intermediate (A,A) pair while swapping or repopulating.
+        for box, key in ((self.left, left), (self.right, right)):
+            with QSignalBlocker(box):
+                box.setCurrentIndex(box.findData(key) if key else -1)
+        self._selected_pair = (self.left.currentData(), self.right.currentData())
+        if all(self._selected_pair):
+            self._choose_replacement = False
+
     def _pair_changed(self, which):
+        if self.closed or self._data is None:
+            return
+        left, right = self.left.currentData(), self.right.currentData()
+        if left is not None and left == right:
+            # The other side gets the previously selected profile, never a third one.
+            if which is self.left:
+                right = self._selected_pair[0]
+            else:
+                left = self._selected_pair[1]
+        self._set_pair(left, right)
         self._show_matches = False
-        peer = self.right if which is self.left else self.left
-        if which.currentData() == peer.currentData():
-            peer.setCurrentIndex(next((i for i in range(peer.count()) if i != which.currentIndex()), -1))
         self._populate()
 
     def _swap(self):
-        a, b = self.left.currentIndex(), self.right.currentIndex()
-        self.left.setCurrentIndex(b)
-        self.right.setCurrentIndex(a)
+        self._set_pair(*reversed(self._selected_pair))
         self._populate()
 
     def _filters(self, reset=False):
         profiles = self.profiles
-        first = self.left.currentData()
-        second = self.right.currentData()
+        first, second = self._selected_pair
+        missing = any(key and key not in profiles for key in (first, second))
+        if missing:
+            self._choose_replacement = True
+            self._show_matches = False
+        first = first if first in profiles else None
+        second = second if second in profiles else None
+        if not getattr(self, "_choose_replacement", False):
+            first = first or next((k for k in profiles if k != second), None)
+            second = second or next((k for k in profiles if k != first), None)
         pairs = [(_place(p), k) for k, p in profiles.items()]
-        _fill(self.left, pairs, first if first in profiles else "safari")
-        _fill(self.right, pairs, second)
-        if self.right.currentData() == self.left.currentData():
-            self.right.setCurrentIndex(next((i for i in range(len(pairs)) if i != self.left.currentIndex()), -1))
+        for box in (self.left, self.right):
+            if box.view().isVisible():
+                box.hidePopup()
+            _fill(box, pairs)
+        self._set_pair(first, second)
         if self.view in ("history", "compare"):
             return
         folders, domains = set(), set()
@@ -866,7 +894,9 @@ class BookmarksWindow(LibraryDialog):
                 rows = list(_compare(self.profiles[a], self.profiles[b], same))
                 empty = t("No differences found.")
             else:
-                empty = t("Choose a folder in the Skyfold browser extension to connect another profile.")
+                empty = (t("A profile disconnected. Choose a replacement to compare again.")
+                         if len(self.profiles) > 1 else
+                         t("Choose a folder in the Skyfold browser extension to connect another profile."))
             self.differences.setText(t("Differences") + f"   {len(rows)}")
             self.matches.setText(t("Matches") + f"   {len(same)}")
             self.differences.setChecked(not self._show_matches)
@@ -882,6 +912,7 @@ class BookmarksWindow(LibraryDialog):
             self.smart.setText(t("Smart Sync on") if enabled else t("Smart Sync"))
             self.smart.setEnabled(bool(a and b and b != "safari"))
             self.swap.setEnabled(bool(a and b))
+            self.matches.setEnabled(bool(a and b))
             self.hint.setText(t("Same address, title and relative folder.") if self._show_matches
                               else t("Safari is read-only. Swap profiles to use Safari as the source.") if b == "safari"
                               else t("Missing bookmarks are never deleted automatically."))
@@ -1426,6 +1457,7 @@ class BookmarksWindow(LibraryDialog):
         self.model.populate([], (), "")
         self.profiles.clear()
         self.totals.clear()
+        self._selected_pair = (None, None)
         self._data = self.api = self.profile = None
         for control in (self.nav, self.left, self.right, self.folder, self.domain, self.search,
                         self.hint, self.heading, self.status):
