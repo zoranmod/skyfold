@@ -428,7 +428,7 @@ def test_the_pause_item_swaps_to_resume_in_the_paused_colour(controller):  # noq
     assert ctl.m_pause.text() == t("Pause") and ctl.m_pause.property(menus.GLYPH) == "pause"
     texts = [a.text() for a in ctl.menu.actions() if not a.isSeparator() and a.isVisible()]
     assert texts == [t("Everything is in sync"), t("Show"), t("Sync now"), t("Full library check"), t("Pause"),
-                     t("Photos"), t("Notes"), t("Find My devices…"), t("Settings…"), t("Open log"), t("Quit")]
+                     t("Photos"), t("Find My devices…"), t("Settings…"), t("Open log"), t("Quit")]
 
 
 def test_the_header_follows_the_sync_state(controller):  # noqa: F811
