@@ -183,3 +183,47 @@ def test_dry_run_never_uses_a_session(monkeypatch):
         dry_run("unrecognized")
     with pytest.raises(Halt):
         Rehearsal(object())
+
+
+def test_observe_each_change_without_disclosing_values(lab):
+    from .observe import observe
+
+    _, port, writer = lab
+    before = []
+    for name in NAMES[:-1]:
+        writer.run(name)
+        after = port.snapshot()
+        summary = observe(before, after)
+        fields = {key for key, _ in summary.changed}
+        if name in ("root", "folder"):
+            assert fields == {"ParentFolder", "Title", "DateAdded", "Position"}
+        elif name in ("link", "second"):
+            assert fields == {"ParentFolder", "Title", "DateAdded", "Position", "URL"}
+        else:
+            assert summary.tag_changed
+            assert fields == {dict(rename="Title", move="ParentFolder", reorder="Position", delete="deleted")[name]}
+        for private in ("Edited", "Shelf", "invalid", "lab-", "Skyfold test", encoded("First")["value"]):
+            assert private not in repr(summary)
+        before = after
+
+
+@pytest.mark.parametrize("fault", ["none", "duplicate", "unknown", "bytes", "position", "vanished", "tag"])
+def test_unknown_diff_halts_without_echoing_data(lab, fault):
+    from .observe import observe
+
+    _, port, writer = lab
+    writer.run("root")
+    before = port.snapshot()
+    row, = deepcopy(before)
+    if fault == "unknown":
+        row["fields"]["secret"] = encoded("secret")
+    if fault == "bytes":
+        row["fields"]["Title"]["value"] = "*secret*"
+    if fault == "position":
+        row["fields"]["Position"]["value"] = encoded("secret")["value"]
+    if fault == "tag":
+        row["fields"]["Title"] = encoded("secret")
+    after = [] if fault == "vanished" else [row, row] if fault == "duplicate" else [row]
+    with pytest.raises(Halt) as exc:
+        observe(before, after)
+    assert "secret" not in str(exc.value)
