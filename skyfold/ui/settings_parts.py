@@ -400,8 +400,15 @@ class SettingsTabs(QWidget):
             from .theme import service_color
 
             rest = service_color(c, glyph_name) or c["muted"]
-            icon = glyph(glyph_name, ink.name() if chosen else rest, D.METRIC['tab_glyph'])
-            icon.paint(p, int(r.left() + 12), int(r.center().y() - 8.5), 17, 17)
+            size = D.METRIC["tab_glyph"]
+            x = int(r.left() + D.SPACE["m"])
+            y = int(r.center().y() - size / 2)
+            if i == self.hover and not chosen:
+                pad = (D.SIZE["icon_button"] - size) / 2
+                slot = QRectF(x, y, size, size).adjusted(-pad, -pad, pad, pad)
+                paint_hover(p, slot, QColor(rest), light, "settings")
+            icon = glyph(glyph_name, ink.name() if chosen else rest, size)
+            icon.paint(p, x, y, size, size)
             p.setFont(body)
             p.setPen(ink)
             p.drawText(r.adjusted(40, 0, -6, 0), Qt.AlignLeft | Qt.AlignVCenter, label)

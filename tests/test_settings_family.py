@@ -238,3 +238,22 @@ def test_the_cards_never_change_width_when_the_tab_changes(qapp, dlg, monkeypatc
         _settle(qapp)
         seen.add((name, "settled", card.width()))
     assert len({w for _n, _when, w in seen}) == 1, sorted(seen)
+
+
+def test_only_hovered_unselected_tab_paints_a_service_tile(dlg, monkeypatch):
+    from skyfold.ui import settings_parts
+
+    calls = []
+    paint = settings_parts.paint_hover
+
+    def record(painter, slot, ink, light, surface):
+        calls.append((surface, ink.name()))
+        paint(painter, slot, ink, light, surface)
+
+    monkeypatch.setattr(settings_parts, "paint_hover", record)
+    dlg.nav.hover = dlg.nav.current
+    dlg.nav.grab()
+    assert not calls
+    dlg.nav.hover = dlg.PAGES.index("photos")
+    dlg.nav.grab()
+    assert calls == [("settings", theme.service_color(theme.DARK, "photo"))]
