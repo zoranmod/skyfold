@@ -1,6 +1,6 @@
 # Safari bookmarks · supervised protocol study
 
-**The iPhone eventually displayed the edited URL. After Safari reopened on the Mac, the old URL also appeared under a second identity in CloudKit and on the Mac. No general write support.** The portable client still treats Safari as a read-only source. The lab's LocalAdapter continues to reject real endpoints. A private read-only run used an existing owner-approved session with Skyfold stopped. No account, personal values, raw records, device identifiers, session information or tokens belong in this repository.
+**A bookmark created and edited entirely in iPhone Safari also acquired a second identity with its old title and URL. No general write support.** The portable client still treats Safari as a read-only source. The lab's LocalAdapter continues to reject real endpoints. A private read-only run used an existing owner-approved session with Skyfold stopped. No account, personal values, raw records, device identifiers, session information or tokens belong in this repository.
 
 ## Evidence from the Bookmarks zone
 
@@ -86,6 +86,16 @@ The new copy and the earlier delayed copy following the first rename shared the 
 A [third-party reconstruction for iOS 26.1](https://github.com/EthanArbuckle/iPhone18-3_26.1_23B85_Restore/blob/90aa0cfe59d9682b4265e1354c8b19ec3c7823ab/System/Library/PrivateFrameworks/WebBookmarks.framework/WebBookmarks/WebBookmarkCollection.mm#L13394-L13462) shows one duplicate check comparing both title and address for different server identities. This could explain why two versions survive. It does not explain the creation of the second identity or establish the behavior of the tested Mac.
 
 The isolated URL trial now checks its original writer companions. After server readback, `url_trial.recheck` requires an unchanged later zone and a single matching address independently observed in the trial folder on each device. No application code consumes this helper as permission to write. The observed case fails both checks. Do not try to correct it with another update, a force operation, or an automatic deletion. A separate disposable-account comparison of native-only creation and editing with both clients online would help isolate restart and merge behavior.
+
+### Native iPhone control in the same trial folder
+
+The owner saved a distinct bookmark on the iPhone. It initially appeared at the top level, matching the location the owner saw in Edit Bookmark. Moving it into the existing trial folder on the iPhone preserved the record name. Only the parent, position and their version and writer fields changed. The Mac and two full zone reads showed one matching entry in that folder.
+
+The owner edited only the address and confirmed that the iPhone retained the new value after reopening Safari. For roughly 56 minutes the last observed Mac and CloudKit values remained the old address. After the owner changed only the title, both the new title and the new address appeared on the original record. The title group counter had advanced by two since the move. The position was unchanged. There was no intermediate web observation of the new address alone.
+
+A second record with the old title and address was created 16.23 seconds after the original record's modification, according to server timestamps. The Mac showed both entries. Four full zone reads agreed on the result. All pre-existing records except the control were unchanged. The new record's creator and title group writer matched those on both earlier delayed copies. Both differed from the iPhone control's corresponding values. Both control versions had IdentityHash before and after the edit.
+
+Skyfold issued no Safari mutation during this control. This reproduces the symptom without a web edit or a missing IdentityHash on the edited bookmark. It does not identify the client responsible, prove that renaming forced delivery, or clear the experimental write path. The parent was still the original trial folder and the account and other clients were shared. Preserve both identities. Never deduplicate by title, address or creation time alone.
 
 ## Boundaries of this run
 
