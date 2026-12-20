@@ -443,7 +443,7 @@ class PhotoModel(QAbstractListModel):
         return 0 if parent.isValid() else len(self.items)
 
     def data(self, index: QModelIndex, role: int = Qt.DisplayRole):
-        if not index.isValid():
+        if not index.isValid() or not 0 <= index.row() < len(self.items):
             return None
         it = self.items[index.row()]
         if role == ITEM:
@@ -455,7 +455,7 @@ class PhotoModel(QAbstractListModel):
                 from .safe_text import plain_tip
 
                 return plain_tip(text)
-            return text
+            return text + (", " + t("Favourite") if it.favorite else "")
         return None
 
 
@@ -1013,8 +1013,7 @@ class Grid(QListView):
 
 # --- Years and Months --------------------------------------------------------------------------------
 @pressable  # (a screen reader gets a button to press; Enter/Space open it too)
-class Card(QWidget):
-    clicked = Signal()
+class Card(QAbstractButton):
 
     def __init__(self, win: "PhotosWindow", title: str, caption: str, covers: list[lib.PhotoItem],
                  mosaic: bool) -> None:
@@ -1035,13 +1034,9 @@ class Card(QWidget):
         self.setFixedHeight(self.heightForWidth(self.width()))
         super().resizeEvent(e)
 
-    def mouseReleaseEvent(self, e) -> None:  # noqa: N802
-        if e.button() == Qt.LeftButton and self.rect().contains(e.position().toPoint()):
-            self.clicked.emit()
-
     def keyPressEvent(self, e) -> None:  # noqa: N802
-        if e.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space):
-            self.clicked.emit()
+        if e.key() in (Qt.Key_Return, Qt.Key_Enter):
+            self.click()
             return
         super().keyPressEvent(e)
 
@@ -1104,7 +1099,7 @@ def _key_photos(items: list[lib.PhotoItem], n: int) -> list[lib.PhotoItem]:
 
 
 # --- the viewer ------------------------------------------------------------------------------------
-class Picture(QWidget):
+class Picture(QAbstractButton):
     """The photo, fitted to the window. Click: hide everything around it; double-click: 100%."""
 
     tapped = Signal()
@@ -1120,6 +1115,13 @@ class Picture(QWidget):
         self._moved = False
         self.setFocusPolicy(Qt.StrongFocus)
         self.setMouseTracking(True)
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802
+        # The viewer owns navigation and Space for video. Enter activates the picture.
+        if event.key() in (Qt.Key_Return, Qt.Key_Enter):
+            self.click()
+        else:
+            event.ignore()
 
     def set_picture(self, pm: QPixmap | None, full: bool) -> None:
         self.pm, self.full = pm, full
@@ -1688,6 +1690,7 @@ class PhotosWindow(LibraryDialog):
         mid.setSpacing(0)
         self.picture = Picture(self)
         self.picture.tapped.connect(self._toggle_bare)
+        self.picture.clicked.connect(self._toggle_bare)
         mid.addWidget(self.picture, 1)
         # Info: the details scroll when they are taller than the window (a small screen, seven albums,
         # a long path), the text can be selected by mouse and keys, and Copy path takes the file's
@@ -2405,7 +2408,7 @@ class PhotosWindow(LibraryDialog):
                 cap = t("{n} items", n=len(its)) + " · " + (t("1 month") if months == 1 else
                                                                   t("{n} months", n=months))
                 card = Card(self, str(y), cap, _key_photos(its, 1), mosaic=False)
-                card.clicked.connect(lambda y=y: self._open_year(y))
+                card.clicked.connect(lambda checked=False, y=y: self._open_year(y))
                 grid.addWidget(card, k // cols, k % cols)
         else:
             months: dict[tuple[int, int], list] = {}
@@ -2428,7 +2431,7 @@ class PhotosWindow(LibraryDialog):
                 days = len({i.date.day for i in its})
                 cap = t("{n} items", n=len(its)) + " · " + (t("1 day") if days == 1 else t("{n} days", n=days))
                 card = Card(self, _month(m), cap, _key_photos(its, 3), mosaic=len(its) >= 3)
-                card.clicked.connect(lambda its=its: self._open_month(its[0]))
+                card.clicked.connect(lambda checked=False, its=its: self._open_month(its[0]))
                 grid.addWidget(card, row, col)
                 col += 1
                 if col == cols:
@@ -2997,7 +3000,6 @@ class PhotosWindow(LibraryDialog):
         self._fill_info(it)
         # a screen reader names the picture on screen: its file and when it was taken (it said only
         # "Client"; design review, finding 17)
-        self.picture.setAccessibleName(f"{it.name}, {_day(it.date)} {it.date:%H:%M}")
         self.strip.update()
         self._place_overlays()
 
@@ -3015,6 +3017,10 @@ class PhotosWindow(LibraryDialog):
         if not self.viewer_items:
             return
         it = self.viewer_items[self.viewer_row]
+        kind = t("Video") if it.is_video else t("Live Photo") if it.live else t("Photo")
+        self.picture.setAccessibleName(f"{kind}, {it.name}, {_day(it.date)} {it.date:%H:%M}"
+                                       + (", " + t("Favourite") if it.favorite else ""))
+        self.picture.setAccessibleDescription(t("Show or hide viewer controls"))
         tip = (t("Remove from Favourites") if it.favorite else t("Favourite")) + " (F)"
         self.v_fav.setAccessibleName(tip)
         self.v_fav.setToolTip(tip)
@@ -3225,7 +3231,8 @@ class PhotosWindow(LibraryDialog):
             b.setAutoDefault(False)
             b.setDefault(False)
         for b in self.viewer.findChildren(QAbstractButton):  # a click leaves ← → to the photos
-            b.setFocusPolicy(Qt.TabFocus)
+            if b is not self.picture:
+                b.setFocusPolicy(Qt.TabFocus)
         self._narrow = self.width() < self.NARROW
         self.side.setVisible(PhotosWindow.sidebar_open and not self._narrow)
         QTimer.singleShot(0, self, lambda: (self._place_overlays(), self._layout_grid()))

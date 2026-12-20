@@ -259,7 +259,7 @@ SoftCard {{ qproperty-fill: {c['group']}; qproperty-stroke: {c['border']};
   qproperty-shade: {D.css_layer('black_16') if QColor(c['bg']).lightness() > 128 else D.css_layer('black_70')}; }}
 SoftCard[hot="true"] {{ qproperty-fill: {c['hover']}; }}
 SoftCard#SetCard[hot="true"] {{ qproperty-fill: {c['surface2'] if c['bg'] != c['group'] else c['hover']}; }}
-QFrame#Row {{ background: transparent; border: none;
+ServiceRow#Row {{ background: transparent; border: none;
   qproperty-hoverFill: {c['hover']}; qproperty-ringColor: {c['focus_ring']}; }}
 QFrame#Storage {{ background: transparent; border: {D.SPACE['xxs']}px solid transparent; border-radius: {D.RADIUS['card']}px; }}
 QFrame#Storage:focus {{ border-color: {c['focus_ring']}; }}

@@ -10,6 +10,7 @@ import logging
 from PySide6.QtCore import Property, QEvent, QPoint, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
+    QAbstractButton,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -429,7 +430,7 @@ class _RowDetail(ElidedLabel):
         pass  # (no tooltip of its own: the row has one, wherever the pointer is on it)
 
 
-class ServiceRow(QFrame):
+class ServiceRow(QAbstractButton):
     """One service in the services group: icon tile, name, one line of detail, a chevron. A coloured
     dot appears only when the service needs attention.
 
@@ -437,8 +438,6 @@ class ServiceRow(QFrame):
     between rows, rounded only where the card itself is rounded. (A style sheet gave every row its own
     rounded corners, which showed in the middle of the card and stuck out past the card's corners.)
     The colours come from the style sheet: qproperty-hoverFill and qproperty-ringColor."""
-
-    clicked = Signal()
 
     def _get_hover_fill(self) -> QColor:
         return self._hover_fill
@@ -534,10 +533,8 @@ class ServiceRow(QFrame):
         super().resizeEvent(e)
         self._fit_detail()  # (more or less room: the detail may be cut short now, or fit again)
 
-    def mousePressEvent(self, e) -> None:  # noqa: N802
-        if e.button() == Qt.LeftButton:  # (a middle or right click opened the service too)
-            self.clicked.emit()
-        super().mousePressEvent(e)
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return self.layout().sizeHint().expandedTo(self.minimumSize())
 
     def shape_in_card(self) -> QPainterPath:
         """Where the hover goes: this row's part of the card, just inside the card's edge line."""
@@ -552,7 +549,6 @@ class ServiceRow(QFrame):
         return mine.intersected(inner.translated(-self.x(), -self.y()))
 
     def paintEvent(self, e) -> None:  # noqa: N802
-        super().paintEvent(e)
         hover = self.underMouse() and self._hover_fill.alpha()
         ring = self.hasFocus() and self._ring_color.alpha()
         if not (hover or ring):
@@ -590,8 +586,8 @@ class ServiceRow(QFrame):
         self.update()
 
     def keyPressEvent(self, e) -> None:  # noqa: N802
-        if e.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space):
-            self.clicked.emit()
+        if e.key() in (Qt.Key_Return, Qt.Key_Enter):
+            self.click()
             return
         super().keyPressEvent(e)
 
@@ -1203,7 +1199,7 @@ class Flyout(QWidget):
             f"SoftCard {{ qproperty-fill: {g['card']}; qproperty-stroke: {g['stroke']}; qproperty-shade: {g['shade']}; }}"
             f"SoftCard[hot=\"true\"] {{ qproperty-fill: {g['hover']}; }}"
             f"QFrame#BottomBar {{ background: {g['foot']}; border-top: {D.METRIC['hairline']}px solid {g['stroke']}; }}"
-            f"QFrame#Row {{ qproperty-hoverFill: {g['hover']}; }}"
+            f"ServiceRow#Row {{ qproperty-hoverFill: {g['hover']}; }}"
             f"QFrame#ActRow[link=\"true\"]:hover {{ background: {g['hover']}; }}"
             f"QToolButton#Bar {{ background: {g['control']}; border-color: {g['stroke2']}; }}"
             + action_style(self.c, 'QToolButton#Bar[wide="true"]', "destructive")
@@ -1389,15 +1385,8 @@ class Flyout(QWidget):
             self.status_text.setText(rest)
             self.status_text.setVisible(bool(rest))
         elif self.state == "idle":
-            self.status_title.setText(t("Up to date"))  # (the line under the name says "in sync")
-            s = getattr(self, "_stats", {}) or {}
-            names = [t("Photos")] + ([t("iCloud Drive")] if s.get("drive_enabled") else []) + \
-                ([t("Notes")] if s.get("notes_enabled") else [])
-            if len(names) == 1:
-                self.status_text.setText(t("Your photos are in sync."))
-            else:
-                self.status_text.setText(t("{names} and {last} are in sync.",
-                                           names=", ".join(names[:-1]), last=names[-1]))
+            self.status_title.setText(t("Up to date"))
+            self.status_text.setText(t("Open a service below to see more."))
             self.status_text.show()
 
     def _idle_note(self) -> str:

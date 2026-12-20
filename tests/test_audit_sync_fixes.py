@@ -178,8 +178,7 @@ def test_panel_keeps_the_reason_a_pass_ended(panel):
 
     panel.set_state("idle", t("Everything is in sync."))  # the usual end: the usual look
     assert panel.status_title.text() == t("Up to date")
-    assert panel.status_text.text() == t("{names} and {last} are in sync.",
-                                         names=", ".join([t("Photos"), t("iCloud Drive")]), last=t("Notes"))
+    assert panel.status_text.text() == t("Open a service below to see more.")
 
 
 def _controller(flyout):
@@ -433,6 +432,13 @@ def test_service_row_opens_on_left_click_and_keys_only(qapp):  # noqa: F811
     hits = []
     row.clicked.connect(lambda: hits.append(1))
     row.show()
+    from PySide6.QtGui import QAccessible, QAccessibleActionInterface
+
+    row.set("12", "idle")
+    role = QAccessible.queryAccessibleInterface(row)
+    assert role.role() == QAccessible.Role.Button
+    assert "12" in role.text(QAccessible.Text.Name)
+    assert QAccessibleActionInterface.pressAction() in role.actionInterface().actionNames()
     QTest.mouseClick(row, Qt.RightButton)
     QTest.mouseClick(row, Qt.MiddleButton)
     assert hits == []
@@ -458,11 +464,7 @@ def _contrast(a, b):
     return (hi + 0.05) / (lo + 0.05)
 
 
-def _over(top, alpha, under):
-    return tuple(top[i] * alpha + under[i] * (1 - alpha) for i in range(3))
-
-
-@pytest.mark.parametrize("name", ["LIGHT", "DARK", "OLED"])
+@pytest.mark.parametrize("name", ["LIGHT", "DARK", "OLED", "STEALTH", "OLED_STEALTH"])
 def test_glass_button_text_reaches_4_5_to_1(qapp, monkeypatch, name):  # noqa: F811
     from PySide6.QtGui import QColor
 
@@ -474,23 +476,15 @@ def test_glass_button_text_reaches_4_5_to_1(qapp, monkeypatch, name):  # noqa: F
     try:
         assert f.glass
         sheet = f.styleSheet()
-        g = backdrop.glass_colours(palette, QColor(palette["bg"]).lightness() < 128)
-        tint, foot = backdrop.rgba(g["tint"]), backdrop.rgba(g["foot"])
-        for prop, text_key in (("primary", "accent_text"), ("wide", "stop_text")):
-            m = re.search(r'QToolButton#Bar\[' + prop + r'="true"\] \{ background: qlineargradient\([^;]*?'
-                          r'stop:0 rgba\((\d+), (\d+), (\d+), (\d+)\), stop:1 rgba\((\d+), (\d+), (\d+), (\d+)\)\)',
-                          sheet)
-            assert m, prop
-            v = [int(x) for x in m.groups()]
-            top, bottom = (v[0:3], v[3] / 255), (v[4:7], v[7] / 255)
-            text = QColor(palette[text_key])
-            text = (text.red(), text.green(), text.blue())
-            for desktop in ((255, 255, 255), (0, 0, 0), (128, 128, 128), (240, 220, 40), (40, 80, 220)):
-                under = _over((tint.red(), tint.green(), tint.blue()), tint.alphaF(), desktop)
-                under = _over((foot.red(), foot.green(), foot.blue()), foot.alphaF(), under)
-                # the text sits in the middle of the button's gradient
-                upper, lower = _over(top[0], top[1], under), _over(bottom[0], bottom[1], under)
-                mid = tuple((a + b) / 2 for a, b in zip(upper, lower))
-                assert _contrast(text, mid) >= 4.5, (name, prop, desktop, round(_contrast(text, mid), 2))
+        # Filled controls now stay opaque even on glass. Check the rendered stylesheet
+        # for every state, so wallpaper and tint cannot lower the ratio.
+        for prop, text_key in (("primary", "fill_text"), ("wide", "fill_text_on_danger")):
+            for state in ("", ":hover", ":pressed"):
+                selector = f'QToolButton#Bar[{prop}="true"]{state}'
+                m = re.search(re.escape(selector) + r" \{ background: (#[\da-f]+); color: (#[\da-f]+);", sheet)
+                assert m, selector
+                fill, ink = map(QColor, m.groups())
+                assert ink == QColor(palette[text_key]) and fill.alpha() == 255
+                assert _contrast(ink.getRgb()[:3], fill.getRgb()[:3]) >= 4.5, (name, selector)
     finally:
         f.close()

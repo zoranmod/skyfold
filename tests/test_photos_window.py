@@ -1282,3 +1282,27 @@ def test_the_grid_follows_a_size_change_it_did_not_see(qapp, made_up, while_hidd
         assert w.grid.gridSize().width() * (cols + 1) > w.grid.viewport().width() - 4  # the rows reach the edge
     finally:
         w.close()
+
+
+def test_accessible_grid_and_viewer_follow_the_current_item(qapp, made_up):
+    from PySide6.QtGui import QAccessible
+
+    w = window(qapp, made_up)
+    try:
+        grid = QAccessible.queryAccessibleInterface(w.grid)
+        assert grid.role() == QAccessible.Role.List
+        item = grid.child(0)
+        assert item.role() == QAccessible.Role.ListItem
+        assert w.model.items[0].name in item.text(QAccessible.Text.Name)
+        w.set_selecting(True)
+        w._select_rows([0])
+        assert item.state().selected
+        w.set_selecting(False)
+        w.open_viewer(0)
+        picture = QAccessible.queryAccessibleInterface(w.picture)
+        assert picture.role() == QAccessible.Role.Button
+        assert w.viewer_items[0].name in picture.text(QAccessible.Text.Name)
+        w.step(1)
+        assert w.viewer_items[1].name in picture.text(QAccessible.Text.Name)
+    finally:
+        w.close()
