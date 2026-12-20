@@ -13,6 +13,17 @@ CONTROL_NEW_NAME = "Skyfold PC 04"
 GENERATION = "TitleURLAndIdentityHash_generation"
 
 
+def check_writer(fields):
+    """This isolated trial always creates all three groups with one new writer."""
+    device = fields.get("TitleURLAndIdentityHash_deviceIdentifier")
+    if not isinstance(device, dict) or set(device) != {"type", "value"} or device["type"] != "STRING":
+        raise Halt("Missing title group writer.")
+    _fresh(device["value"])
+    for group in ("ParentAndPosition", "MinimumAPIVersion"):
+        if not _same(fields.get(group + "_deviceIdentifier"), device):
+            raise Halt("Unexpected trial writer.")
+
+
 def wire(pre_create, before, root, receipt, *, control=False):
     """Reject any drift from the original create, including a different tag."""
     try:
@@ -28,6 +39,7 @@ def wire(pre_create, before, root, receipt, *, control=False):
                 or any(bm._text(r["fields"].get("Title")) == destination for r in before)):
             raise Halt("Unexpected trial scope.")
         fields = row["fields"]
+        check_writer(fields)
         if ("IdentityHash" in fields
                 or not _same(fields[GENERATION], {"type": "NUMBER_INT64", "value": 1})):
             raise Halt("Unexpected title metadata.")
@@ -52,6 +64,7 @@ def check(before, after, root, key, reply, *, control=False):
                                       if control else (NAME, NEW_NAME, URL))
     for row, name, version in ((old[key], original, 1), (new[key], destination, 2)):
         f = row["fields"]
+        check_writer(f)
         if (bm._text(f.get("Title")) != name or bm._text(f.get("URL")) != address
                 or f.get("ParentFolder", {}).get("value", {}).get("recordName") != root
                 or not _same(f.get(GENERATION), {"type": "NUMBER_INT64", "value": version})):

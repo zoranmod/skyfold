@@ -24,6 +24,58 @@ def _control():
     return prior, current, root, deepcopy(current[-1])
 
 
+@pytest.mark.parametrize("writer", [None, "", "invalid", "00000000-0000-4000-8000-000000000000"])
+def test_require_original_trial_writer(writer):
+    prior, current, root, receipt = _control()
+    for row in (prior[-1], current[-1], receipt):
+        fields = row["fields"]
+        name = "TitleURLAndIdentityHash_deviceIdentifier"
+        if writer is None:
+            del fields[name]
+        else:
+            fields[name]["value"] = writer
+    with pytest.raises(Halt):
+        url_trial.wire(prior, current, root, receipt)
+
+
+def test_receipt_alone_does_not_confirm_delivery():
+    prior, current, root, receipt = _control()
+    body = json.loads(url_trial.wire(prior, current, root, receipt))
+    confirmed = deepcopy(current)
+    confirmed[-1]["fields"].update(body["operations"][0]["record"]["fields"])
+    confirmed[-1]["recordChangeTag"] = "new-version"
+    reply = {"records": [deepcopy(confirmed[-1])]}
+
+    def verify(later, **observations):
+        return url_trial.recheck(current, confirmed, later, root, receipt["recordName"], reply, **observations)
+
+    good = [url_trial.NEW_URL]
+    with pytest.raises(Halt):
+        verify(confirmed)
+    for stale in (None, [], [link_trial.CONTROL_URL], good * 2, url_trial.NEW_URL):
+        with pytest.raises(Halt):
+            verify(confirmed, iphone=good, mac=stale)
+        with pytest.raises(Halt):
+            verify(confirmed, iphone=stale, mac=good)
+    for drift in (current, confirmed[:-1], confirmed + [dict(receipt, recordName="late-copy")]):
+        with pytest.raises(Halt):
+            verify(drift, iphone=good, mac=good)
+    # A device preserved the old address as a distinct leaf and refreshed
+    # preview fields on a sibling. The edited record still matched its receipt.
+    replay = deepcopy(confirmed)
+    sibling = replay[2]
+    sibling["fields"].update(FeatureText=encoded("Preview"), PreviewText=encoded("Text"))
+    sibling["recordChangeTag"] = "refresh"
+    copy = deepcopy(receipt)
+    copy.update(recordName="late-device-copy", recordChangeTag="added")
+    copy["fields"]["IdentityHash"] = {"type": "BYTES", "value": "YQ=="}
+    replay.append(copy)
+    assert not any(row["fields"].get("URL") == encoded(link_trial.CONTROL_URL) for row in confirmed)
+    with pytest.raises(Halt, match="Zone changed"):
+        verify(replay, iphone=good, mac=good)
+    assert verify(confirmed[::-1], iphone=good, mac=good).tag_changed
+
+
 def test_same_identity_one_tagged_address_update():
     prior, current, root, receipt = _control()
     request = json.loads(url_trial.wire(prior, current, root, receipt))

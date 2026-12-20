@@ -1,6 +1,6 @@
 # Safari bookmarks · supervised protocol study
 
-**The latest URL change was present in CloudKit but absent from Safari on both devices at initial inspection. The Mac still showed the old address after 15 minutes. No general write support.** The portable client still treats Safari as a read-only source. The lab's LocalAdapter continues to reject real endpoints. A private read-only run used an existing owner-approved session with Skyfold stopped. No account, personal values, raw records, device identifiers, session information or tokens belong in this repository.
+**The iPhone eventually displayed the edited URL. After Safari reopened on the Mac, the old URL also appeared under a second identity in CloudKit and on the Mac. No general write support.** The portable client still treats Safari as a read-only source. The lab's LocalAdapter continues to reject real endpoints. A private read-only run used an existing owner-approved session with Skyfold stopped. No account, personal values, raw records, device identifiers, session information or tokens belong in this repository.
 
 ## Evidence from the Bookmarks zone
 
@@ -74,6 +74,18 @@ The Mac's Safari Edit Bookmarks address column showed the original URL before di
 The owner reported the old address on the iPhone at initial inspection. Direct checks of the Mac address column still showed the old address initially, after five minutes and after fifteen minutes. The menu title alone could not distinguish the two values. This demonstrates failed end-to-end confirmation during observation, without establishing the cause or ruling out later delivery. Do not advance to move, reorder or deletion while the views disagree.
 
 An independent Rust client [documents a different write path](https://github.com/euank/icloud-safari-rs/blob/2612b004c30185a7df4b7b5af543336ad827ff7b/docs/WRITE-PROTOCOL.md#implemented-safe-subset). Its [validation limits](https://github.com/euank/icloud-safari-rs/blob/2612b004c30185a7df4b7b5af543336ad827ff7b/docs/VALIDATION.md#L29-L36) distinguish server readback from native display. The [live bookmark test](https://github.com/euank/icloud-safari-rs/blob/2612b004c30185a7df4b7b5af543336ad827ff7b/tests/live_crud.rs#L151-L172) changes the title. It does not establish a fix for URL delivery. A useful separate control would be a native Safari URL edit on an independent test link, comparing both devices and read-only web snapshots. No live experiment should assume server acknowledgement alone proves device convergence.
+
+### Delayed address delivery and second duplicate
+
+Paired complete web reads still agreed with the original edit more than 100 minutes after dispatch. There was one edited leaf. The owner subsequently saw the new address on the iPhone without another edit. The Mac still showed the previous address in one row in Edit Bookmarks. The exact time the phone received the edit is unknown.
+
+After the owner quit and reopened Safari on the Mac, the Mac address column showed two leaves with the same title, one at each address. Two complete reads found one additional record and no removals. The original matched its receipt exactly, including its new URL and version. The old address appeared with another record name approximately 111 minutes after dispatch. Only one other record changed, an earlier trial sibling that gained preview and feature metadata. No record outside the trial folder changed. Neither copy was deleted. No write was repeated.
+
+The new copy and the earlier delayed copy following the first rename shared the same creating device field and the same title group writer. These differed from the trial originals. Both additional leaves carried IdentityHash. Both originals lacked it. This establishes a repeated pattern, not which physical device initiated the change, whether the field was causal, or whether reopening Safari triggered a reconciliation that was already pending. The web receipts for creation, rename and address edit had intact writer fields and successive title group versions. They do not establish the local merge state on either device.
+
+A [third-party reconstruction for iOS 26.1](https://github.com/EthanArbuckle/iPhone18-3_26.1_23B85_Restore/blob/90aa0cfe59d9682b4265e1354c8b19ec3c7823ab/System/Library/PrivateFrameworks/WebBookmarks.framework/WebBookmarks/WebBookmarkCollection.mm#L13394-L13462) shows one duplicate check comparing both title and address for different server identities. This could explain why two versions survive. It does not explain the creation of the second identity or establish the behavior of the tested Mac.
+
+The isolated URL trial now checks its original writer companions. After server readback, `url_trial.recheck` requires an unchanged later zone and a single matching address independently observed in the trial folder on each device. No application code consumes this helper as permission to write. The observed case fails both checks. Do not try to correct it with another update, a force operation, or an automatic deletion. A separate disposable-account comparison of native-only creation and editing with both clients online would help isolate restart and merge behavior.
 
 ## Boundaries of this run
 

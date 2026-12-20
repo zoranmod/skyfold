@@ -5,7 +5,7 @@ from .link_trial import CONTROL_URL
 from .observe import observe
 from .probe import TOP, Halt, encoded
 from .readers import bm
-from .rename_trial import CONTROL_NEW_NAME, GENERATION, _check_response, check as check_rename
+from .rename_trial import CONTROL_NEW_NAME, GENERATION, _check_response, check as check_rename, check_writer
 from .root_trial import TITLE, _fresh
 from .transport import LINK, Step, _body, _index, _same
 
@@ -50,6 +50,7 @@ def check(before, after, root, key, reply):
         raise Halt("Unexpected address change.")
     for row, address, version in ((old[key], CONTROL_URL, 2), (new[key], NEW_URL, 3)):
         fields = row["fields"]
+        check_writer(fields)
         if (bm._text(fields.get("Title")) != CONTROL_NEW_NAME or bm._text(fields.get("URL")) != address
                 or fields.get("ParentFolder", {}).get("value", {}).get("recordName") != root
                 or not _same(fields.get(GENERATION), {"type": "NUMBER_INT64", "value": version})):
@@ -59,4 +60,19 @@ def check(before, after, root, key, reply):
                                  n.title == CONTROL_NEW_NAME for n in children) != 1:
         raise Halt("Unexpected folder after address update.")
     _check_response(reply, new[key])
+    return result
+
+
+def recheck(before, confirmed, later, root, key, reply, *, iphone=None, mac=None):
+    """Require a stable zone AND independent observations in the specified folder.
+
+    A device observation contains all address-column values for the trial title
+    in that folder. None means unverified. Never substitute a web read for it.
+    """
+    result = check(before, confirmed, root, key, reply)
+    if not _same(_index(confirmed), _index(later)):
+        raise Halt("Zone changed after the address edit.")
+    for addresses in (iphone, mac):
+        if type(addresses) not in (tuple, list) or len(addresses) != 1 or addresses[0] != NEW_URL:
+            raise Halt("Address not confirmed on both devices.")
     return result
