@@ -1,6 +1,6 @@
 # Safari bookmarks · supervised protocol study
 
-**The first rename later acquired a duplicate. A separate control stayed stable through the Mac rejoining. No general write support.** The portable client still treats Safari as a read-only source. The lab's LocalAdapter continues to reject real endpoints. A private read-only run used an existing owner-approved session with Skyfold stopped. No account, personal values, raw records, device identifiers, session information or tokens belong in this repository.
+**The latest URL change was present in CloudKit but absent from Safari on both devices at initial inspection. The Mac still showed the old address after 15 minutes. No general write support.** The portable client still treats Safari as a read-only source. The lab's LocalAdapter continues to reject real endpoints. A private read-only run used an existing owner-approved session with Skyfold stopped. No account, personal values, raw records, device identifiers, session information or tokens belong in this repository.
 
 ## Evidence from the Bookmarks zone
 
@@ -66,6 +66,14 @@ The owner saw the new control on the iPhone. A fresh backup and exact dry run pr
 The owner then re-enabled Safari sync on the Mac and selected Merge. The Mac briefly showed the earlier control title, then only the new one alongside the two original links. Two complete reads after that report and another two 15 minutes 22 seconds later matched the confirmed post-rename snapshot exactly. The control retained its identity and had one URL occurrence. Both older records remained present. No programmatic write took place during the rejoin test.
 
 The transient display of the old name is not evidence of a separate CloudKit record. In contrast, the earlier duplicate had a distinct identity. This control used a different URL and a fresh identity. It cannot determine the cause of the earlier duplication or guarantee that later merges are safe. Keep production Safari writes disabled.
+
+### Address edit after the Mac rejoined
+
+The Mac's Safari Edit Bookmarks address column showed the original URL before dispatch. One atomic conditional update of the confirmed leaf changed only URL and the title/URL group generation. The HTTP 200 receipt, a pair of immediate full reads and further reads at approximately one, five and fifteen minutes agreed on the new URL. The identifier, title, parent, position and all unrelated records were unchanged. No extra record appeared. No retry was sent.
+
+The owner reported the old address on the iPhone at initial inspection. Direct checks of the Mac address column still showed the old address initially, after five minutes and after fifteen minutes. The menu title alone could not distinguish the two values. This demonstrates failed end-to-end confirmation during observation, without establishing the cause or ruling out later delivery. Do not advance to move, reorder or deletion while the views disagree.
+
+An independent Rust client [documents a different write path](https://github.com/euank/icloud-safari-rs/blob/2612b004c30185a7df4b7b5af543336ad827ff7b/docs/WRITE-PROTOCOL.md#implemented-safe-subset). Its [validation limits](https://github.com/euank/icloud-safari-rs/blob/2612b004c30185a7df4b7b5af543336ad827ff7b/docs/VALIDATION.md#L29-L36) distinguish server readback from native display. The [live bookmark test](https://github.com/euank/icloud-safari-rs/blob/2612b004c30185a7df4b7b5af543336ad827ff7b/tests/live_crud.rs#L151-L172) changes the title. It does not establish a fix for URL delivery. A useful separate control would be a native Safari URL edit on an independent test link, comparing both devices and read-only web snapshots. No live experiment should assume server acknowledgement alone proves device convergence.
 
 ## Boundaries of this run
 
