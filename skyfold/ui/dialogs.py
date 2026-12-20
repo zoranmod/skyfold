@@ -1239,7 +1239,7 @@ class SettingsDialog(_Dialog):
     """The family's Settings (Skyshot's, D7 / D18): a glass window about 640 wide. The left column has
     the logo, "Skyfold" and "Settings", the tabs (General · Photos · iCloud Drive · Notes · Bookmarks ·
     About) and the version; on the right the tab's title, then cards of rows, 42 high, label left and
-    control right. The window glides to each tab's height (up to the screen). A change applies at once
+    control right. The window holds the tallest tab's height (up to the screen). A change applies at once
     and a quiet "Saved" note confirms it: there is no Save or Cancel. Moved by its header, closed with
     its × or Esc; it does not close when it loses the focus."""
 
@@ -1325,7 +1325,6 @@ class SettingsDialog(_Dialog):
         self._build_about()
         self._connect_changes()
         self._remember_shown()
-        self._glide = None
         self._tab_changed(0)
         for b in self.findChildren(QPushButton):  # Enter in a field never presses a button by itself
             b.setAutoDefault(False)
@@ -1367,7 +1366,7 @@ class SettingsDialog(_Dialog):
         self._steady_columns()  # (before the tab shows: its cards are their width from the first frame)
         self.stack.setCurrentIndex(index)
         self.tab_title.setText(self.nav.tabs[index][0] if self.nav.tabs else "")
-        self._fit(animate=self.isVisible())
+        self._fit()
 
     def tab_height(self, index: int | None = None, width: int | None = None) -> int:
         """The height a tab needs: its header and cards, never less than the column of tabs."""
@@ -1397,47 +1396,32 @@ class SettingsDialog(_Dialog):
         left the tallest tab, General, a few pixels of scroll on a 1080p screen)."""
         screen = self.screen() or QApplication.primaryScreen()
         if screen is None:
-            return 900
-        return screen.availableGeometry().height() - 2 * tokens.SPACE["s"]
+            return D.QT["settings_height"]["fallback"]
+        return screen.availableGeometry().height() - 2 * self._inset()
 
-    def _fit(self, animate: bool = False) -> None:
-        """Glide to the tab's own height (180 ms), as Skyshot's Settings does."""
-        from PySide6.QtCore import QEasingCurve, QVariantAnimation
+    @staticmethod
+    def _inset() -> int:
+        return D.SPACE[D.QT["settings_height"]["work_inset"]]
 
-        from .glow import animations_on
-        from .tokens import TOKENS
-
-        want = self.window_height()
-        if self._glide is not None:
-            self._glide.stop()
-        if not animate or not animations_on() or self.height() == want:
-            self._set_height(want)
-            QTimer.singleShot(0, self, self._settle)
-            return
-        anim = QVariantAnimation(self)
-        anim.setDuration(TOKENS["motion"]["tab_change_ms"])
-        anim.setEasingCurve(QEasingCurve.OutCubic)
-        anim.setStartValue(self.height())
-        anim.setEndValue(want)
-        anim.valueChanged.connect(lambda v: self._set_height(int(v)))
-        anim.finished.connect(self._settle)
-        self._glide = anim
-        anim.start()
+    def _fit(self) -> None:
+        """Do not move the close button when the user changes tabs."""
+        self._set_height(self.window_height())
+        QTimer.singleShot(0, self, self._settle)
 
     def _set_height(self, h: int) -> None:
         """The window's height; if its bottom would reach under the taskbar, it moves up just enough
         (never above the top of the screen's work area)."""
         self.setFixedHeight(h)
-        if self.isVisible() and (self._glide is None or self._glide.state() != self._glide.State.Running):
+        if self.isVisible():
             self._held = max(self._held, h)
         screen = self.screen() or QApplication.primaryScreen()
         if screen is None or not self.isVisible():
             return
         avail = screen.availableGeometry()
         frame = self.frameGeometry()
-        over = frame.bottom() - (avail.bottom() - 8)
+        over = frame.bottom() - (avail.bottom() - self._inset())
         if over > 0:
-            self.move(self.x(), max(avail.top() + 8, self.y() - over))
+            self.move(self.x(), max(avail.top() + self._inset(), self.y() - over))
 
     def showEvent_place(self) -> None:
         """Opened: within the screen's work area (its height may already be the tab's)."""

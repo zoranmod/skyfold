@@ -63,3 +63,17 @@ def test_action_contrast_for_all_themes_and_press_states():
             for flags in ({}, {"hot": True}, {"down": True}):
                 low, high = sorted(map(lum, action_pair(c, role, **flags)))
                 assert (high + .05) / (low + .05) >= 4.5, (role, flags)
+
+
+def test_settings_work_area_is_the_only_height_cap():
+    from types import SimpleNamespace
+
+    from skyfold.ui.dialogs import SettingsDialog
+
+    rule = tokens.QT["settings_height"]
+    assert rule["policy"] == "tallest"
+    assert "max_height" not in tokens.SIZE["settings"]
+    for height in (336, 720, 1032, 2048):
+        screen = SimpleNamespace(availableGeometry=lambda: SimpleNamespace(height=lambda: height))
+        fake = SimpleNamespace(screen=lambda: screen, _inset=SettingsDialog._inset)
+        assert SettingsDialog._limit(fake) == height - 2 * tokens.SPACE["s"]
