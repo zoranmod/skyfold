@@ -1005,13 +1005,6 @@ class _QuietCombo(Combo):
         self._keyboard = _by_keyboard(e)
         super().focusInEvent(e)
 
-    def showPopup(self) -> None:  # noqa: N802
-        super().showPopup()
-        pop = self.view().window()
-        screen = self.screen().availableGeometry() if self.screen() else None
-        if screen is not None and pop.geometry().bottom() > screen.bottom():  # at the foot: open upwards
-            pop.move(pop.x(), self.mapToGlobal(QPoint(0, 0)).y() - pop.height() - 4)
-
     def paintEvent(self, _e) -> None:  # noqa: N802
         k = _layers(self.win.c)
         hc = contrast_colors()

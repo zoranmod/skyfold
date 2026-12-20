@@ -15,7 +15,6 @@ from PySide6.QtWidgets import (
     QApplication,
     QListView,
     QListWidgetItem,
-    QStyledItemDelegate,
     QCheckBox,
     QComboBox,
     QDialog,
@@ -832,32 +831,61 @@ class Combo(QComboBox):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setView(QListView())  # QSS ::item styling works on QListView
-        self.setItemDelegate(QStyledItemDelegate())  # Fusion's menu delegate ignores QSS
-        self.setFixedHeight(D.SPACE['xxl'])
+        from .menus import ChoiceRow
+
+        view = QListView()
+        view.setObjectName("SkyChoices")
+        view.setMouseTracking(True)
+        view.setUniformItemSizes(True)
+        view.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        view.setVerticalScrollMode(QListView.ScrollPerItem)
+        self.setView(view)
+        self.rows = ChoiceRow(self)
+        self.setItemDelegate(self.rows)
+        self.setFixedHeight(D.SIZE["control_height"])
         self.setCursor(Qt.PointingHandCursor)
-        make_popup_round(self.view().window())
+        make_popup_round(view.window())
 
     def showPopup(self) -> None:  # noqa: N802
-        """Just under the field; above it when there is no room below (a field near the bottom of a
-        short screen); always inside the field's monitor."""
-        from PySide6.QtWidgets import QApplication
+        from PySide6.QtGui import QFontMetrics
+        from . import menus, placement
 
-        super().showPopup()
-        pop = self.view().window()
-        screen = self.screen() or QApplication.primaryScreen()
+        if not self.count() or not self.isEnabled():
+            return
+        view = self.view()
+        self.rows.c = _palette_of(self)
+        view.setStyleSheet(menus.choice_style(self.rows.c))
+        anchor = QRect(self.mapToGlobal(QPoint()), self.size())
+        screen = placement.screen_at(anchor.center())
         room = screen.availableGeometry()
-        below = self.mapToGlobal(self.rect().bottomLeft()) + QPoint(0, 4)
-        h = min(pop.height(), room.height())
-        if below.y() + h <= room.bottom() + 1:
-            y = below.y()
-        else:
-            above = self.mapToGlobal(self.rect().topLeft()).y() - 4 - h
-            y = above if above >= room.top() else max(room.top(), room.bottom() + 1 - h)
-        if h < pop.height():
-            pop.resize(pop.width(), h)  # (a list taller than the screen scrolls inside)
-        x = min(max(below.x(), room.left()), room.right() + 1 - pop.width())
-        pop.move(x, y)
+        # Bound the cost even with many thousands of bookmark folders. Long paths
+        # elide in the middle rather than scrolling the checkmark out of view.
+        metrics = QFontMetrics(menus.row_font(self))
+        sample = set(range(min(self.count(), self.maxVisibleItems() * 2)))
+        if self.currentIndex() >= 0:
+            sample.add(self.currentIndex())
+        width = max(metrics.horizontalAdvance(self.itemText(i)) for i in sample)
+        width += menus.TEXT_X + D.METRIC["compact_row"] + D.SIZE["scrollbar_width"] + 2 * menus.PAD
+        height = min(self.count(), self.maxVisibleItems()) * menus.ROW + 2 * menus.PAD
+        bounds = menus.popup_bounds(anchor, QSize(width, height), room)
+        super().showPopup()
+        pop = view.window()
+        if not pop.isVisible() or pop is self.window():
+            return
+        pop.setMinimumSize(0, 0)
+        pop.setMaximumSize(room.size())
+        pop.setGeometry(bounds)
+        pop.layout().activate()
+        # Some styles reserve an extra frame around the private container.
+        # Measure the real inset before fitting a whole number of rows.
+        inset = pop.height() - view.viewport().height()
+        rows = min(self.count(), self.maxVisibleItems())
+        fitted = menus.popup_bounds(anchor, QSize(width, rows * menus.ROW + inset), room)
+        rows = max(1, (fitted.height() - inset) // menus.ROW)
+        pop.setGeometry(menus.popup_bounds(anchor, QSize(width, rows * menus.ROW + inset), room))
+        view.doItemsLayout()
+        if self.currentIndex() >= 0:
+            view.scrollTo(self.model().index(self.currentIndex(), self.modelColumn()), QListView.EnsureVisible)
 
     def wheelEvent(self, e) -> None:  # noqa: N802
         """The wheel scrolls the page under the pointer; it never changes a choice the pointer merely

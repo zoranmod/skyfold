@@ -474,14 +474,7 @@ class ActivityDialog(LibraryDialog):
         self.setStyleSheet(
             self.frame_style() + "QListWidget { background:transparent; outline:none; }"
             "QListWidget::item, QListWidget::item:selected, QListWidget::item:hover { background:transparent; }"
-            # a choice's list opens in a window of its own: it needs its own surface (the frame makes
-            # every scroll area see-through, and the list was then invisible)
-            f"QComboBox QAbstractItemView {{ background:{c['surface']}; border:{D.METRIC['hairline']}px solid {c['border']};"
-            f" border-radius:{D.RADIUS['card']}px; padding:{D.SPACE['xs']}px; outline:none; color:{c['text']}; }}"
-            f"QComboBox QAbstractItemView > QWidget {{ background:{c['surface']}; }}"
-            f"QComboBox QAbstractItemView::item {{ min-height:{D.METRIC['list_row']}px; padding:0 {D.METRIC['gutter']}px; border-radius:{D.RADIUS['menu_item']}px; }}"
-            f"QComboBox QAbstractItemView::item:hover {{ background:{c['hover']}; }}"
-            f"QComboBox QAbstractItemView::item:selected {{ background:{c['accent_soft']}; color:{c['text']}; }}")
+        )
         bar = self.title_bar
         if bar is not None and hasattr(bar, "apply_palette"):
             bar.apply_palette(palette)

@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QPoint, QRect, QRectF, QSize, Qt
 from PySide6.QtGui import QAction, QColor, QFont, QFontMetrics, QKeySequence, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import QMenu, QWidget, QWidgetAction
+from PySide6.QtWidgets import QMenu, QStyle, QStyledItemDelegate, QWidget, QWidgetAction
 
 from . import tokens as D
 from . import placement
@@ -47,7 +47,7 @@ def menu_style(compact: bool = False) -> str:
     label starting after the tile; a separator is a hairline with 4 px above and below."""
     pad = (ROW_COMPACT if compact else ROW) - D.METRIC["mini_action"]
     top, bottom = pad // 2, pad - pad // 2
-    return (f"QMenu {{ background: transparent; border: 0; padding: {PAD}px; }}"
+    return (f"QMenu {{ menu-scrollable: 1; background: transparent; border: 0; padding: {PAD}px; }}"
             f"QMenu::item {{ min-height: {D.METRIC['mini_action']}px; padding: {top}px {D.METRIC['lead']}px {bottom}px {TEXT_X}px; font-size: {D.PT['body']}pt; }}"
             f"QMenu::separator {{ height: {D.METRIC['hairline']}px; margin: {D.SPACE['xxs'] if compact else D.SPACE['xs']}px 0; }}")
 
@@ -87,6 +87,87 @@ def _alpha(colour: str | QColor, alpha: float) -> QColor:
 
 def _density(p: QPainter) -> float:
     return max(1.0, p.device().devicePixelRatioF())
+
+
+def popup_bounds(anchor: QRect, wanted: QSize, work: QRect) -> QRect:
+    """All coordinates are in the anchor screen's logical pixels, including negative origins."""
+    gap = D.SPACE["xs"]
+    below = anchor.bottom() + 1 + gap
+    above = anchor.top() - gap
+    bottom = work.bottom() + 1
+    down, up = bottom - below, above - work.top()
+    width = min(work.width(), max(anchor.width(), wanted.width()))
+    height = min(wanted.height(), work.height(), max(ROW + PAD * 2, up, down))
+    x = min(max(anchor.left(), work.left()), work.right() + 1 - width)
+    y = below if height <= down or down >= up else above - height
+    return QRect(x, min(max(work.top(), y), bottom - height), width, height)
+
+
+def row_font(widget):
+    font = QFont(widget.font())
+    font.setFamilies(D.FONT["text"])
+    font.setPointSizeF(D.PT["body"])
+    return font
+
+
+def highlight(p, rect, colour):
+    p.setPen(Qt.NoPen)
+    p.setBrush(colour)
+    p.drawRoundedRect(QRectF(rect), D.RADIUS["menu_item"], D.RADIUS["menu_item"])
+
+
+class ChoiceRow(QStyledItemDelegate):
+    """Keep the Qt model, keyboard and popup semantics. Current choice and hover are independent."""
+
+    def __init__(self, box):
+        super().__init__(box)
+        self.c = D.DARK
+
+    def sizeHint(self, option, index):
+        return QSize(self.parent().view().viewport().width(), ROW)
+
+    def paint(self, painter, option, index):
+        box, c, rect = self.parent(), self.c, option.rect
+        enabled = bool(index.flags() & Qt.ItemIsEnabled)
+        current = index.row() == box.currentIndex()
+        hot = enabled and bool(option.state & (QStyle.State_Selected | QStyle.State_MouseOver))
+        painter.save()
+        painter.setClipRect(rect)
+        painter.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
+        if hot:
+            highlight(painter, rect, colours(c, False)["hover"])
+        icon = index.data(Qt.DecorationRole)
+        left = D.SPACE["m"]
+        if icon and not icon.isNull():
+            tile = QRectF(rect.left()+TILE_X, rect.y() + (rect.height()-TILE)/2, TILE, TILE)
+            if hot:
+                paint_hover(painter, tile, QColor(c["lit"]), theme_kind(c) == "light", "menu")
+            x = rect.left() + TILE_X + (TILE - ICON) // 2
+            icon.paint(painter, x, rect.y() + (rect.height()-ICON)//2, ICON, ICON,
+                       Qt.AlignCenter, icon.Mode.Normal if enabled else icon.Mode.Disabled)
+            left = TEXT_X
+        side = D.METRIC["glyph"]
+        if current:
+            color = c["accent_fg"] if enabled else c["disabled"]
+            glyph("check", color, side).paint(painter, rect.right()-side-D.SPACE["s"],
+                                               rect.y()+(rect.height()-side)//2, side, side)
+        painter.setFont(row_font(box))
+        painter.setPen(QColor(c["text" if enabled else "disabled"]))
+        area = rect.adjusted(left, 0, -D.METRIC["compact_row"], 0)
+        text = painter.fontMetrics().elidedText(str(index.data() or ""), Qt.ElideMiddle, area.width())
+        painter.drawText(area, Qt.AlignVCenter | Qt.AlignLeft | Qt.TextSingleLine, text)
+        painter.restore()
+
+
+def choice_style(c):
+    # The list is a separate top level. Keep the library's transparent scroll area rules out.
+    ground = colours(c, False)["ground"].name()
+    edge = D.STROKE["hairline"]
+    return (f"QListView#SkyChoices {{background:{ground};color:{c['text']};"
+            f"border:{edge}px solid {c['border']};border-radius:{RADIUS}px;"
+            f"padding:{PAD-edge}px;outline:none;}}"
+            f"QListView#SkyChoices > QWidget {{background:{ground};}}"
+            f"QListView#SkyChoices::item {{padding:0; border:none; height:{ROW}px;}}")
 
 
 class _Header(QWidget):
@@ -193,6 +274,8 @@ class Menu(QMenu):
         if tray:
             self.setMinimumWidth(TRAY_WIDTH)
             self.aboutToShow.connect(self._fit_screen)  # (before Qt measures the menu)
+        else:
+            self.aboutToShow.connect(self._fit_context)
         self.setStyleSheet(menu_style())
 
     # items ------------------------------------------------------------------------------------
@@ -234,6 +317,13 @@ class Menu(QMenu):
         self.update()
 
     # opening ----------------------------------------------------------------------------------
+    def _fit_context(self):
+        work = placement.screen_at(self.click()).availableGeometry()
+        self.setMaximumWidth(work.width())
+        self._set_compact(False)
+        if self.sizeHint().height() > work.height() - 2 * placement.GAP:
+            self._set_compact(True)
+
     def _fit_screen(self) -> None:
         """Smaller rows where the whole menu would not fit the screen it opens on (a small display at
         a large scale): every item stays in sight, none behind a scroll arrow."""
@@ -278,9 +368,15 @@ class Menu(QMenu):
         from .glass import supported
 
         self.glass = glass_supported() and supported()
+        super().showEvent(e)
         if self.tray:
             self.place_at_click()
-        super().showEvent(e)
+        else:
+            # Respect Qt's submenu side and flip, then correct for taskbars and narrow screens.
+            room = placement.screen_at(self.pos()).availableGeometry()
+            self.resize(self.size().boundedTo(room.size()))
+            self.move(min(max(room.left(), self.x()), room.right() + 1 - self.width()),
+                      min(max(room.top(), self.y()), room.bottom() + 1 - self.height()))
         if self.glass:  # the same drawn glass as the tray panel and the notifications
             self.glass = self._glass.take(QRect(self.pos(), self.size()))
             round_corners(self)  # (no snapshot: the solid menu, drawn below)
@@ -310,7 +406,7 @@ class Menu(QMenu):
             if not action.isVisible() or r.isEmpty() or isinstance(action, QWidgetAction):
                 continue
             if action.isSeparator():
-                p.fillRect(QRect(r.left() + 8, r.center().y(), r.width() - 16, 1), col["line"])
+                p.fillRect(QRect(r.left() + D.SPACE["s"], r.center().y(), r.width() - 2*D.SPACE["s"], D.METRIC["hairline"]), col["line"])
             else:
                 self._paint_item(p, action, r, col, action is active and action.isEnabled())
 
@@ -335,9 +431,7 @@ class Menu(QMenu):
     def _paint_item(self, p: QPainter, action: QAction, r: QRect, col: dict[str, QColor], current: bool) -> None:
         look = self.item_look(action, current)
         if current:
-            p.setPen(Qt.NoPen)
-            p.setBrush(look["under"] or col["hover"])
-            p.drawRoundedRect(QRectF(r), D.RADIUS['control'], D.RADIUS['control'])
+            highlight(p, r, look["under"] or col["hover"])
         tile = QRectF(r.left() + TILE_X, r.top() + (r.height() - TILE) / 2, TILE, TILE)
         if current and action.property(GLYPH):
             paint_hover(p, tile, look["icon"], theme_kind(self.c) == "light", "menu")
@@ -346,28 +440,26 @@ class Menu(QMenu):
             at = QRect(int(tile.left() + (TILE - ICON) / 2), int(tile.top() + (TILE - ICON) / 2), ICON, ICON)
             # (the picture made for this screen's own pixel density: sharp at 125 % and 150 % too)
             p.drawPixmap(at, glyph(name, look["icon"].name(), ICON).pixmap(QSize(ICON, ICON), _density(p)))
-        font = QFont(self.font())
-        font.setPointSizeF(D.PT['body'])  # (the size the style sheet measured the row with)
-        p.setFont(font)
+        p.setFont(row_font(self))
         p.setPen(look["text"])
         # at the right: a check on the chosen item, an arrow for a submenu, or the item's shortcut
-        right = 8
-        side = 14
+        right = D.SPACE["s"]
+        side = D.METRIC["glyph"]
         at_y = r.top() + (r.height() - side) // 2
         if action.menu() is not None:
-            p.drawPixmap(QRect(r.right() - 8 - side, at_y, side, side),
+            p.drawPixmap(QRect(r.right() - D.SPACE["s"] - side, at_y, side, side),
                          glyph("chevron", self.c["muted"], side).pixmap(QSize(side, side), _density(p)))
-            right = 8 + side + 6
+            right = D.METRIC["compact_row"]
         elif action.isCheckable() and action.isChecked():
-            p.drawPixmap(QRect(r.right() - 8 - side, at_y, side, side),
-                         glyph("check", look["icon"].name() if name else self.c["accent_fg"], side)
+            p.drawPixmap(QRect(r.right() - D.SPACE["s"] - side, at_y, side, side),
+                         glyph("check", self.c["accent_fg" if action.isEnabled() else "disabled"], side)
                          .pixmap(QSize(side, side), _density(p)))
-            right = 8 + side + 6
+            right = D.METRIC["compact_row"]
         elif not action.shortcut().isEmpty():
             keys = action.shortcut().toString(QKeySequence.NativeText)
             p.setPen(QColor(self.c["muted"]))
-            p.drawText(QRect(r.left(), r.top(), r.width() - 10, r.height()), Qt.AlignRight | Qt.AlignVCenter, keys)
-            right = 10 + p.fontMetrics().horizontalAdvance(keys) + 10
+            p.drawText(QRect(r.left(), r.top(), r.width() - D.METRIC["gutter"], r.height()), Qt.AlignRight | Qt.AlignVCenter, keys)
+            right = 2 * D.METRIC["gutter"] + p.fontMetrics().horizontalAdvance(keys)
             p.setPen(look["text"])
         text = QRect(r.left() + TEXT_X, r.top(), r.width() - TEXT_X - right, r.height())
         label = action.text().replace("&&", "\0").replace("&", "").replace("\0", "&")  # (no access-key mark)

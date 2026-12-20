@@ -372,12 +372,6 @@ QComboBox {{ padding-right: {D.METRIC['list_row']}px; combobox-popup: 0; }}
 QComboBox::drop-down {{ subcontrol-origin: padding; subcontrol-position: center right; width: {D.METRIC['compact_row']}px; border: none; }}
 QComboBox::down-arrow {{ image: url("{chev}"); width: {D.SPACE['m']}px; height: {D.SPACE['m']}px; }}
 QComboBoxPrivateContainer {{ background: transparent; border: none; }}
-QComboBox QAbstractItemView {{ background: {c['surface']}; border: {D.METRIC['hairline']}px solid {c['border']}; border-radius: {D.RADIUS['card']}px;
-    padding: {D.SPACE['xs']}px; outline: none; }}
-QComboBox QAbstractItemView::item {{ min-height: {D.METRIC['list_row']}px; padding: 0 {D.METRIC['gutter']}px; border-radius: {D.RADIUS['menu_item']}px; }}
-QComboBox QAbstractItemView::item:hover {{ background: {c['hover']}; }}
-QComboBox QAbstractItemView::item:selected {{ background: {c['accent_soft']}; color: {c['text']}; }}
-
 QProgressBar {{ background: {c['track']}; border: none; border-radius: {D.RADIUS['progress']}px; min-height: {D.SPACE['xs']}px; max-height: {D.SPACE['xs']}px; }}
 QProgressBar::chunk {{ background: {c['accent']}; border-radius: {D.RADIUS['progress']}px; }}
 QListWidget {{ background: transparent; border: none; outline: none; }}
@@ -415,10 +409,10 @@ QScrollBar:vertical {{ background: transparent; width: {D.METRIC['gutter']}px; m
 QScrollBar::handle:vertical {{ background: {c['border_strong']}; border-radius: {D.RADIUS['scroll_thumb']}px; min-height: {D.METRIC['list_row']}px; margin: 0 {D.SPACE['xxs']}px; }}
 QScrollBar::handle:vertical:hover {{ background: {c['muted']}; margin: 0; }}
 QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::sub-page {{ height: 0; background: none; }}
-QMenu {{ background: {c['surface']}; border: {D.METRIC['hairline']}px solid {c['border']}; border-radius: {D.RADIUS['card']}px; padding: {D.SPACE['xs']}px; }}
-QMenu::item {{ padding: {D.METRIC['tight']}px {D.METRIC['compact_row']}px {D.METRIC['tight']}px {D.SPACE['m']}px; border-radius: {D.RADIUS['menu_item']}px; }}
+QMenu {{ menu-scrollable: 1; background: {c['surface']}; border: {D.METRIC['hairline']}px solid {c['border']}; border-radius: {D.RADIUS['card']}px; padding: {D.SIZE['menu']['padding']}px; }}
+QMenu::item {{ min-height: {D.METRIC['mini_action']}px; padding: {D.METRIC['inset']}px {D.METRIC['compact_row']}px {D.METRIC['inset']}px {D.SPACE['m']}px; border-radius: {D.RADIUS['menu_item']}px; }}
 QMenu::item:selected {{ background: {c['hover']}; }}
-QMenu::item:disabled {{ color: {c['muted']}; }}
+QMenu::item:disabled {{ color: {c['disabled']}; }}
 QMenu::separator {{ height: {D.METRIC['hairline']}px; background: {c['border']}; margin: {D.SPACE['xs']}px {D.SPACE['s']}px; }}
 """ + (f"""
 QDialog QFrame#Card {{ border-color: transparent; background: {c['group']}; }}
