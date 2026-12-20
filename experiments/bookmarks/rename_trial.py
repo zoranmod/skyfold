@@ -60,6 +60,11 @@ def check(before, after, root, key, reply, *, control=False):
     if (len(matches) != (3 if control else 1)
             or sum(n.name == key and n.title == destination and n.url == address for n in matches) != 1):
         raise Halt("Unexpected folder after rename.")
+    _check_response(reply, new[key])
+    return result
+
+
+def _check_response(reply, expected):
     if not isinstance(reply, dict) or reply.get("serverErrorCode"):
         raise Halt("No verified response.")
     records = reply.get("records")
@@ -67,10 +72,9 @@ def check(before, after, root, key, reply, *, control=False):
         raise Halt("Ambiguous update response.")
     saved = records[0]
     if (saved.get("serverErrorCode") or saved.get("deleted")
-            or any(not _same(saved.get(k), new[key][k]) for k in
+            or any(not _same(saved.get(k), expected[k]) for k in
                    ("recordName", "recordType", "recordChangeTag", "fields"))):
         raise Halt("Update receipt mismatch.")
-    return result
 
 
 def recheck(before, confirmed, later, root, key, reply, *, control=False):
