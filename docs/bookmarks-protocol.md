@@ -57,6 +57,10 @@ Two later full reads showed a separate live record for the old title in the same
 
 Immediate confirmation proves only that the server accepted the change at that point. Recheck the confirmed snapshot after device sync and before any subsequent trial operation. `rename_trial.recheck` rejects a later second identity even if the original receipt is still valid. Do not adopt or delete the extra record, retry the rename, or advance to other mutations. Keep both copies for diagnosis. A future controlled retest should include a native-only baseline and an offline client rejoining before judging success.
 
+### Separate control after the owner disabled Safari sync on the Mac
+
+The previous rename trial remains stopped. The owner reported disabling sync on the Mac. This cannot be established from a Windows zone read. The separate control permits a single new link to a different example domain, in the original folder and only with both previous identities preserved. The runner requires the entire zone to match the saved post-duplicate snapshot before dispatch. Neither previous link is a target. A clean immediate read cannot rule out another late duplicate or prove which device caused one.
+
 ## Boundaries of this run
 
 The owner authorized the main account for a supervised test. Stop all Skyfold copies before a session read. Validate the existing saved session only. No fallback login. Keep the verified raw and HTML backup private, outside the repository. Recheck it against a fresh complete snapshot immediately before writing and create a fresh backup if the snapshot changed.
