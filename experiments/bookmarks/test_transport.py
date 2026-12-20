@@ -12,7 +12,7 @@ from .readers import bm
 from .session_fixture import offline_session
 from .transport import FIRST, MODIFY, ROOT, SECOND, SUB, Rehearsal, dry_run
 
-NAMES = ("root", "link", "rename", "folder", "move", "second", "reorder", "delete", "conflict")
+NAMES = ("root", "link", "rename", "url", "folder", "move", "second", "reorder", "delete", "conflict")
 
 
 class ScriptZone(MemoryZone):
@@ -90,21 +90,22 @@ def test_all_operations_one_at_a_time_through_local_adapter(lab):
         assert r.get("recordChangeTag") == tags.get(key)
         if op["operationType"] != "delete":
             tags[key] = f"lab-v{n}"
-        if name in ("rename", "move", "reorder"):
-            assert list(r["fields"]) == [{"rename": "Title", "move": "ParentFolder", "reorder": "Position"}[name]]
+        if name in ("rename", "url", "move", "reorder"):
+            assert list(r["fields"]) == [{"rename": "Title", "url": "URL", "move": "ParentFolder", "reorder": "Position"}[name]]
         root, = bm.build(port.snapshot())
         assert root.name == ROOT and root.title == "Skyfold test"
         if n == 1:
             assert not root.children
-        elif n <= 4:
+        elif name in ("link", "rename", "url", "folder"):
             first = root.children[0]
             assert first.name == FIRST and first.title == ("First" if n == 2 else "Edited")
-            assert first.url == "https://example.invalid/one"
+            assert first.url == "https://example.invalid/" + ("changed" if name in ("url", "folder") else "one")
         else:
             shelf, = root.children
             assert shelf.name == SUB
-            order = {5: [FIRST], 6: [FIRST, SECOND], 7: [SECOND, FIRST], 8: [FIRST]}
-            assert [child.name for child in shelf.children] == order[n]
+            order = {"move": [FIRST], "second": [FIRST, SECOND], "reorder": [SECOND, FIRST], "delete": [FIRST]}
+            assert [child.name for child in shelf.children] == order[name]
+            assert next(child for child in shelf.children if child.name == FIRST).url == "https://example.invalid/changed"
     zone.fault = "race"
     with pytest.raises(Halt, match="Both versions"):
         writer.run("conflict")
@@ -117,7 +118,7 @@ def test_all_operations_one_at_a_time_through_local_adapter(lab):
     assert bm.build(port.snapshot())[0].children[0].children[0].title == "Device version"
     with pytest.raises(Halt):
         writer.run("conflict")
-    assert len(zone.requests) == 9
+    assert len(zone.requests) == len(NAMES)
 
 
 @pytest.mark.parametrize("fault", [
@@ -201,7 +202,7 @@ def test_observe_each_change_without_disclosing_values(lab):
             assert fields == {"ParentFolder", "Title", "DateAdded", "Position", "URL"}
         else:
             assert summary.tag_changed
-            assert fields == {dict(rename="Title", move="ParentFolder", reorder="Position", delete="deleted")[name]}
+            assert fields == {dict(rename="Title", url="URL", move="ParentFolder", reorder="Position", delete="deleted")[name]}
         for private in ("Edited", "Shelf", "invalid", "lab-", "Skyfold test", encoded("First")["value"]):
             assert private not in repr(summary)
         before = after
@@ -227,3 +228,20 @@ def test_unknown_diff_halts_without_echoing_data(lab, fault):
     with pytest.raises(Halt) as exc:
         observe(before, after)
     assert "secret" not in str(exc.value)
+
+@pytest.mark.parametrize("name", NAMES)
+def test_lost_reply_to_any_step_always_checks_then_stops(lab, name):
+    zone, _, writer = lab
+    for prior in NAMES[:NAMES.index(name)]:
+        writer.run(prior)
+    pages = zone.pages
+    old_pages = max(1, len(zone.records))
+    zone.fault = "lost"
+    with pytest.raises(Halt):
+        writer.run(name)
+    # The fake service commits before the timeout. The observer must fetch
+    # the new page count as well as the preflight snapshot, even for creates.
+    assert zone.pages == pages + old_pages + max(1, len(zone.records))
+    with pytest.raises(Halt):
+        writer.run(name)
+    assert len(zone.requests) == NAMES.index(name) + 1

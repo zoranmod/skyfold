@@ -1,7 +1,7 @@
 """One-record CloudKit request rehearsal. The only endpoint is the offline fixture.
 
 No Apple account, URL, live flag, external input, persistence or automatic retries.
-The private Safari write schema has NOT been observed. See docs/bookmarks-protocol.md.
+The Safari read shape is documented separately. This is not a write schema. See docs/bookmarks-protocol.md.
 """
 
 from __future__ import annotations
@@ -58,6 +58,7 @@ def _steps():
         Step("root", "create", ROOT, _new("Skyfold test", TOP, 1000)),
         Step("link", "create", FIRST, _new("First", ROOT, 1000, "one")),
         Step("rename", "update", FIRST, {"Title": encoded("Edited")}),
+        Step("url", "update", FIRST, {"URL": encoded("https://example.invalid/changed")}),
         Step("folder", "create", SUB, _new("Shelf", ROOT, 2000)),
         Step("move", "update", FIRST, {"ParentFolder": _parent(SUB)}),
         Step("second", "create", SECOND, _new("Second", SUB, 2000, "two")),

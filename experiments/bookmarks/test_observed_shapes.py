@@ -1,0 +1,99 @@
+"""Synthetic equivalents of observed read shapes. No external requests or saved account data."""
+import base64
+import zlib
+from copy import deepcopy
+
+import pytest
+
+from .observe import observe
+from .probe import Halt, encoded
+from .transport import FOLDER, LINK, _position
+
+
+def _sample(kind):
+    stamp = {"timestamp": 112233, "userRecordName": "sample-owner", "deviceID": "sample-device"}
+    parent = {"recordName": "sample-parent", "action": "NONE",
+              "zoneID": {"zoneName": "Bookmarks", "zoneType": "REGULAR_CUSTOM_ZONE",
+                         "ownerRecordName": "sample-owner"}}
+    fields = {"Title": encoded("Sample text"), "Position": _position(12, 1),
+              "ParentFolder": {"type": "REFERENCE", "value": parent},
+              "DateAdded": encoded("sample-date"), "ShowIconOnly": encoded("sample-flag"),
+              "MinimumAPIVersion": {"type": "NUMBER_INT64", "value": 1},
+              "IdentityHash": {"type": "BYTES", "value": base64.b64encode(b"opaque-example").decode()}}
+    groups = ["DateAdded", "ShowIconOnly", "ParentAndPosition", "MinimumAPIVersion"]
+    if kind == LINK:
+        for field in ("ImageURL", "FeatureText", "TopicTitle", "PreviewText"):
+            fields[field] = encoded("Sample text")
+        fields["URL"] = encoded("https://example.invalid/sample")
+        fields["HasUserDefinedPreviewText"] = {"type": "NUMBER_INT64", "value": 1}
+        groups += ["TitleURLAndIdentityHash", "ImageURL", "FeatureText", "TopicTitle",
+                   "PreviewTextAndHasUserDefinedPreviewText"]
+    else:
+        groups += ["TitleAndIdentityHash", "IsTabGroup"]
+        fields["IsTabGroup"] = {"type": "NUMBER_INT64", "value": 0}
+    for group in groups:
+        fields[group + "_generation"] = {"type": "NUMBER_INT64", "value": 2}
+        fields[group + "_deviceIdentifier"] = {"type": "STRING", "value": "sample-device"}
+    return {"recordName": "sample-id", "recordType": kind, "recordChangeTag": "sample-tag",
+            "created": stamp, "modified": dict(stamp), "deleted": False, "pluginFields": {}, "fields": fields}
+
+
+@pytest.mark.parametrize("kind", [LINK, FOLDER])
+def test_observed_shape_redacts_every_value(kind):
+    row = _sample(kind)
+    other = {"recordName": "sample-state", "recordType": "MigrationState"}
+    result = observe([other], [row, other])
+    names = dict(result.changed)
+    assert result.kind == "created" and result.record_type == kind
+    assert set(names) == set(row["fields"])
+    assert names["ParentFolder"] == "REFERENCE/NONE/Bookmarks"
+    assert names["DateAdded"] == "ENCRYPTED_BYTES"
+    assert names["IdentityHash"] == "BYTES"
+    for private in ["Sample text", "sample-", "invalid", encoded("Sample text")["value"]]:
+        assert private not in repr(result)
+    after = deepcopy(row)
+    after["fields"]["Title"] = encoded("other title")
+    after["recordChangeTag"] = "other-tag"
+    after["modified"]["timestamp"] += 10
+    result = observe([row], [after])
+    assert result.tag_changed and result.changed == (("Title", "ENCRYPTED_BYTES/base64/UTF-8"),)
+
+
+def test_empty_position_in_folder_does_not_invent_an_order():
+    row = _sample(FOLDER)
+    row["fields"]["Position"]["value"] = base64.b64encode(zlib.compress(b"{}")).decode()
+    assert dict(observe([], [row]).changed)["Position"] == "BYTES/base64/zlib/empty"
+
+
+@pytest.mark.parametrize("case", ["owner", "zone", "action", "stamp", "generation", "device", "unknown",
+                                  "hash", "plugin", "extra", "two"])
+def test_reject_unknown_shapes_without_logging_private_values(case):
+    row = _sample(LINK)
+    fields = row["fields"]
+    parent = fields["ParentFolder"]["value"]
+    if case == "owner":
+        parent["zoneID"]["ownerRecordName"] = ""
+    elif case == "zone":
+        parent["zoneID"]["zoneName"] = "sample-private"
+    elif case == "action":
+        parent["action"] = "DELETE_SELF"
+    elif case == "stamp":
+        row["created"]["timestamp"] = True
+    elif case == "generation":
+        fields["ParentAndPosition_generation"]["value"] = True
+    elif case == "device":
+        fields["ParentAndPosition_deviceIdentifier"]["value"] = 123
+    elif case == "unknown":
+        fields["sample-private_generation"] = fields["DateAdded_generation"]
+    elif case == "hash":
+        fields["IdentityHash"]["value"] = "?"
+    elif case == "plugin":
+        row["pluginFields"]["sample-private"] = True
+    elif case == "extra":
+        fields["DateAdded"]["sample-private"] = 1
+    rows = [row]
+    if case == "two":
+        rows.append(dict(row, recordName="sample-second"))
+    with pytest.raises(Halt) as error:
+        observe([], rows)
+    assert "sample" not in str(error.value)

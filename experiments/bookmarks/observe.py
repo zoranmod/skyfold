@@ -22,14 +22,42 @@ class Change:
     tag_changed: bool
 
 
+# Only known field names can leave the observer. Never return raw field contents,
+# opaque identifiers, account metadata, generation counters or bookmark text.
+_GROUPS = {
+    "PreviewTextAndHasUserDefinedPreviewText",
+    "DateAdded", "FeatureText", "ImageURL", "MinimumAPIVersion", "ParentAndPosition",
+    "ShowIconOnly", "TitleURLAndIdentityHash", "TitleAndIdentityHash", "TopicTitle", "IsTabGroup",
+}
+_OPAQUE = {"DateAdded", "FeatureText", "ImageURL", "PreviewText", "ShowIconOnly", "TopicTitle"}
+
+
 def _shape(key, field):
     if type(field) is not dict or set(field) != {"type", "value"}:
         raise Halt("Unexpected field metadata.")
     kind, value = field["type"], field["value"]
+    for suffix, expected, cls in (("_generation", "NUMBER_INT64", int), ("_deviceIdentifier", "STRING", str)):
+        if key.endswith(suffix) and key.removesuffix(suffix) in _GROUPS and kind == expected and type(value) is cls:
+            return expected
+    if key in _OPAQUE and kind == "ENCRYPTED_BYTES" and type(value) is str:
+        base64.b64decode(value, validate=True)
+        return "ENCRYPTED_BYTES"
+    if key == "IdentityHash" and kind == "BYTES" and type(value) is str:
+        if base64.b64decode(value, validate=True):
+            return "BYTES"
+    if key in ("MinimumAPIVersion", "IsTabGroup", "HasUserDefinedPreviewText") and kind == "NUMBER_INT64" and type(value) is int:
+        return kind
     if key in ("Title", "URL") and kind == "ENCRYPTED_BYTES" and type(value) is str:
         base64.b64decode(value, validate=True).decode("utf-8")
         return "ENCRYPTED_BYTES/base64/UTF-8"
     if key == "ParentFolder" and kind == "REFERENCE" and type(value) is dict:
+        zone = value.get("zoneID")
+        if (set(value) == {"recordName", "action", "zoneID"} and value["action"] == "NONE"
+                and type(value["recordName"]) is str and value["recordName"] and type(zone) is dict
+                and set(zone) == {"zoneName", "zoneType", "ownerRecordName"}
+                and zone["zoneName"] == "Bookmarks" and zone["zoneType"] == "REGULAR_CUSTOM_ZONE"
+                and type(zone["ownerRecordName"]) is str and zone["ownerRecordName"]):
+            return "REFERENCE/NONE/Bookmarks"
         if (set(value) <= {"recordName", "action"} and type(value.get("recordName")) is str
                 and value["recordName"] and value.get("action", "VALIDATE") == "VALIDATE"):
             return "REFERENCE/VALIDATE" if "action" in value else "REFERENCE"
@@ -40,6 +68,8 @@ def _shape(key, field):
         if not dec.eof or dec.unused_data:
             raise Halt("Invalid or oversized position.")
         position = json.loads(raw)
+        if position == {}:
+            return "BYTES/base64/zlib/empty"
         if set(position) != {"default"} or set(position["default"]) != {"sortValues"}:
             raise Halt("Unknown position shape.")
         entries = position["default"]["sortValues"]
@@ -58,7 +88,17 @@ def _shape(key, field):
 def _describe(row):
     if row is None:
         return {}
-    if set(row) - {"recordName", "recordType", "recordChangeTag", "fields", "deleted"}:
+    for key in ("created", "modified"):
+        if key in row:
+            stamp = row[key]
+            if (type(stamp) is not dict or set(stamp) != {"timestamp", "userRecordName", "deviceID"}
+                    or type(stamp["timestamp"]) is not int or type(stamp["userRecordName"]) is not str
+                    or type(stamp["deviceID"]) is not str):
+                raise Halt("Unexpected record timestamp.")
+    if row.get("pluginFields", {}) != {}:
+        raise Halt("Unexpected plug-in metadata.")
+    if set(row) - {"recordName", "recordType", "recordChangeTag", "fields", "deleted",
+                   "created", "modified", "pluginFields"}:
         raise Halt("Unknown record metadata.")
     if row.get("deleted") is True and "fields" not in row:
         return {"deleted": "tombstone"}
