@@ -35,7 +35,9 @@ def main(report: str) -> int:
                 "requests", "certifi", "keyring", "send2trash", "watchdog.observers",
                 "pyicloud.services.drive", "skyfold.drive_engine", "skyfold.drive_remote", "skyfold.notes_engine", "skyfold.extras", "skyfold.ui_text", "PySide6.QtPdf", "pyicloud.services.findmyiphone",
                 "pyicloud.services.notes.rendering.exporter",
-                "skyfold.app", "skyfold.worker", "skyfold.ui.dialogs"):
+                "skyfold.app", "skyfold.worker", "skyfold.ui.dialogs",
+                "skyfold.bookmark_store", "skyfold.bookmark_bridge", "skyfold.organizer",
+                "skyfold.ui.bookmarks_window", "skyfold.ui.bookmark_art", "win32crypt"):
         check(f"import {mod}", lambda m=mod: importlib.import_module(m) and None)
 
     def certs() -> str:
@@ -46,6 +48,17 @@ def main(report: str) -> int:
         return p.name
 
     check("certifi bundle", certs)
+
+    def bookmark_protection() -> str:
+        """The organizer's Windows data protection, packed and opened again with a stand-in owner."""
+        from skyfold import bookmark_store
+
+        owner = "0" * 64
+        data = {"probe": "Über"}
+        assert bookmark_store.unpack(bookmark_store.pack(data, owner), owner) == data
+        return "DPAPI"
+
+    check("bookmark protection", bookmark_protection)
 
     def network_rules() -> str:
         """Allowed, refused and a redirect elsewhere, against a stand-in for the network (offline)."""

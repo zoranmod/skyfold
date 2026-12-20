@@ -381,3 +381,55 @@ def test_cancelled_history_bounded_without_browser_acks(org, monkeypatch):
         org.queue([dict(profile=b.id, kind="add", after=link())])
         org.cancel(org.snapshot()["history"][0]["token"])
     assert len(org.snapshot()["history"]) == 2
+
+
+@pytest.mark.parametrize("raw, browser", [
+    ("https://de.wikipedia.org/wiki/\u00dcber", "https://de.wikipedia.org/wiki/%C3%9Cber"),
+    ("HTTPS://Example.INVALID:443/A", "https://example.invalid/A"),
+    ("http://example.invalid:80", "http://example.invalid/"),
+    ("http://example.invalid:8080/x", "http://example.invalid:8080/x"),
+    ("https://b\u00fccher.example/", "https://xn--bcher-kva.example/"),
+    ("https://example.invalid/a b?q=\u00e4 x#f\u00fc", "https://example.invalid/a%20b?q=%C3%A4%20x#f%C3%BC"),
+    ("https://example.invalid/%C3%9Cber?a=%20", "https://example.invalid/%C3%9Cber?a=%20"),
+    ("https://example.invalid/?", "https://example.invalid/?"),
+])
+def test_addresses_compare_in_the_form_a_browser_stores(raw, browser):
+    # The extension compares what it created with what the browser kept (WHATWG URL form).
+    assert store.url_key(raw) == browser
+    assert store.url_key(browser) == browser
+
+
+def test_safari_address_with_umlaut_is_not_forwarded_into_work(org):
+    personal, work = Browser(), Browser("Firefox")
+    personal.sync([])
+    work.sync([])
+    bookmarks.save_cache([bookmarks.Item("id", False, "One", "https://a.invalid/")],
+                         apple_id="one@example.invalid")
+    org.smart("safari", personal.id, True)
+    org.smart(personal.id, work.id, True)
+    assert not personal.sync([])
+    bookmarks.save_cache([bookmarks.Item("id", False, "One", "https://a.invalid/"),
+                          bookmarks.Item("u", False, "Uber", "https://de.wikipedia.org/wiki/\u00dcber")],
+                         apple_id="one@example.invalid")
+    op, = personal.sync([])
+    # The browser is asked for the address in its own spelling, so its check after creating it passes.
+    stored = "https://de.wikipedia.org/wiki/%C3%9Cber"
+    assert op["after"]["url"] == stored
+    copy = link("9", url=stored, title="Uber")
+    assert personal.ack(op, copy)["ok"]
+    personal.sync([copy])
+    assert work.sync([]) == []  # a copy delivered from Safari is not a new personal bookmark
+
+
+@pytest.mark.parametrize("damaged", [b"", b"half", b"\xff\xfe"])
+def test_damaged_connection_marker_is_replaced_not_fatal(org, damaged):
+    from skyfold import config
+
+    marker = config.PRIVATE_DIR / "bookmark-connection"
+    marker.unlink(missing_ok=True)
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_bytes(damaged)
+    owner = store.active_owner()
+    assert len(owner) == 64 and store.active_owner() == owner
+    assert len(marker.read_text(encoding="ascii")) == 32
+    assert not list(marker.parent.glob("bookmark-connection.*.tmp"))

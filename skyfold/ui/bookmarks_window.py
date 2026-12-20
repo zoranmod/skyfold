@@ -107,6 +107,14 @@ class _Row:
     duplicate: bool = False
 
 
+def _row_key(row):
+    """What a row is about, stable across a refresh: a history entry, or a bookmark in one profile."""
+    if row is None:
+        return None
+    item = row.item if isinstance(row.item, dict) else {}
+    return (row.profile, item.get("token"), item.get("id"), item.get("url"), row.cells[0])
+
+
 def _compare(left, right, matches_out=None):
     """One row per bookmark that needs attention. Duplicates are never auto-paired.
 
@@ -445,6 +453,8 @@ def _table(model):
     table.setSelectionMode(QAbstractItemView.SingleSelection)
     table.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
     table.setShowGrid(False)
+    # Tab leaves the table for the buttons below; arrow keys move between rows.
+    table.setTabKeyNavigation(False)
     table.setWordWrap(False)
     table.setTextElideMode(Qt.ElideRight)
     table.setMouseTracking(True)
@@ -493,7 +503,7 @@ class BookmarksWindow(LibraryDialog):
         self.nav = QListWidget()
         self.nav.setObjectName("OrganizerNav")
         self.nav.setItemDelegate(_Navigation(self.nav))
-        self.nav.setAccessibleName(t("Bookmarks"))
+        self.nav.setAccessibleName(t("Bookmark views"))
         self.nav.setMinimumWidth(D.METRIC["input"])
         self.nav.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.nav.setTextElideMode(Qt.ElideRight)
@@ -758,6 +768,9 @@ class BookmarksWindow(LibraryDialog):
         self._populate()
         if self.width() < D.WINDOW["activity"][0]:
             self.split.setSizes([0, self.width()])
+            # Never leave keyboard focus in the hidden sidebar.
+            target = self.table if self.table.isVisible() else self.search
+            target.setFocus(Qt.OtherFocusReason)
 
     def _pair_changed(self, which):
         self._show_matches = False
@@ -896,12 +909,17 @@ class BookmarksWindow(LibraryDialog):
                 return all(term in text for term in terms)
             rows = [r for r in rows if matches(r)]
             empty = t("No matching bookmarks.")
+        kept = _row_key(self._current()) if self.model.mode == mode else None
         self.model.populate(rows, headers, mode)
         self.empty.setText(empty)
         self.empty.setVisible(not rows)
         self.table.setVisible(bool(rows))
         if rows:
-            self.table.selectRow(0)
+            # A refresh with new content keeps the row the user picked, if it is still there.
+            at = next((i for i, r in enumerate(rows) if _row_key(r) == kept), 0) if kept else 0
+            self.table.selectRow(at)
+            if at:
+                self.table.scrollTo(self.model.index(at, 0))
         self._update_buttons()
 
     def _current(self):
@@ -1236,7 +1254,8 @@ class BookmarksWindow(LibraryDialog):
 
     def _poll(self):
         # Never disturb a decision or a batch selection while a user is working.
-        if not self.model.picks and not self.search.hasFocus() and not any(
+        # Nobody is looking at a minimised or hidden window: skip the work until it is shown again.
+        if self.isVisible() and not self.isMinimized() and not self.model.picks and not self.search.hasFocus() and not any(
                 w.view().isVisible() for w in (self.folder, self.domain, self.left, self.right)):
             self.refresh(self.status.text())
 

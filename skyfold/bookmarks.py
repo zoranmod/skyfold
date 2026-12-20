@@ -286,12 +286,14 @@ def save_cache(nodes: list[Item], current: Callable[[], bool] | None = None, *, 
             raise NotCurrent()  # signed out (or quitting) while the bookmarks were on their way
         path.parent.mkdir(parents=True, exist_ok=True)
         save_text(path, data)
-        try:
-            from .organizer import safari_changed
+    # Outside the lock: the organizer may wait on its database, and Sign out waits on this lock.
+    # It checks the current account itself.
+    try:
+        from .organizer import safari_changed
 
-            safari_changed()
-        except Exception:  # an unavailable organizer must not prevent the independent HTML export
-            log.warning("Browser organizer unavailable; skipped automatic additions")
+        safari_changed()
+    except Exception:  # an unavailable organizer must not prevent the independent HTML export
+        log.warning("Browser organizer unavailable; skipped automatic additions")
 
 
 def remove_cache() -> None:
@@ -299,12 +301,12 @@ def remove_cache() -> None:
     from .native_host import cache_file
 
     with CACHE_LOCK:
-        from .bookmark_store import retire
-
         try:
             cache_file().unlink(missing_ok=True)
         finally:
             try:
+                from .bookmark_store import retire
+
                 retire()
             except Exception as exc:
                 raise OSError("Organizer cleanup failed") from exc

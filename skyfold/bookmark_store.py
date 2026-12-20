@@ -7,13 +7,15 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import secrets
 import sqlite3
 import time
 import zlib
 from contextlib import contextmanager
-from urllib.parse import urlsplit
+from functools import lru_cache
+from urllib.parse import quote, urlsplit
 
 from . import config, native_host
 
@@ -52,11 +54,42 @@ def web(value):
     return url
 
 
+def _escape(part, extra):
+    # Like a browser: percent-encode non-ASCII, controls and a few reserved signs, keep existing %XX.
+    return "".join(quote(c, safe="") if not 32 < ord(c) < 127 or c in extra else c for c in part)
+
+
+@lru_cache(maxsize=262144)
 def url_key(url):
-    """Unify bare hosts with browser spelling, keep query strings and fragments intact."""
-    parts = urlsplit(url)
-    prefix = len(parts.scheme) + 3 + len(parts.netloc)
-    return url if parts.path else url[:prefix] + "/" + url[prefix:]
+    """The address as a browser stores it (WHATWG form), so both sides compare equal.
+
+    A browser lowercases the scheme and host, converts an international host to
+    punycode, drops a default port, adds a bare host's "/" and percent-encodes
+    non-ASCII text. A raw "https://de.wikipedia.org/wiki/Über" read from Safari is
+    stored by Edge as ".../wiki/%C3%9Cber". Query strings and fragments stay intact.
+    """
+    try:
+        parts = urlsplit(url)
+        scheme = parts.scheme.lower()
+        if scheme not in ("http", "https") or not parts.netloc or "@" in parts.netloc:
+            return url
+        host = parts.hostname or ""
+        if not host.isascii():
+            host = host.encode("idna").decode("ascii")
+        if ":" in host:
+            host = f"[{host}]"
+        port = parts.port
+    except (ValueError, UnicodeError):
+        return url
+    if port is not None and port != {"http": 80, "https": 443}[scheme]:
+        host += f":{port}"
+    head, hash_, fragment = url.partition("#")
+    out = f"{scheme}://{host}" + _escape(parts.path or "/", '"<>`{} ')
+    if "?" in head:
+        out += "?" + _escape(parts.query, "\"<>' ")
+    if hash_:
+        out += "#" + _escape(fragment, '"<>` ')
+    return out
 
 
 def item(raw):
@@ -88,18 +121,34 @@ def active_owner(expected_account=None):
         raise PermissionError
     # A separate revocation marker lets sign-out invalidate an old outbox even
     # when a browser process temporarily holds the SQLite write lock.
-    path = _epoch()
+    generation = _generation(_epoch())
+    return hashlib.sha256((identity + identifier(generation)).encode()).hexdigest()
+
+
+def _generation(path):
+    """Read the marker, or create it whole. A crash never leaves a half-written one behind."""
     try:
         generation = path.read_text(encoding="ascii")
-    except FileNotFoundError:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            with path.open("x", encoding="ascii") as out:
-                out.write(secrets.token_hex(16))
-        except FileExistsError:
-            pass
-        generation = path.read_text(encoding="ascii")
-    return hashlib.sha256((identity + identifier(generation)).encode()).hexdigest()
+    except (FileNotFoundError, UnicodeDecodeError):
+        generation = ""
+    if re.fullmatch("[0-9a-f]{32}", generation):
+        return generation
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_name(path.name + "." + secrets.token_hex(8) + ".tmp")
+    temp.write_text(secrets.token_hex(16), encoding="ascii")
+    try:
+        if path.exists():
+            # Empty or damaged (e.g. power loss right after creating it). Nothing could be stored
+            # under it, because no owner was ever derived from it.
+            os.replace(temp, path)
+        else:
+            try:
+                os.link(temp, path)  # all or nothing; another process may win the race
+            except FileExistsError:
+                pass
+    finally:
+        temp.unlink(missing_ok=True)
+    return path.read_text(encoding="ascii")
 
 
 def _protect(raw, entropy):

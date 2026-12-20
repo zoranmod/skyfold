@@ -325,8 +325,30 @@ function testLocales() {
   }
 }
 
+async function testUndoPlaceAndBrowserSpelling() {
+  const b = fixture();
+  await b.connect();
+  b.bookmarks.getChildren = async id => [...b.nodes.values()].filter(x => x.parentId === id);
+  // Other removals since the deletion shortened the folder: restore at its end, not "unknown".
+  const undo = create("https://gone.invalid/");
+  undo.restore = true;
+  undo.after.index = 40;
+  b.reply = () => [undo];
+  await b.refresh();
+  assert.equal(b.insertIndex, 6);
+  assert.equal(b.acks().at(-1).result, "ok");
+
+  // The browser keeps its own spelling of an address. That is still the same bookmark.
+  const create0 = b.bookmarks.create;
+  b.bookmarks.create = async fields => create0({ ...fields, url: new URL(fields.url).href });
+  b.reply = () => [create("https://de.wikipedia.org/wiki/\u00dcber")];
+  await b.refresh();
+  assert.equal(b.acks().at(-1).result, "ok");
+}
+
 async function testOrganizer() {
   testLocales();
+  await testUndoPlaceAndBrowserSpelling();
   await testConnector();
   await testBoundaries();
   await testFailureAndUndo();

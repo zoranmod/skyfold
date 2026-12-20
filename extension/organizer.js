@@ -236,9 +236,15 @@ const Organizer = (() => {
     return actions;
   }
 
+  // The browser stores an address in its canonical form (e.g. "Über" as "%C3%9Cber").
+  function href(url) {
+    try { return new URL(url).href; } catch { return url; }
+  }
+
   function matches(row, expected) {
     return row && expected && row.id === expected.id && row.stamp === expected.stamp &&
-      row.url === expected.url && row.title === expected.title && row.folder === expected.folder;
+      (row.url === expected.url || href(row.url) === href(expected.url)) &&
+      row.title === expected.title && row.folder === expected.folder;
   }
 
   async function apply(b, p, savedId, action) {
@@ -279,8 +285,13 @@ const Organizer = (() => {
         const fields = { title: after.title, url: after.url };
         let key, added;
         if (add) {
+          let index = Number.isSafeInteger(after.index) && after.index >= 0 ? after.index : null;
+          if (index !== null && b.bookmarks.getChildren) {
+            // An Undo restores at the old place. Other removals since then may have shortened the folder.
+            index = Math.min(index, (await b.bookmarks.getChildren(after.folder)).length);
+          }
           added = await b.bookmarks.create({ ...fields, parentId: after.folder,
-            ...(Number.isSafeInteger(after.index) && after.index >= 0 ? { index: after.index } : {}) });
+            ...(index !== null ? { index } : {}) });
           key = added.id;
         } else {
           key = before.id;
