@@ -460,7 +460,7 @@ class ActivityDialog(LibraryDialog):
         body.addWidget(self.pane, 1)
         frame.addLayout(body, 1)
         frame.insertWidget(0, self.make_title_bar(t("Activity")))  # (last: Tab reaches its buttons last)
-        self.resize(760, 640)
+        self.resize(*D.WINDOW["activity"])
         self.apply_palette(palette)
         for box in (self.period, self.area, self.kind):
             box.currentIndexChanged.connect(self.reload)

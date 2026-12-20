@@ -783,7 +783,7 @@ class Toggle(QCheckBox):
             p.setPen(Qt.NoPen)
             p.setBrush(QColor(c.get("btn_hover", c["accent_hover"]) if hover else c.get("btn", c["accent"])))
         else:
-            p.setPen(QPen(QColor(c["text"] if hover else c["border_strong"]), 1.2))
+            p.setPen(QPen(QColor(c["text"] if hover else c["border_strong"]), D.STROKE["field"]))
             p.setBrush(Qt.NoBrush)
         p.drawRoundedRect(track, h / 2, h / 2)
         knob = 14 if on else 12
@@ -792,7 +792,7 @@ class Toggle(QCheckBox):
         p.setBrush(QColor(c["accent_text"]) if on else QColor(c["muted"]))  # contrasts with the accent
         p.drawEllipse(QPointF(cx, y + h / 2), knob / 2, knob / 2)
         if self.hasFocus():
-            p.setPen(QPen(QColor(c["accent"]), 2))
+            p.setPen(QPen(QColor(c["accent"]), D.STROKE["focus"]))
             p.setBrush(Qt.NoBrush)
             p.drawRoundedRect(track.adjusted(-2.5, -2.5, 2.5, 2.5), h / 2 + 2, h / 2 + 2)
         if self.state:
@@ -1628,9 +1628,9 @@ class SettingsDialog(_Dialog):
         sw.setCursor(Qt.PointingHandCursor)
         return sw
 
-    PAGE_MARGIN = 20  # around a tab's cards
-    CONTROL_WIDTH = 200  # every choice and number in one column: the same width in every row (as Skyshot)
-    BUTTON_WIDTH = 132  # Change…, Choose folders…, Sign out: one width too
+    PAGE_MARGIN = D.COMPONENT["page_margin"]  # around a tab's cards
+    CONTROL_WIDTH = D.COMPONENT["control_width"]  # every choice and number in one column: the same width in every row (as Skyshot)
+    BUTTON_WIDTH = D.COMPONENT["button_width"]  # Change…, Choose folders…, Sign out: one width too
 
     @classmethod
     def _wide(cls, w: QWidget) -> QWidget:
@@ -2494,7 +2494,7 @@ class SettingsDialog(_Dialog):
 _MONO = D.FONT["mono"]
 
 
-def _mono_font(px: float = 12.0) -> QFont:
+def _mono_font(px: float = D.PX["caption"]) -> QFont:
     """Cascadia Mono for counts, sizes, times and versions (as in the 1.1 design)."""
     f = QFont()
     f.setFamilies(_MONO)
@@ -2576,7 +2576,7 @@ class DriveFoldersDialog(OwnTitleBar, _Dialog):
         self._tasks: list = []
         self._updating = False
         self.setMinimumWidth(D.METRIC['message'])
-        self.resize(*_fit_screen(560, 600))
+        self.resize(*_fit_screen(*D.WINDOW["folders"]))
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
@@ -2902,7 +2902,7 @@ class _FitScroll(QScrollArea):
     """Scrolls its content only when the window can't be tall enough for it: it asks for the whole
     height of the content (at its width), and can give way to a small part of it."""
 
-    LEAST = 96
+    LEAST = D.COMPONENT["least"]
 
     def __init__(self, content: QWidget) -> None:
         super().__init__()
@@ -2938,13 +2938,13 @@ class PendingDialog(OwnTitleBar, _Dialog):
     GLASS = True
 
     decided = Signal(str, list)  # "approve"|"reject", ids
-    STRIP = 5
+    STRIP = D.COMPONENT["strip"]
 
     def __init__(self, pending, palette: dict[str, str], root: Path | None = None, limit: int | None = None) -> None:
         super().__init__(t("Confirm deletion – {app}", app=APP_NAME))
         self.c, self.root, self.limit = palette, root, limit
         self.setMinimumWidth(D.METRIC['folder_dialog'])
-        self.resize(*_fit_screen(480, 260))
+        self.resize(*_fit_screen(*D.WINDOW["message"]))
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
@@ -3251,7 +3251,8 @@ class LayoutPicture(QWidget):
                 col.setAlphaF(0.55)
             p.setBrush(col)
             x = 12 + indent
-            p.drawRoundedRect(QRectF(x, y, (r.width() - 24) * frac, 5), 2.5, 2.5)
+            p.drawRoundedRect(QRectF(x, y, (r.width() - 24) * frac, D.METRIC["compact_pad"]),
+                              D.QT["curves"]["meter"], D.QT["curves"]["meter"])
             y += 10
 
 
@@ -3341,7 +3342,7 @@ class Hero(QWidget):
     bar already shows it) and the gaps shrink, so the title and the form keep their room (design review,
     finding 8: at 1366x768 and 200 % the mark covered the title)."""
 
-    SHORT = 560  # a work area lower than this (logical px): the compact top
+    SHORT = D.COMPONENT["short"]  # a work area lower than this (logical px): the compact top
 
     def __init__(self, palette: dict[str, str], step: int) -> None:
         super().__init__()
@@ -3419,7 +3420,7 @@ class FolderSetupDialog(OwnTitleBar, _Dialog):
     def __init__(self, current: str, palette: dict[str, str]) -> None:
         super().__init__(t("Welcome – {app}", app=APP_NAME))
         self.c = palette
-        self.setFixedWidth(_fit_screen(540, 0)[0])
+        self.setFixedWidth(_fit_screen(D.WINDOW["setup_width"], 0)[0])
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
@@ -3838,7 +3839,7 @@ class UpdateDialog(OwnTitleBar, _Dialog):
         self._task: Any = None
         self._cancel = False
         self.setMinimumWidth(D.METRIC['dialog'])
-        self.resize(*_fit_screen(580, 600))
+        self.resize(*_fit_screen(*D.WINDOW["update"]))
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
@@ -4026,7 +4027,7 @@ class FindMyDialog(OwnTitleBar, _Dialog):
         self._devices_scroll.setFrameShape(QFrame.NoFrame)
         self._devices_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self._devices_scroll.setWidget(self.card)
-        self._devices_scroll.setMaximumHeight(_fit_screen(10_000, 600)[1] - 220)
+        self._devices_scroll.setMaximumHeight(_fit_screen(0, D.WINDOW["device_height"])[1] - D.WINDOW["device_chrome"])
         self._devices_scroll.hide()
         lay.addWidget(self._devices_scroll)
         lay.addStretch(1)

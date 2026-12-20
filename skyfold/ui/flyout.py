@@ -560,7 +560,7 @@ class ServiceRow(QAbstractButton):
             p.fillPath(path, self._hover_fill)
         if ring:  # 2 px inside the shape: a 4 px line along its edge, clipped to the inside half
             p.setClipPath(path)
-            p.setPen(QPen(self._ring_color, 4))
+            p.setPen(QPen(self._ring_color, D.STROKE["inner_focus"]))
             p.setBrush(Qt.NoBrush)
             p.drawPath(path)
         p.end()
@@ -781,7 +781,7 @@ class ActivityRow(QFrame):
             self.refresh()
             self.update()
 
-    CARD_GAP = 3  # each side of the gap between two cards, inside the rows so every row keeps one height (the
+    CARD_GAP = D.COMPONENT["card_gap"]  # each side of the gap between two cards, inside the rows so every row keeps one height (the
     # panel's compact variant of space.s: 6 px between two cards, where the Activity window has 8)
 
     def paintEvent(self, e) -> None:  # noqa: N802
@@ -1624,8 +1624,8 @@ class Flyout(QWidget):
         self._size_list()
 
     MAX_ROWS_VISIBLE = 6
-    TARGET_HEIGHT = 720  # the panel's height (less on a small screen): the same in every state
-    MIN_LIST_HEIGHT = 104  # the panel keeps a calm, steady height instead of jumping with each entry
+    TARGET_HEIGHT = D.COMPONENT["target_height"]  # the panel's height (less on a small screen): the same in every state
+    MIN_LIST_HEIGHT = D.COMPONENT["min_list_height"]  # the panel keeps a calm, steady height instead of jumping with each entry
     MIN_ROWS = 1  # a small screen, or a banner while open: the list gives up whole rows, down to this many
 
     def _activity_rows(self) -> list["ActivityRow"]:

@@ -157,7 +157,7 @@ class SearchField(SoftCard):
         super().__init__(6)
         self.setObjectName("LibrarySearch")
         self.edit = edit
-        self.icon = IconLabel("search", palette, size=16)
+        self.icon = IconLabel("search", palette, size=D.METRIC["l"])
         layout = QHBoxLayout(self)
         layout.setContentsMargins(D.METRIC['gutter'], D.METRIC['hairline'], D.SPACE['s'], D.METRIC['hairline'])
         layout.setSpacing(D.SPACE['s'])
@@ -208,7 +208,7 @@ class PaneCorners(QObject):
     Both along the same smooth (antialiased) edge, so the hairline runs round the corner unbroken and
     the material still shows through."""
 
-    def __init__(self, pane: SoftCard, size: int = 12) -> None:
+    def __init__(self, pane: SoftCard, size: int = D.METRIC["m"]) -> None:
         super().__init__(pane)
         self.pane = pane
         self.size = size  # (the pane's largest corner radius and a little more)

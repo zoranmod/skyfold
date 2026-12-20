@@ -30,6 +30,9 @@ HUES: dict[str, dict[str, str]] = {k: _strip(v) for k, v in _strip(TOKENS["hues"
 
 QT = TOKENS["qt"]
 SIZE = TOKENS["size"]
+STROKE = QT["stroke"]
+WINDOW = QT["window"]
+COMPONENT = QT["component"]
 INK = QT["skyfold"]
 LAYER = QT["overlays"]
 METRIC = QT["metrics"]

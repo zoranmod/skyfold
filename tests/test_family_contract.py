@@ -11,7 +11,7 @@ def test_ui_literals_and_references():
     units = re.compile(r"\d(?:px|pt)\b|#[\da-fA-F]{6}(?:[\da-fA-F]{2})?\b|\brgba?\(\s*\d+,")
     geometry = {"setFixedSize", "setFixedWidth", "setFixedHeight", "setContentsMargins", "setSpacing",
                 "setMinimumWidth", "setMinimumHeight", "setPointSizeF", "setPixelSize", "setFontPointSize",
-                "addSpacing", "setHandleWidth", "QColor"}
+                "addSpacing", "setHandleWidth", "QColor", "resize", "_fit_screen"}
     for path in Path(tokens.__file__).parent.rglob("*.py"):
         src = path.read_text("utf-8")
         for number, line in enumerate(src.splitlines(), 1):
@@ -20,6 +20,9 @@ def test_ui_literals_and_references():
         for node in ast.walk(ast.parse(src)):
             if isinstance(node, ast.Call) and ast.unparse(node.func).split(".")[-1] in geometry:
                 if any(isinstance(a, ast.Constant) and type(a.value) in (int, float) and a.value for a in node.args):
+                    violations.append((path.name, node.lineno))
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "QPen":
+                if len(node.args) > 1 and isinstance(node.args[1], ast.Constant) and node.args[1].value:
                     violations.append((path.name, node.lineno))
             if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Attribute):
                 owner = node.value

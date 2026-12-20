@@ -295,7 +295,7 @@ class Menu(QMenu):
             card = QPainterPath()
             card.addRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), RADIUS, RADIUS)
             p.fillPath(card, col["ground"])
-            p.setPen(QPen(col["edge"], 1))
+            p.setPen(QPen(col["edge"], D.STROKE["hairline"]))
             p.drawPath(card)
         active = self.activeAction()
         for action in self.actions():

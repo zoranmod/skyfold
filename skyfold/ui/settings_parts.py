@@ -17,7 +17,7 @@ class IconLabel(QWidget):
     """A line icon of the 1.1 set in a colour of the palette (default: the quiet text colour). It is
     drawn again when the theme changes."""
 
-    def __init__(self, name: str, palette: dict[str, str], size: int = 20, role: str = "muted",
+    def __init__(self, name: str, palette: dict[str, str], size: int = D.SIZE["icon_grid"], role: str = "muted",
                  color: str | None = None) -> None:
         super().__init__()
         self.name, self.role, self.fixed = name, role, color
@@ -42,7 +42,7 @@ class IconLabel(QWidget):
 class Avatar(QWidget):
     """A round picture with the first letter of the Apple ID, as at the top of Windows' Settings."""
 
-    def __init__(self, who: str, size: int = 40, picture: str | None = None) -> None:
+    def __init__(self, who: str, size: int = D.METRIC["large_control"], picture: str | None = None) -> None:
         super().__init__()
         self.setFixedSize(size, size)
         self.letter = (who.strip()[:1] or "?").upper()
@@ -221,7 +221,7 @@ class ClickCard(SoftCard):
 
             p = QPainter(self)
             p.setRenderHint(QPainter.Antialiasing)
-            p.setPen(QPen(self.palette().color(QPalette.Highlight), 2))
+            p.setPen(QPen(self.palette().color(QPalette.Highlight), D.STROKE["focus"]))
             p.setBrush(Qt.NoBrush)
             p.drawRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), D.SIZE['caption_button_tile_radius'], D.SIZE['caption_button_tile_radius'])
 
@@ -408,7 +408,7 @@ class SettingsTabs(QWidget):
         if self.hasFocus() and self._keyboard:  # the keyboard is on the tabs: a ring around the chosen one
             from PySide6.QtGui import QPen
 
-            p.setPen(QPen(QColor(c["focus_ring"]), 2))
+            p.setPen(QPen(QColor(c["focus_ring"]), D.STROKE["focus"]))
             p.setBrush(Qt.NoBrush)
             p.drawRoundedRect(self.tab_rect(self.current).adjusted(-2, -2, 2, 2), radius + 2, radius + 2)
         mono = QFont()

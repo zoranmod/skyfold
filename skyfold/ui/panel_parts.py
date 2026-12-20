@@ -25,7 +25,7 @@ def tint(color: str, alpha: int) -> QColor:
 class LogoTile(QWidget):
     """The Skyfold logo itself (the sync cloud, a bare glyph with its gradient), as on the taskbar."""
 
-    def __init__(self, size: int = 36) -> None:
+    def __init__(self, size: int = D.METRIC["tab"]) -> None:
         super().__init__()
         self.setFixedSize(size, size)
         self._size = size
@@ -47,7 +47,7 @@ class StateBadge(QWidget):
     GLYPH = {"idle": "check", "paused": "pause", "offline": "cloud", "error": "error", "auth": "error",
              "setup": "folder", "attention": "shield", "note": "info"}
 
-    def __init__(self, palette: dict[str, str], size: int = 44) -> None:
+    def __init__(self, palette: dict[str, str], size: int = D.METRIC["wide_control"]) -> None:
         super().__init__()
         self.c = palette
         self.state = "idle"
@@ -389,7 +389,7 @@ class SoftCard(QFrame):
     sheets draw rounded backgrounds with jagged corners, so the colours come from the style sheet
     (qproperty-fill / -stroke / -shade on SoftCard) and the card paints itself."""
 
-    def __init__(self, radius: float = 8.0) -> None:
+    def __init__(self, radius: float = D.RADIUS["card"]) -> None:
         super().__init__()
         self.radius = radius
         self._fill = QColor(*D.LAYER['black_0'])
@@ -447,7 +447,7 @@ class SoftCard(QFrame):
             p.fillPath(below.subtracted(path), self._shade)
         p.fillPath(path, self._fill)
         if self._stroke.alpha():
-            p.setPen(QPen(self._stroke, 1))
+            p.setPen(QPen(self._stroke, D.STROKE["hairline"]))
             p.setBrush(Qt.NoBrush)
             p.drawPath(path)
 
@@ -455,7 +455,7 @@ class SoftCard(QFrame):
 class TintTile(QFrame):
     """A small rounded tile in a tint of a colour (the activity rows' icons), drawn smoothly."""
 
-    def __init__(self, size: int = 32, radius: float = 9.0) -> None:
+    def __init__(self, size: int = D.METRIC["xxl"], radius: float = D.RADIUS["tile_small"]) -> None:
         super().__init__()
         self.setFixedSize(size, size)
         self.radius = radius

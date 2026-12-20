@@ -60,7 +60,7 @@ IMAGE_BUDGET = 400_000_000  # bytes of decoded pictures for the open note (then 
 SHARP_SHARE = 0.4  # pictures are decoded for this screen's sharpness until this share of it is used
 RETRY_INDEX = 30.0  # seconds before pages that couldn't be read are tried again
 RETRY_NOTE = 5.0
-DOC_SIDE = 40  # the note's padding left and right (the design: 26 above, 40 at the sides)
+DOC_SIDE = D.COMPONENT["doc_side"]  # the note's padding left and right (the design: 26 above, 40 at the sides)
 DOC_LEFT = DOC_SIDE - 4  # (on the left, 4 px of it are the room to grab the line between list and note)
 ZOOM_BOTTOM, ZOOM_RIGHT = 14, 24  # the size bar over the note: from its foot, and from its right (the scroll bar)
 DOC_BOTTOM = 26 + 36  # under the note's last line: the design's 26, and the size bar's height
@@ -210,13 +210,13 @@ def _check_box(c: dict, on: bool, dpr: float, zoom: float = 1.0):
         tick = QPainterPath(QPointF(5.0, 9.4))
         tick.lineTo(QPointF(7.8, 12.1))
         tick.lineTo(QPointF(13.0, 6.3))
-        p.setPen(QPen(QColor(c["accent_text"]), 1.7, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        p.setPen(QPen(QColor(c["accent_text"]), D.STROKE["tick"], Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
         p.setBrush(Qt.NoBrush)
         p.drawPath(tick)
     else:
-        p.setPen(QPen(QColor(c["muted2"]), 1.5))
+        p.setPen(QPen(QColor(c["muted2"]), D.STROKE["outline"]))
         p.setBrush(Qt.NoBrush)
-        p.drawRoundedRect(box, 4.4, 4.4)
+        p.drawRoundedRect(box, D.QT["curves"]["check"], D.QT["curves"]["check"])
     p.end()
     return img
 
@@ -381,7 +381,7 @@ class _NoteDelegate(QStyledItemDelegate):
         if (selected or hovered) and k["on"] is not None:
             text = muted = k["on"]
         if selected and self.win.notes.hasFocus() and getattr(self.win, "keyboard_used", False):
-            p.setPen(QPen(focus, 2))
+            p.setPen(QPen(focus, D.STROKE["focus"]))
             p.setBrush(Qt.NoBrush)
             p.drawRoundedRect(r.adjusted(1, 1, -1, -1), D.RADIUS['control'], D.RADIUS['control'])
         title_f, snip_f, date_f, h1, h2 = self.fonts(opt.font)
@@ -409,7 +409,7 @@ class _NoteDelegate(QStyledItemDelegate):
 
 
 FOLDER_COUNT = Qt.UserRole + 1
-CHEVRON = 26  # px at the right end of a folder row that has subfolders: click to fold it
+CHEVRON = D.COMPONENT["chevron"]  # px at the right end of a folder row that has subfolders: click to fold it
 
 
 FOLDER_ROW = D.METRIC['field']  # the design's sidebar row
@@ -501,7 +501,7 @@ class _FolderDelegate(QStyledItemDelegate):
         if lit and k["on"] is not None:
             text = muted = k["on"]
         if selected and tree.hasFocus() and getattr(self.win, "keyboard_used", False):
-            p.setPen(QPen(focus, 2))
+            p.setPen(QPen(focus, D.STROKE["focus"]))
             p.setBrush(Qt.NoBrush)
             p.drawRoundedRect(r.adjusted(1, 1, -1, -1), D.RADIUS['control'], D.RADIUS['control'])
         fm = opt.fontMetrics
@@ -511,7 +511,7 @@ class _FolderDelegate(QStyledItemDelegate):
         has_kids = idx.model().hasChildren(idx)
         if has_kids:  # chevron: down when open, right when folded
             cx, cy = right - CHEVRON / 2 + 4, r.center().y()
-            pen = QPen(muted, 1.6)
+            pen = QPen(muted, D.STROKE["icon"])
             pen.setCapStyle(Qt.RoundCap)
             pen.setJoinStyle(Qt.RoundJoin)
             p.setPen(pen)
@@ -797,11 +797,11 @@ class _Reader(QTextBrowser):
             p = QPainter(self.viewport())
             p.setRenderHint(QPainter.Antialiasing)
             for rect, lines, _head in cards:
-                p.setPen(QPen(k["stroke"], 1))
+                p.setPen(QPen(k["stroke"], D.STROKE["hairline"]))
                 for y in lines:
                     yy = round(y) - 0.5
                     p.drawLine(QPointF(rect.left() + 1, yy), QPointF(rect.right() - 1, yy))
-                p.setPen(QPen(k["stroke2"], 1))
+                p.setPen(QPen(k["stroke2"], D.STROKE["hairline"]))
                 p.setBrush(Qt.NoBrush)
                 p.drawRoundedRect(QRectF(round(rect.left()) + 0.5, round(rect.top()) + 0.5,
                                          round(rect.width()) - 1, round(rect.height()) - 1), D.RADIUS['card'], D.RADIUS['card'])
@@ -933,8 +933,8 @@ class _Pane(SoftCard):
         return path
 
 
-def _focus_ring(p: QPainter, rect: QRectF, colour: QColor, radius: float = 6) -> None:
-    p.setPen(QPen(colour, 2))
+def _focus_ring(p: QPainter, rect: QRectF, colour: QColor, radius: float = D.RADIUS["control"]) -> None:
+    p.setPen(QPen(colour, D.STROKE["focus"]))
     p.setBrush(Qt.NoBrush)
     p.drawRoundedRect(rect.adjusted(1, 1, -1, -1), radius, radius)
 
@@ -1030,7 +1030,7 @@ class _QuietCombo(Combo):
         p.drawText(text_rect, Qt.AlignLeft | Qt.AlignVCenter,
                    p.fontMetrics().elidedText(self.currentText(), Qt.ElideRight, int(text_rect.width())))
         cx, cy = r.right() - 14, r.center().y()
-        pen = QPen(colour, 1.4)
+        pen = QPen(colour, D.STROKE["check"])
         pen.setCapStyle(Qt.RoundCap)
         pen.setJoinStyle(Qt.RoundJoin)
         p.setPen(pen)
@@ -1248,7 +1248,7 @@ class NotesWindow(LibraryDialog):
         columns.addWidget(right)
         columns.setStretchFactor(0, 0)
         columns.setStretchFactor(1, 1)
-        columns.setSizes([289, 590])
+        columns.setSizes(D.WINDOW["note_content"])
         content.addWidget(columns)
         # what reaches the pane's edge (a scroll bar, the selection, the size bar) follows its rounded
         # corners, smoothly, as the photos do in Photos (16: the bottom right corner's 12 and a little)
@@ -1258,7 +1258,7 @@ class NotesWindow(LibraryDialog):
         self.split.setCollapsible(1, False)
         self.split.setStretchFactor(0, 0)
         self.split.setStretchFactor(1, 1)
-        self.split.setSizes([220, 884])
+        self.split.setSizes(D.WINDOW["notes_split"])
         QWidget.setTabOrder(self.folders, self.search)
         QWidget.setTabOrder(self.search, self.notes)
         QWidget.setTabOrder(self.notes, self.sorter)
@@ -1266,7 +1266,7 @@ class NotesWindow(LibraryDialog):
         frame.addLayout(lay, 1)
         # (made last: Tab reaches minimize, maximize and close after everything else)
         frame.insertWidget(0, self.make_title_bar(t("Notes")))
-        self.resize(1120, 720)
+        self.resize(*D.WINDOW["notes"])
 
         self.folders.currentItemChanged.connect(self._on_folder)
         self.notes.currentItemChanged.connect(lambda *_: self._show_current())

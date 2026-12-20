@@ -885,11 +885,31 @@
       "page": 20
     },
     "library_rgb": {
-      "paper": [255, 255, 255],
-      "shadow": [0, 0, 0],
-      "cool_shadow": [20, 30, 60],
-      "light": [244, 245, 248],
-      "dark": [30, 33, 39]
+      "paper": [
+        255,
+        255,
+        255
+      ],
+      "shadow": [
+        0,
+        0,
+        0
+      ],
+      "cool_shadow": [
+        20,
+        30,
+        60
+      ],
+      "light": [
+        244,
+        245,
+        248
+      ],
+      "dark": [
+        30,
+        33,
+        39
+      ]
     },
     "overlays": {
       "slate_185": [
@@ -1122,6 +1142,80 @@
       "menu": "row",
       "settings": "row",
       "service_radius": 7
+    },
+    "window": {
+      "activity": [
+        760,
+        640
+      ],
+      "notes": [
+        1120,
+        720
+      ],
+      "photos": [
+        1280,
+        820
+      ],
+      "folders": [
+        560,
+        600
+      ],
+      "message": [
+        480,
+        260
+      ],
+      "update": [
+        580,
+        600
+      ],
+      "notes_split": [
+        220,
+        884
+      ],
+      "note_content": [
+        289,
+        590
+      ],
+      "setup_width": 540,
+      "device_height": 600,
+      "device_chrome": 220
+    },
+    "stroke": {
+      "hairline": 1,
+      "field": 1.2,
+      "check": 1.4,
+      "outline": 1.5,
+      "icon": 1.6,
+      "tick": 1.7,
+      "focus": 2,
+      "chevron": 2.2,
+      "heavy": 3,
+      "dash": 3.6,
+      "inner_focus": 4
+    },
+    "curves": {
+      "meter": 2.5,
+      "check": 4.4,
+      "segment": 7
+    },
+    "component": {
+      "page_margin": 20,
+      "control_width": 200,
+      "button_width": 132,
+      "least": 96,
+      "strip": 5,
+      "short": 560,
+      "card_gap": 3,
+      "target_height": 720,
+      "min_list_height": 104,
+      "doc_side": 40,
+      "chevron": 26,
+      "head": 74,
+      "step": 80,
+      "compact_search": 480,
+      "narrow": 820,
+      "swipe": 48,
+      "margin": 7
     }
   }
 }

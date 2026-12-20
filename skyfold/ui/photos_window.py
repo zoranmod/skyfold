@@ -92,7 +92,7 @@ def _size(n: int) -> str:
 # --- the look (the 1.1 design's tokens) --------------------------------------------------------------
 # Everything the window draws over the material is a see-through layer (rgba), in every theme: OLED
 # too is see-through like Dark (the user's choice). Only the photos themselves are solid.
-HEAD = 74  # the title band over the photos: they scroll on under it
+HEAD = D.COMPONENT["head"]  # the title band over the photos: they scroll on under it
 
 
 def _css(c: QColor) -> str:
@@ -113,7 +113,7 @@ def _layer_button(p: QPainter, w: QWidget, r: QRectF, radius: float, checked: bo
     if w.isEnabled() and (w.underMouse() or getattr(w, "isDown", lambda: False)()):
         _round(p, r, u["hover"], None, radius)
     if w.hasFocus() and getattr(w.window(), "keyboard_used", False):
-        p.setPen(QPen(u["focus"], 2))
+        p.setPen(QPen(u["focus"], D.STROKE["focus"]))
         p.setBrush(Qt.NoBrush)
         p.drawRoundedRect(r.adjusted(1, 1, -1, -1), radius - 1, radius - 1)
 
@@ -131,7 +131,7 @@ class _SoftButton(QPushButton):
     """The design's small button (.btn.sm, ‹ Library): 30 px, corners 8, 12.5 px semibold, a light
     layer with a hairline; an optional icon before the text."""
 
-    def __init__(self, text: str = "", height: int = 30, radius: float = 8) -> None:
+    def __init__(self, text: str = "", height: int = D.METRIC["list_row"], radius: float = D.RADIUS["card"]) -> None:
         super().__init__(text)
         self.setObjectName("PhotoButton")
         self.radius = radius
@@ -170,7 +170,7 @@ class _SquareButton(QToolButton):
     """The viewer's heart / info / delete / more: 34 × 34 squares, corners 8, a light layer. (The
     search button in a narrow window's title band is one too, with Select's corners.)"""
 
-    def __init__(self, tip: str, radius: float = 8) -> None:
+    def __init__(self, tip: str, radius: float = D.RADIUS["card"]) -> None:
         super().__init__()
         self.radius = radius
         self.setObjectName("PhotoSquare")
@@ -230,7 +230,7 @@ class _FitLabel(QLabel):
 class _QuietButton(QToolButton):
     """A quiet icon button (the sidebar switch before the title): no layer until the pointer is on it."""
 
-    def __init__(self, tip: str, size: int = 30) -> None:
+    def __init__(self, tip: str, size: int = D.METRIC["list_row"]) -> None:
         super().__init__()
         self.setObjectName("PhotoQuiet")
         self.setToolTip(tip)
@@ -248,7 +248,7 @@ class _QuietButton(QToolButton):
         if self.underMouse() or self.isDown():
             _round(p, r, u["hover"], None, D.RADIUS['control'])
         if self.hasFocus() and getattr(self.window(), "keyboard_used", False):
-            p.setPen(QPen(u["focus"], 1.5))
+            p.setPen(QPen(u["focus"], D.STROKE["outline"]))
             p.setBrush(Qt.NoBrush)
             p.drawRoundedRect(r.adjusted(1, 1, -1, -1), D.METRIC['compact_pad'], D.METRIC['compact_pad'])
         box = QRect(QPoint(), self.iconSize())
@@ -275,14 +275,14 @@ class _NavButton(QToolButton):
         p.setBrush(u["shadow1"])
         p.drawEllipse(r.translated(0, 1))
         p.setBrush(u["mica"])
-        p.setPen(QPen(u["stroke2"], 1))
+        p.setPen(QPen(u["stroke2"], D.STROKE["hairline"]))
         p.drawEllipse(r.adjusted(0.5, 0.5, -0.5, -0.5))
         if self.underMouse() or self.isDown():
             p.setPen(Qt.NoPen)
             p.setBrush(u["hover"])
             p.drawEllipse(r)
         if self.hasFocus():
-            p.setPen(QPen(u["focus"], 2))
+            p.setPen(QPen(u["focus"], D.STROKE["focus"]))
             p.setBrush(Qt.NoBrush)
             p.drawEllipse(r.adjusted(1, 1, -1, -1))
         box = QRect(QPoint(), self.iconSize())
@@ -290,7 +290,7 @@ class _NavButton(QToolButton):
         self.icon().paint(p, box, Qt.AlignCenter)
 
 
-def _icon_button(tip: str, size: int = 34, kind=QToolButton) -> QToolButton:
+def _icon_button(tip: str, size: int = D.METRIC["field"], kind=QToolButton) -> QToolButton:
     b = kind()
     b.setToolTip(tip)
     b.setAccessibleName(tip)
@@ -475,7 +475,7 @@ class Thumbs:
     AHEAD = 3.5  # a screen above, a screen below, and some slack for pictures of different shapes
     CAP = 320 * 1024 * 1024
     TOTAL = 400 * 1024 * 1024
-    STEP = 80  # pictures are made in sizes of 160, 240, … 640 pixels: never much more than shown
+    STEP = D.COMPONENT["step"]  # pictures are made in sizes of 160, 240, … 640 pixels: never much more than shown
 
     def __init__(self, loader: ImageLoader, on_screen=None) -> None:
         self.loader = loader
@@ -730,7 +730,7 @@ class TileDelegate(QStyledItemDelegate):
             p.fillRect(r, QColor(*D.LAYER['white_50']))
         if win.selecting or selected:
             cr = QRectF(r.right() - 26, r.bottom() - 26, 20, 20)
-            p.setPen(QPen(white, 2))
+            p.setPen(QPen(white, D.STROKE["focus"]))
             p.setBrush(QColor(c["accent"]) if selected else QColor(*D.LAYER['black_60']))
             p.setRenderHint(QPainter.Antialiasing)
             p.drawEllipse(cr)
@@ -739,11 +739,11 @@ class TileDelegate(QStyledItemDelegate):
                 path.moveTo(cr.left() + 5.5, cr.center().y())
                 path.lineTo(cr.left() + 9, cr.bottom() - 6)
                 path.lineTo(cr.right() - 5, cr.top() + 6)
-                p.setPen(QPen(QColor(c["accent_text"]), 2))
+                p.setPen(QPen(QColor(c["accent_text"]), D.STROKE["focus"]))
                 p.setBrush(Qt.NoBrush)
                 p.drawPath(path)
         if option.state & QStyle.State_HasFocus and win.grid.hasFocus() and win.keyboard_used:
-            p.setPen(QPen(QColor(c["focus_ring"]), 3))
+            p.setPen(QPen(QColor(c["focus_ring"]), D.STROKE["heavy"]))
             p.setBrush(Qt.NoBrush)
             p.drawRect(r.adjusted(1.5, 1.5, -1.5, -1.5))
         p.restore()
@@ -1081,7 +1081,7 @@ class Card(QAbstractButton):
         p.drawText(r.adjusted(16, 0, -16, -12), Qt.AlignLeft | Qt.AlignBottom, self.caption)
         if self.hasFocus():
             p.setClipping(False)
-            p.setPen(QPen(QColor(c["focus_ring"]), 3))
+            p.setPen(QPen(QColor(c["focus_ring"]), D.STROKE["heavy"]))
             p.setBrush(Qt.NoBrush)
             p.drawRoundedRect(r.adjusted(1.5, 1.5, -1.5, -1.5), D.METRIC['small_sign'], D.METRIC['small_sign'])
 
@@ -1137,7 +1137,7 @@ class Picture(QAbstractButton):
         r = QRectF(self.rect())
         if not self.win.vtop.isVisible():
             return r.adjusted(12, 12, -12, -12)
-        side = 60 if r.width() >= 480 else 16
+        side = D.METRIC["large_media"] if r.width() >= D.COMPONENT["compact_search"] else D.SPACE["l"]
         return r.adjusted(side, 2, -side, -18)  # (room for its shadow above the strip)
 
     def _target(self) -> QRectF:
@@ -1360,7 +1360,7 @@ class SideDelegate(NavDelegate):
         label = QFontMetricsF(f).elidedText(index.data(Qt.DisplayRole) or "", Qt.ElideRight, text_box.width())
         p.drawText(text_box, Qt.AlignLeft | Qt.AlignVCenter, label)
         if option.state & QStyle.State_HasFocus and self.win.side.hasFocus() and self.win.keyboard_used:
-            p.setPen(QPen(u["focus"], 2))
+            p.setPen(QPen(u["focus"], D.STROKE["focus"]))
             p.setBrush(Qt.NoBrush)
             p.drawRoundedRect(r.adjusted(1, 1, -1, -1), D.RADIUS['control'], D.RADIUS['control'])
         p.restore()
@@ -1477,7 +1477,7 @@ class PhotosWindow(LibraryDialog):
 
         self._build()
         self.apply_palette(palette)
-        self.resize(1280, 820)
+        self.resize(*D.WINDOW["photos"])
         self._poll = QTimer(self, interval=3000)
         self._poll.timeout.connect(self.reload)
         self._poll.start()
@@ -1570,12 +1570,12 @@ class PhotosWindow(LibraryDialog):
         # In a narrow window the field would push the title under Select: it is a button there (the
         # magnifier), and opens over the title when it is clicked or Ctrl+F is pressed.
         self._search_open = False
-        self.search_btn = _SquareButton(t("Search") + " (Ctrl+F)", radius=6)
+        self.search_btn = _SquareButton(t("Search") + " (Ctrl+F)", radius=D.RADIUS["control"])
         self.search_btn.setAccessibleName(t("Search"))
         self.search_btn.setParent(self.header)
         self.search_btn.clicked.connect(self.open_search)
         self.search_btn.hide()
-        self.select_btn = _SoftButton(t("Select"), height=34, radius=6)
+        self.select_btn = _SoftButton(t("Select"), height=D.METRIC["field"], radius=D.RADIUS["control"])
         self.select_btn.setParent(self.header)
         self.select_btn.clicked.connect(lambda: self.set_selecting(not self.selecting))
 
@@ -1660,7 +1660,7 @@ class PhotosWindow(LibraryDialog):
         wl.addWidget(self.v_date)
         wl.addWidget(self.v_time)
         tb.addLayout(wl, 0, 1)
-        self.v_play = _SoftButton(t("Play"), height=34)
+        self.v_play = _SoftButton(t("Play"), height=D.METRIC["field"])
         self.v_play.clicked.connect(self.play_current)
         self.v_fav = _SquareButton(t("Favourite") + " (F)")
         self.v_fav.clicked.connect(self.toggle_favorite_current)
@@ -1669,9 +1669,9 @@ class PhotosWindow(LibraryDialog):
         self.v_info.toggled.connect(self._show_info)
         self.v_del = _SquareButton(t("Delete") + " (Del)")
         self.v_del.clicked.connect(lambda: self.delete_items([self.viewer_items[self.viewer_row]]))
-        self.v_show = _SoftButton(t("Show in folder"), height=34)
+        self.v_show = _SoftButton(t("Show in folder"), height=D.METRIC["field"])
         self.v_show.clicked.connect(lambda: self.show_in_explorer([self.viewer_items[self.viewer_row]]))
-        self.v_open = _SoftButton(t("Open"), height=34)
+        self.v_open = _SoftButton(t("Open"), height=D.METRIC["field"])
         self.v_open.clicked.connect(lambda: self.open_file(self.viewer_items[self.viewer_row].path))
         self.v_more = _SquareButton(t("More"))
         self.v_more.setPopupMode(QToolButton.InstantPopup)
@@ -1852,7 +1852,7 @@ class PhotosWindow(LibraryDialog):
             QTimer.singleShot(0, self, self._search_left)
         return super().eventFilter(obj, e)
 
-    COMPACT_SEARCH = 480  # photos narrower than this: the search is a button until it is used
+    COMPACT_SEARCH = D.COMPONENT["compact_search"]  # photos narrower than this: the search is a button until it is used
 
     def open_search(self) -> None:
         """Ctrl+F or the magnifier: the search field, opened first where it is a button."""
@@ -1866,7 +1866,7 @@ class PhotosWindow(LibraryDialog):
             self._search_open = False
             self._place_overlays()
 
-    NARROW = 820  # below this the sidebar steps aside by itself (the ☰ button still opens it)
+    NARROW = D.COMPONENT["narrow"]  # below this the sidebar steps aside by itself (the ☰ button still opens it)
 
     def resizeEvent(self, e) -> None:  # noqa: N802
         super().resizeEvent(e)

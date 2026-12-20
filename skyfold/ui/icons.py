@@ -175,7 +175,7 @@ def draw_badge(p: QPainter, size: int, kind: str, colour: QColor, phase: int = 0
         p.save()
         p.setCompositionMode(QPainter.CompositionMode_Clear)
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor("black"))
+        p.setBrush(QColor(*D.QT["library_rgb"]["shadow"]))
         p.drawPath(shape.united(stroker.createStroke(shape)))
         p.restore()
     p.save()
@@ -238,7 +238,7 @@ def tray_icon(state: str, phase: int = 0, light_taskbar: bool | None = None) -> 
     return icon
 
 
-def glyph(name: str, color: str, size: int = 20) -> QIcon:
+def glyph(name: str, color: str, size: int = D.SIZE["icon_grid"]) -> QIcon:
     """Small line icons for buttons and activity rows (the 1.1 icon set, see svgicons)."""
     from . import svgicons
 

@@ -41,7 +41,7 @@ def _lines(text: str, metrics: QFontMetrics, width: int, limit: int) -> list[str
 class TipWindow(QWidget):
     """A mouse-transparent, antialiased popup. Text is painted as glyphs, including all markup."""
 
-    MARGIN = 7  # transparent space for the shadow
+    MARGIN = D.COMPONENT["margin"]  # transparent space for the shadow
 
     def __init__(self, colours: dict[str, str]) -> None:
         super().__init__(None, Qt.ToolTip | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint
@@ -101,7 +101,7 @@ class TipWindow(QWidget):
             p.setBrush(QColor(*D.LAYER['black'][:3], 5 + 2 * (5 - spread)))
             p.drawRoundedRect(body.adjusted(-spread, 2 - spread, spread, 2 + spread), 8 + spread, 8 + spread)
         p.setBrush(QColor(self.colours["surface"]))
-        p.setPen(QPen(self.stroke, 1.0))
+        p.setPen(QPen(self.stroke, D.STROKE["hairline"]))
         p.drawRoundedRect(body, D.RADIUS['card'], D.RADIUS['card'])
         for line, font, role, pos in self.rows:
             p.setFont(font)

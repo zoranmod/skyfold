@@ -107,7 +107,7 @@ def chevron_file(color: str) -> str:
         pm.fill(Qt.transparent)
         p = QPainter(pm)
         p.setRenderHint(QPainter.Antialiasing)
-        p.setPen(QPen(QColor(color), 2.2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        p.setPen(QPen(QColor(color), D.STROKE["chevron"], Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
         p.drawPolyline([QPointF(6, 9), QPointF(12, 15), QPointF(18, 9)])
         p.end()
         pm.save(str(path))
@@ -127,7 +127,7 @@ def branch_file(color: str, open_: bool) -> str:
         p = QPainter(pm)
         p.setRenderHint(QPainter.Antialiasing)
         p.scale(scale, scale)
-        p.setPen(QPen(QColor(color), 1.6, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        p.setPen(QPen(QColor(color), D.STROKE["icon"], Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
         if open_:
             p.drawPolyline([QPointF(4.5, 6.5), QPointF(8, 10), QPointF(11.5, 6.5)])
         else:
@@ -145,7 +145,7 @@ def mark_file(color: str, kind: str) -> str:
         pm.fill(Qt.transparent)
         p = QPainter(pm)
         p.setRenderHint(QPainter.Antialiasing)
-        p.setPen(QPen(QColor(color), 3.6, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        p.setPen(QPen(QColor(color), D.STROKE["dash"], Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
         if kind == "check":
             p.drawPolyline([QPointF(8, 16.5), QPointF(13.5, 22), QPointF(24, 10.5)])
         else:

@@ -7,6 +7,8 @@ from __future__ import annotations
 from PySide6.QtCore import QByteArray, QRectF, Qt
 from PySide6.QtGui import QIcon, QPainter, QPixmap
 
+from . import tokens as D
+
 ICONS: dict[str, str] = {
     "photo": '<rect x="2.5" y="3.5" width="15" height="13" rx="2.5"/><circle cx="7.2" cy="8" r="1.6"/><path d="M17 13.5l-4-4-7.5 7"/>',
     "folder": '<path d="M2.5 6.2a2 2 0 0 1 2-2h3.3l1.8 1.8h5.9a2 2 0 0 1 2 2v6.8a2 2 0 0 1-2 2h-11a2 2 0 0 1-2-2z"/>',
@@ -54,14 +56,14 @@ ICONS: dict[str, str] = {
 FILLED = {"more", "play"}  # (dots and the triangle read better filled)
 
 
-def svg(name: str, color: str, stroke: float = 1.6) -> bytes:
+def svg(name: str, color: str, stroke: float = D.SIZE["icon_stroke"]) -> bytes:
     body = ICONS[name]
     fill = color if name in FILLED else "none"
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="{fill}" stroke="{color}" '
             f'stroke-width="{stroke}" stroke-linecap="round" stroke-linejoin="round">{body}</svg>').encode()
 
 
-def pixmap(name: str, color: str, size: int, dpr: float = 2.0, stroke: float = 1.6) -> QPixmap:
+def pixmap(name: str, color: str, size: int, dpr: float = 2.0, stroke: float = D.SIZE["icon_stroke"]) -> QPixmap:
     from PySide6.QtSvg import QSvgRenderer
 
     px = max(1, round(size * dpr))
@@ -76,7 +78,7 @@ def pixmap(name: str, color: str, size: int, dpr: float = 2.0, stroke: float = 1
     return pm
 
 
-def icon(name: str, color: str, size: int = 20) -> QIcon:
+def icon(name: str, color: str, size: int = D.SIZE["icon_grid"]) -> QIcon:
     """Sharp on 100-300 % screens: drawn at 1x, 2x and 3x."""
     ic = QIcon()
     for dpr in (1.0, 2.0, 3.0):

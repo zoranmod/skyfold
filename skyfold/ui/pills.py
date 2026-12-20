@@ -88,7 +88,7 @@ def _round(p: QPainter, r: QRectF, fill, ring=None, radius: float = D.RADIUS["ca
     p.setRenderHint(QPainter.Antialiasing)
     rad = min(radius, r.width() / 2, r.height() / 2)
     if ring is not None and QColor(ring).alpha():
-        p.setPen(QPen(QColor(ring), 1))
+        p.setPen(QPen(QColor(ring), D.STROKE["hairline"]))
         r = r.adjusted(0.5, 0.5, -0.5, -0.5)
     else:
         p.setPen(Qt.NoPen)
@@ -215,19 +215,19 @@ class _PillButton(QPushButton):
             from .theme import action_pair
 
             fill, danger_ink = action_pair(u["palette"], "destructive", hot=self.underMouse(), down=self.isDown())
-            _round(p, r, QColor(fill), None, D.SIZE["caption_button_tile_radius"])
+            _round(p, r, QColor(fill), None, D.QT["curves"]["segment"])
         elif self.isChecked():  # the chosen view: the solid material, raised a little
             p.setRenderHint(QPainter.Antialiasing)
             p.setPen(Qt.NoPen)
             p.setBrush(u["shadow1"])
-            p.drawRoundedRect(r.adjusted(0, 1, 0, 1), D.SIZE['caption_button_tile_radius'], D.SIZE['caption_button_tile_radius'])
-            _round(p, r, u["chosen"], None, D.SIZE['caption_button_tile_radius'])
+            p.drawRoundedRect(r.adjusted(0, 1, 0, 1), D.QT["curves"]["segment"], D.QT["curves"]["segment"])
+            _round(p, r, u["chosen"], None, D.QT["curves"]["segment"])
         elif not self.isEnabled():  # (the end of the range: nothing under the pointer, the sign faint)
             pass
         elif self.underMouse() or self.isDown():
-            _round(p, r, u["hover"], None, D.SIZE['caption_button_tile_radius'])
+            _round(p, r, u["hover"], None, D.QT["curves"]["segment"])
         if self.hasFocus() and (self._by_keys or getattr(self.window(), "keyboard_used", False)):
-            p.setPen(QPen(u["focus"], 1.5))
+            p.setPen(QPen(u["focus"], D.STROKE["outline"]))
             p.setBrush(Qt.NoBrush)
             p.drawRoundedRect(r.adjusted(1, 1, -1, -1), D.RADIUS['control'], D.RADIUS['control'])
         p.setPen(QColor(danger_ink) if self.danger and self.isEnabled() else _alpha(u["text"], .30) if not self.isEnabled()
