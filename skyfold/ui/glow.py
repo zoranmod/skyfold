@@ -5,9 +5,10 @@ from __future__ import annotations
 import sys
 
 from PySide6.QtCore import QRect, QRectF, Qt, QVariantAnimation
-from PySide6.QtGui import QColor, QPainter
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QWidget
 
+from . import tokens as D
 from .icons import glyph
 from .theme import theme_kind
 
@@ -28,16 +29,41 @@ def animations_on() -> bool:
     return True
 
 
+def paint_hover(p: QPainter, bounds: QRectF, colour: QColor, light: bool,
+                surface: str, level: float = 1.0) -> None:
+    """D21/D24. Keep service ink visible and the glow inside the icon slot."""
+    if level <= 0:
+        return
+    hover = D.TOKENS["hover_tile"]
+    spec = hover[D.QT["hover"][surface]]
+    side = min(D.TOKENS["hover_tile"]["min_press"], bounds.width(), bounds.height())
+    tile = QRectF(0, 0, side, side)
+    tile.moveCenter(bounds.center())
+    radius = D.QT["hover"]["service_radius"]
+    path = QPainterPath()
+    path.addRoundedRect(tile, radius, radius)
+    p.save()
+    p.setRenderHint(QPainter.Antialiasing)
+    tint = QColor(colour)
+    for width, alpha in spec["glow"]:
+        tint.setAlpha(round(alpha * level))
+        p.strokePath(path, QPen(tint, width))
+    tint.setAlpha(round(spec["fill_alpha"] * level * (hover["fill_scale_light"] if light else 1)))
+    p.fillPath(path, tint)
+    tint.setAlpha(round(spec["edge_alpha"] * level))
+    p.strokePath(path, QPen(tint, D.METRIC["hairline"]))
+    p.restore()
+
+
 class GlowTile(QWidget):
     """A glyph in the service colour, standing bare (Sky design D24); a rounded tile in a tint of that
     colour fades in only while it is lit (pointer over the row, or keyboard focus)."""
 
-    def __init__(self, glyph_name: str, palette: dict[str, str], color: str, size: int = 26,
-                 icon: int = 16, radius: float = 9, hover_self: bool = False) -> None:
+    def __init__(self, glyph_name: str, palette: dict[str, str], color: str, size: int = D.SIZE["caption_button_tile"],
+                 icon: int = D.SPACE["l"], hover_self: bool = False) -> None:
         super().__init__()
         self.glyph_name = glyph_name
         self.icon_size = icon
-        self.radius = radius
         self.setFixedSize(size, size)
         if hover_self:  # glows under the pointer by itself (the brand mark)
             self.setAttribute(Qt.WA_Hover)
@@ -49,7 +75,6 @@ class GlowTile(QWidget):
         # (no graphics effect: Qt renders an effect's widget into an image at whole pixels, which made
         # the tile and its icon soft and jagged at 125 % display scaling; hot only deepens the tint)
         self._anim = QVariantAnimation(self)
-        self._anim.setDuration(180)
         self._anim.valueChanged.connect(self._set_level)
         self.set_palette(palette, color)
 
@@ -70,6 +95,7 @@ class GlowTile(QWidget):
         if not animations_on() or not self.isVisible():
             self._set_level(target)
             return
+        self._anim.setDuration(D.TOKENS["motion"]["hover_in_ms" if hot else "hover_out_ms"])
         self._anim.setStartValue(self._level)
         self._anim.setEndValue(target)
         self._anim.start()
@@ -91,13 +117,7 @@ class GlowTile(QWidget):
     def paintEvent(self, _e) -> None:  # noqa: N802 - Qt naming
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        if self._level > 0:  # the tile only while lit: at rest the glyph stands bare (D24)
-            fill = QColor(self.color)
-            fill.setAlphaF(((0.13 if self._light else 0.17) + 0.07) * self._level)
-            p.setBrush(fill)
-            p.setPen(Qt.NoPen)
-            p.drawRoundedRect(r, self.radius, self.radius)
+        paint_hover(p, QRectF(self.rect()), self.color, self._light, "service", self._level)
         x = (self.width() - self.icon_size) // 2
         y = (self.height() - self.icon_size) // 2
         self._icon.paint(p, QRect(x, y, self.icon_size, self.icon_size))

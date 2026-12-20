@@ -470,7 +470,7 @@ class ServiceRow(QFrame):
         lay.setContentsMargins(D.SPACE['m'], D.METRIC['badge'], D.SPACE['m'], D.METRIC['badge'])
         lay.setSpacing(D.SPACE['m'])
         self.icon = GlowTile(glyph_name, palette, service_color(palette, glyph_name) or palette["muted"],
-                             size=32, icon=20, radius=9)
+                             size=D.SIZE["icon_button"], icon=D.SIZE["icon_grid"])
         col = QVBoxLayout()
         col.setSpacing(D.SPACE['xxs'])
         self.name = QLabel(name)

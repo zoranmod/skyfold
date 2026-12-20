@@ -26,3 +26,23 @@ def test_ui_literals_and_references():
                 if isinstance(owner.value, ast.Name) and owner.value.id == "D" and isinstance(node.slice, ast.Constant):
                     assert node.slice.value in getattr(tokens, owner.attr), (path.name, node.lineno)
     assert not violations
+
+
+def test_hover_shared_across_surfaces():
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QColor, QImage, QPainter
+
+    from skyfold.ui.glow import paint_hover
+
+    def render(surface, level):
+        image = QImage(32, 32, QImage.Format_ARGB32_Premultiplied)
+        image.fill(0)
+        with QPainter(image) as painter:
+            paint_hover(painter, QRectF(image.rect()), QColor(tokens.DARK["lit"]), False, surface, level)
+        return image
+
+    expected = render("service", 1)
+    for surface in ("service", "settings", "menu"):
+        assert render(surface, 0).pixelColor(16, 16).alpha() == 0
+        assert render(surface, 1) == expected
+    assert expected.pixelColor(16, 16).alpha() == tokens.TOKENS["hover_tile"]["row"]["fill_alpha"]

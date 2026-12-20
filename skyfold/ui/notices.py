@@ -244,7 +244,7 @@ class NoticeRow(QFrame):
         lay.setContentsMargins(D.SPACE['xs'], D.METRIC['tight'], D.SPACE['xs'], D.METRIC['tight'])
         lay.setSpacing(D.SPACE['m'])
         self.tile = GlowTile(notice.icon, palette, notice_color(palette, notice.icon, notice.tone),
-                             size=32, icon=20, radius=9)
+                             size=D.SIZE["icon_button"], icon=D.SIZE["icon_grid"])
         lay.addWidget(self.tile, 0, Qt.AlignTop)
         col = QVBoxLayout()
         col.setContentsMargins(0, 0, 0, 0)

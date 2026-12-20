@@ -3525,7 +3525,7 @@ class FolderSetupDialog(OwnTitleBar, _Dialog):
         wl.setSpacing(D.METRIC['glyph'])
         from .glow import GlowTile
 
-        wl.addWidget(GlowTile("shield", palette, palette["warn"], size=32, icon=17, radius=9), 0, Qt.AlignTop)
+        wl.addWidget(GlowTile("shield", palette, palette["warn"], size=D.SIZE["icon_button"], icon=D.METRIC["tab_glyph"]), 0, Qt.AlignTop)
         wl.addWidget(_label(
             t("Skyfold is free software without any warranty (GNU GPL v3). You use it at your own risk, and its "
               "authors are not liable for lost or changed files. Keep your own backup of anything important."),

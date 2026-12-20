@@ -24,6 +24,7 @@ from PySide6.QtWidgets import QMenu, QWidget, QWidgetAction
 from . import tokens as D
 from . import placement
 from .icons import draw_logo, glyph
+from .glow import paint_hover
 from .theme import service_color, state_color, theme_kind
 
 GLYPH = "skyfold_glyph"  # the action's icon name, kept on it so a new theme can draw it again
@@ -44,11 +45,11 @@ RADIUS = D.RADIUS['card']  # the solid menu's own corners; on glass Windows roun
 def menu_style(compact: bool = False) -> str:
     """The rows' measurements for Qt (the menu paints itself: no colours here). A row is 34 px, its
     label starting after the tile; a separator is a hairline with 4 px above and below."""
-    pad = (ROW_COMPACT if compact else ROW) - 22
+    pad = (ROW_COMPACT if compact else ROW) - D.METRIC["mini_action"]
     top, bottom = pad // 2, pad - pad // 2
     return (f"QMenu {{ background: transparent; border: 0; padding: {PAD}px; }}"
             f"QMenu::item {{ min-height: {D.METRIC['mini_action']}px; padding: {top}px {D.METRIC['lead']}px {bottom}px {TEXT_X}px; font-size: {D.PT['body']}pt; }}"
-            f"QMenu::separator {{ height: {D.METRIC['hairline']}px; margin: {2 if compact else 4}px 0; }}")
+            f"QMenu::separator {{ height: {D.METRIC['hairline']}px; margin: {D.SPACE['xxs'] if compact else D.SPACE['xs']}px 0; }}")
 
 
 def colours(c: dict[str, str], glass: bool) -> dict[str, QColor]:
@@ -313,17 +314,16 @@ class Menu(QMenu):
         name = action.property(GLYPH) or ""
         if not action.isEnabled():
             quiet = QColor(c.get("disabled", c["muted"]))
-            return {"text": quiet, "icon": quiet, "tile": _alpha(c["text"], 0.04), "under": None}
+            return {"text": quiet, "icon": quiet, "under": None}
         if action.property(TONE) == "danger":
             if current:  # quiet until it is the item about to be chosen
                 return {"text": QColor(c["err"]), "icon": QColor(c["err"]),
-                        "tile": _alpha(c["err"], 0.18 if light else 0.22), "under": _alpha(c["err"], 0.10 if light else 0.14)}
-            return {"text": QColor(c["text"]), "icon": QColor(c["muted"]), "tile": None, "under": None}
+                        "under": _alpha(c["err"], 0.10 if light else 0.14)}
+            return {"text": QColor(c["text"]), "icon": QColor(c["muted"]), "under": None}
         own = item_colour(c, name)
-        if own:  # (the tint deepens under the pointer, as the panel's tiles glow)
-            tile = _alpha(own, (0.13 if light else 0.17) + (0.07 if current else 0))
-            return {"text": QColor(c["text"]), "icon": QColor(own), "tile": tile, "under": None}
-        return {"text": QColor(c["text"]), "icon": QColor(c["muted"]), "tile": None, "under": None}
+        if own:
+            return {"text": QColor(c["text"]), "icon": QColor(own), "under": None}
+        return {"text": QColor(c["text"]), "icon": QColor(c["muted"]), "under": None}
 
     def _paint_item(self, p: QPainter, action: QAction, r: QRect, col: dict[str, QColor], current: bool) -> None:
         look = self.item_look(action, current)
@@ -332,10 +332,8 @@ class Menu(QMenu):
             p.setBrush(look["under"] or col["hover"])
             p.drawRoundedRect(QRectF(r), D.RADIUS['control'], D.RADIUS['control'])
         tile = QRectF(r.left() + TILE_X, r.top() + (r.height() - TILE) / 2, TILE, TILE)
-        if current and look["tile"] is not None:  # at rest the glyph stands bare (D24)
-            p.setPen(Qt.NoPen)
-            p.setBrush(look["tile"])
-            p.drawRoundedRect(tile, D.SIZE['caption_button_tile_radius'], D.SIZE['caption_button_tile_radius'])
+        if current and action.property(GLYPH):
+            paint_hover(p, tile, look["icon"], theme_kind(self.c) == "light", "menu")
         name = action.property(GLYPH) or ""
         if name:
             at = QRect(int(tile.left() + (TILE - ICON) / 2), int(tile.top() + (TILE - ICON) / 2), ICON, ICON)
