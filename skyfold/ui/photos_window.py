@@ -1107,6 +1107,7 @@ class Picture(QAbstractButton):
     def __init__(self, win: "PhotosWindow") -> None:
         super().__init__()
         self.win = win
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.pm: QPixmap | None = None
         self.full = False
         self.zoom = False
