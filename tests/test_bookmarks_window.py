@@ -101,6 +101,55 @@ def test_compare_only_unambiguous_additions_to_writable_profiles(window):
     assert all(a["kind"] == "add" for a in api.actions)
 
 
+def test_comparison_tabs_only_match_unique_equal_entries_and_never_queue(window):
+    win, api = window
+    api.profiles[1]["items"].append(_item("same", "Guide", "guide"))
+    win.refresh()
+    _wait(win)
+    win.select.click()
+    assert win.model.picks
+    win.differences.click()
+    assert win.model.picks and win.differences.isChecked()
+    win.matches.click()
+    assert not win.model.picks and not win.review.isVisible()
+    assert [row.item["title"] for row in win.model.rows] == ["Guide"]
+    assert not win.model.selectable(0)
+    win.differences.click()
+    assert not win.model.picks
+    assert "Guide" not in {row.item["title"] for row in win.model.rows}
+    assert any(row.duplicate for row in win.model.rows)
+    assert not api.actions
+
+
+def test_title_search_control_does_not_drag_window_and_hides_on_review(window):
+    win, api = window
+    for width, height in [(1120, 720), (683, 336), (1120, 720)]:
+        win.resize(width, height)
+        QApplication.processEvents()
+        assert win.title_bar.zone(win.search_field.geometry().center()) == "control"
+        assert not win.search_field.geometry().intersects(win.menu.geometry())
+        assert not win.search_field.geometry().intersects(win.title_bar.min_button.geometry())
+        assert win.left.height() >= (bw.D.METRIC["preview"] if width == 1120 else bw.D.METRIC["xxl"])
+        if width == 683:
+            assert not win.split.sizes()[0]
+            assert win.table.viewport().height() >= win.table.rowHeight(0)
+    win.select.click()
+    win.review.click()
+    assert win.search_field.isHidden() and win.menu.isHidden()
+    win.back.click()
+    assert win.search_field.isVisible()
+    assert not api.actions
+
+
+def test_proposed_action_click_opens_only_an_editor(window):
+    win, api = window
+    cell = win.model.index(0, 2)
+    QTest.mouseClick(win.table.viewport(), Qt.LeftButton, pos=win.table.visualRect(cell).center())
+    assert win.pages.currentWidget() == win.editor
+    assert win.name.text() == "Guide"
+    assert not api.actions
+
+
 def test_periodic_browser_check_preserves_current_row_and_updates_time(window):
     win, api = window
     win.nav.setCurrentRow(7)

@@ -11,7 +11,7 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from PySide6.QtCore import QAbstractTableModel, QModelIndex, QSignalBlocker, Qt, QTimer
+from PySide6.QtCore import QAbstractTableModel, QModelIndex, QRect, QSignalBlocker, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QKeySequence, QPainter, QPen, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QFileDialog, QHBoxLayout, QHeaderView,
                                QLineEdit, QListWidget, QListWidgetItem, QPushButton, QSizePolicy,
@@ -22,6 +22,7 @@ from shiboken6 import isValid
 from ..bookmark_store import MAX_PENDING, url_key, web
 from ..i18n import t
 from . import theme, tokens as D
+from .bookmark_art import browser_icon
 from .dialogs import Combo, _label, _palette_of, run_async
 from .icons import glyph
 from .library_frame import LibraryDialog, SearchField
@@ -106,7 +107,7 @@ class _Row:
     duplicate: bool = False
 
 
-def _compare(left, right):
+def _compare(left, right, matches_out=None):
     """One row per bookmark that needs attention. Duplicates are never auto-paired.
 
     Never combine two unrelated folders by guessing based on a path or label.
@@ -131,6 +132,10 @@ def _compare(left, right):
             else:
                 if (item["title"] == matches[0]["title"]
                         and _relative(source, item) == _relative(target, matches[0])):
+                    if matches_out is not None and source is left:
+                        matches_out.append(_Row((item["title"] + "\n" + item["url"],
+                                                 _folder(left, item), _folder(right, matches[0])),
+                                                source["id"], item))
                     continue
                 reason = t("Different titles") if item["title"] != matches[0]["title"] else t("Different folders")
             if matches and not many and source is right:
@@ -249,6 +254,82 @@ def _line(*widgets):
     return lay
 
 
+def _draw_line(painter, rect, text, color, point_size, bold=False, align=Qt.AlignLeft):
+    font = QFont(painter.font())
+    font.setFamilies(D.FONT["text"])
+    font.setPointSizeF(point_size)
+    font.setWeight(QFont.DemiBold if bold else QFont.Normal)
+    painter.setFont(font)
+    painter.setPen(QColor(color))
+    painter.drawText(rect, align | Qt.AlignVCenter | Qt.TextSingleLine,
+                     painter.fontMetrics().elidedText(text, Qt.ElideRight, max(0, rect.width())))
+
+
+class _Status(ElidedLabel):
+    def setText(self, text):  # noqa: N802
+        super().setText(text)
+        self.setVisible(bool(text))
+
+
+class _Source(Combo):
+    """A two-line card on the closed combo. The popup and keyboard stay native."""
+
+    def __init__(self, window, label):
+        super().__init__()
+        self.setObjectName("BrowserSource")
+        self.library = window
+        self.setAccessibleName(label)
+        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        self.setMinimumWidth(D.METRIC["action"])
+
+    def paintEvent(self, event):
+        profile = self.library.profiles.get(self.currentData())
+        if not profile or self.height() < D.METRIC["header"]:
+            return super().paintEvent(event)
+        c = self.library.c
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        edge = D.METRIC["hairline"]
+        r = self.rect().adjusted(edge, edge, -edge, -edge)
+        p.setBrush(QColor(c["hover"] if self.underMouse() else c["surface"]))
+        p.setPen(QPen(QColor(c["focus_ring"] if self.hasFocus() else c["border"]),
+                      D.METRIC["outline"] if self.hasFocus() else D.METRIC["hairline"]))
+        p.drawRoundedRect(r, D.RADIUS["card"], D.RADIUS["card"])
+        gap, size = D.SPACE["m"], D.METRIC["xxl"]
+        arrow = D.METRIC["glyph"]
+        self.library._profile_icon(profile["id"]).paint(p, gap, (self.height()-size)//2, size, size)
+        self.library.down_icon.paint(p, self.width()-gap-arrow, (self.height()-arrow)//2, arrow, arrow)
+        box = r.adjusted(gap*2+size, 0, -gap*2-arrow, 0)
+        box.setTop(self.height()//2 - D.METRIC["icon"])
+        box.setHeight(D.METRIC["icon"])
+        _draw_line(p, box, _name(profile), c["text"], D.PT["heading"], True)
+        box.translate(0, box.height())
+        _draw_line(p, box, self.library._scope(profile), c["muted"], D.PT["caption"])
+        p.end()
+
+
+class _Navigation(QStyledItemDelegate):
+    def paint(self, painter, option, index):
+        win = self.parent().window()
+        pair = index.data(Qt.UserRole)
+        if not pair:
+            return super().paint(painter, option, index)
+        view, key = pair
+        count = len(win.profiles[key]["items"]) if key in win.profiles else win.totals.get(view)
+        if count is None or option.rect.width() < D.METRIC["long_field"]:
+            return super().paint(painter, option, index)
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        text, opt.text = opt.text, ""
+        opt.widget.style().drawControl(QStyle.CE_ItemViewItem, opt, painter, opt.widget)
+        painter.save()
+        rect = opt.rect.adjusted(D.METRIC["tab"] + D.SPACE["xs"], 0, -D.SPACE["m"], 0)
+        _draw_line(painter, rect, str(count), win.c["muted"], D.PT["caption"], align=Qt.AlignRight)
+        rect.setRight(rect.right() - painter.fontMetrics().horizontalAdvance(str(count)) - D.SPACE["s"])
+        _draw_line(painter, rect, text, win.c["text"], D.PT["label"], bool(opt.state & QStyle.State_Selected))
+        painter.restore()
+
+
 class _Title(QStyledItemDelegate):
     """Two-line bookmark label with a real Qt check state and a legible tick in every theme."""
 
@@ -280,10 +361,24 @@ class _Title(QStyledItemDelegate):
             if on:
                 glyph("check", c["accent_text"], D.METRIC["glyph"]).paint(painter, hit)
             rect.setLeft(hit.right() + D.SPACE["s"])
-        if rect.width() >= D.METRIC["wide_column"]:
-            icon = self.window.bookmark_icon
+        elif index.model().mode == "compare":
+            rect.setLeft(rect.left() + D.METRIC["glyph"] + D.SPACE["s"])
+        if rect.width() >= D.METRIC["pane"]:
             size = D.SIZE["icon_grid"]
-            icon.paint(painter, rect.x(), rect.center().y() - size // 2, size, size)
+            site = _domain(url) if index.model().mode != "history" else ""
+            if site:
+                # A local initial, never a remote favicon request.
+                site = site.removeprefix("www.")
+                inks = (c["accent_fg"], c["ok"], c["warn"], c["c_photos"],
+                        theme.service_color(c, "bookmark") or c["text"])
+                color = c["muted"] if theme.monochrome(c) else inks[sum(map(ord, site)) % len(inks)]
+                mark = QRect(rect.x(), rect.center().y() - size // 2, size, size)
+                painter.setPen(Qt.NoPen)
+                painter.setBrush(QColor(color))
+                painter.drawEllipse(mark)
+                _draw_line(painter, mark, site[:1].upper(), c["bg"], D.PT["caption"], True, Qt.AlignHCenter)
+            else:
+                self.window.bookmark_icon.paint(painter, rect.x(), rect.center().y() - size // 2, size, size)
             rect.setLeft(rect.x() + size + D.SPACE["s"])
         heading = QFont(opt.font)
         heading.setFamilies(D.FONT["text"])
@@ -304,8 +399,46 @@ class _Title(QStyledItemDelegate):
         painter.restore()
 
 
+class _Difference(QStyledItemDelegate):
+    """Use the source mark instead of repeating a long profile label under every duplicate."""
+
+    def paint(self, painter, option, index):
+        model = index.model()
+        if model.mode != "compare":
+            return super().paint(painter, option, index)
+        win = model.parent()
+        row = model.rows[index.row()]
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        text, opt.text = opt.text, ""
+        opt.widget.style().drawControl(QStyle.CE_ItemViewItem, opt, painter, opt.widget)
+        painter.save()
+        painter.setClipRect(opt.rect)
+        r = opt.rect.adjusted(D.SPACE["s"], 0, -D.SPACE["s"], 0)
+        size = D.METRIC["l"]
+        if index.column() == 1:
+            icon = win._profile_icon(row.profile)
+            if row.duplicate:
+                text = " · ".join(text.splitlines())
+        else:
+            icon = win.arrow_icon if row.change else win.inspect_icon
+        icon.paint(painter, r.left(), r.center().y()-size//2, size, size)
+        r.setLeft(r.left() + size + D.SPACE["s"])
+        _draw_line(painter, r, text, win.c["accent_fg" if row.change and index.column() == 2 else "text"],
+                   D.PT["label"])
+        painter.restore()
+
+
+class _BookmarkTable(QTableView):
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        # Leave more space for the title and URL than either metadata column.
+        if self.model() and self.model().columnCount():
+            self.setColumnWidth(0, round(self.viewport().width() * 0.43))
+
+
 def _table(model):
-    table = QTableView()
+    table = _BookmarkTable()
     table.setModel(model)
     table.setItemDelegateForColumn(0, _Title(table, model.parent()))
     table.setSelectionBehavior(QAbstractItemView.SelectRows)
@@ -320,6 +453,11 @@ def _table(model):
     table.verticalHeader().setDefaultSectionSize(D.METRIC["media"])
     table.horizontalHeader().setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
     table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+    def widths():
+        if model.columnCount():
+            table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Fixed)
+            table.setColumnWidth(0, round(table.viewport().width() * 0.43))
+    model.modelReset.connect(widths)
     table.horizontalHeader().setSectionsClickable(False)
     return table
 
@@ -338,6 +476,9 @@ class BookmarksWindow(LibraryDialog):
         self._generation = 0
         self._data = None
         self.profiles = {}
+        self.totals = {}
+        self._icons = {}
+        self._show_matches = False
         self.view = "all"
         self.profile = None
         self._pending = None
@@ -351,6 +492,7 @@ class BookmarksWindow(LibraryDialog):
         self.split.setHandleWidth(D.SPACE["xs"])
         self.nav = QListWidget()
         self.nav.setObjectName("OrganizerNav")
+        self.nav.setItemDelegate(_Navigation(self.nav))
         self.nav.setAccessibleName(t("Bookmarks"))
         self.nav.setMinimumWidth(D.METRIC["input"])
         self.nav.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -362,13 +504,14 @@ class BookmarksWindow(LibraryDialog):
         pane = SoftCard(D.RADIUS["window"])
         pane.setObjectName("LibraryPane")
         inner = QVBoxLayout(pane)
-        inner.setContentsMargins(D.SPACE["l"], D.SPACE["m"], D.SPACE["l"], D.SPACE["m"])
+        inner.setContentsMargins(D.SPACE["xl"], D.SPACE["l"], D.SPACE["xl"], D.SPACE["m"])
         inner.setSpacing(D.SPACE["s"])
         inner.addWidget(self.pages, 1)
-        self.status = ElidedLabel(t("Loading bookmarks…"), Qt.ElideRight)
+        self.status = _Status("", Qt.ElideRight)
         self.status.setObjectName("StatusLine")
         self.status.setAccessibleName(t("Status"))
         inner.addWidget(self.status)
+        self.status.setText(t("Loading bookmarks…"))
         self.split.addWidget(pane)
         self.split.setCollapsible(1, False)
         self.split.setStretchFactor(1, 1)
@@ -380,7 +523,17 @@ class BookmarksWindow(LibraryDialog):
         self._build_browser()
         self._build_editor()
         self._build_review()
-        frame.insertWidget(0, self.make_title_bar(t("Bookmarks")))
+        bar = self.make_title_bar(t("Bookmarks"))
+        frame.insertWidget(0, bar)
+        bar.setFixedHeight(D.METRIC["caption_hit"])
+        self.search_field.setParent(bar)
+        self.menu.setParent(bar)
+        self.menu.setObjectName("ToggleNavigation")
+        self.menu.setFixedSize(D.METRIC["tab"], D.METRIC["field"])
+        self.menu.move(D.METRIC["input"], D.METRIC["inset"])
+        self.search_field.setToolTip(t("Search bookmarks") + "  ·  Ctrl+K")
+        # Keep the input inside TitleBar so native hit testing excludes it from drag.
+        self.search_field.setEnabled(False)
         self._debounce = QTimer(self)
         self._debounce.setSingleShot(True)
         self._debounce.setInterval(180)
@@ -422,13 +575,13 @@ class BookmarksWindow(LibraryDialog):
         self.menu = _button("", self._toggle_nav)
         self.menu.setAccessibleName(t("Toggle sidebar"))
         self.menu.setToolTip(t("Toggle sidebar"))
-        lay.addLayout(_line(self.menu, self.heading, self.search_field, self.add, self.reload))
-        self.left = _combo(t("First profile"))
-        self.right = _combo(t("Second profile"))
+        self.left = _Source(self, t("First profile"))
+        self.right = _Source(self, t("Second profile"))
         self.swap = _button("⇄", self._swap)
         self.swap.setAccessibleName(t("Swap profiles"))
         self.swap.setToolTip(t("Swap profiles"))
         self.smart = _button(t("Smart Sync"), self._smart)
+        lay.addLayout(_line(self.heading, self.add, self.smart, self.reload))
         self.folder = _combo(t("Folder"))
         self.domain = _combo(t("Website"))
         self.left.activated.connect(lambda *_: self._pair_changed(self.left))
@@ -436,12 +589,19 @@ class BookmarksWindow(LibraryDialog):
         for box in (self.domain, self.folder):
             box.activated.connect(self._populate)
         self.pair = (self.left, self.swap, self.right, self.smart)
-        lay.addLayout(_line(*self.pair, self.folder, self.domain))
+        lay.addLayout(_line(self.left, self.swap, self.right, self.folder, self.domain))
+        self.differences = _button("", lambda: self._tab(False), "BookmarkTab")
+        self.matches = _button("", lambda: self._tab(True), "BookmarkTab")
+        for tab in (self.differences, self.matches):
+            tab.setCheckable(True)
         self.hint = ElidedLabel("", Qt.ElideRight)
         self.hint.setObjectName("Lead")
-        lay.addWidget(self.hint)
+        lay.addLayout(_line(self.differences, self.matches, self.hint))
         self.model = _Rows(self)
         self.table = _table(self.model)
+        self.table.setItemDelegateForColumn(1, _Difference(self.table))
+        self.table.setItemDelegateForColumn(2, _Difference(self.table))
+        self.table.clicked.connect(self._proposal)
         self.table.activated.connect(lambda *_: self._inspect())
         self.model.dataChanged.connect(self._update_buttons)
         self.table.selectionModel().currentChanged.connect(self._update_buttons)
@@ -458,6 +618,18 @@ class BookmarksWindow(LibraryDialog):
         self.review = _button(t("Review changes"), self._review, "Primary")
         self.undo = _button(t("Undo"), self._undo)
         lay.addLayout(_line(self.select, self.count, self.backups, self.inspect, self.export, self.review, self.undo))
+
+    def _tab(self, matches):
+        if matches == self._show_matches:
+            (self.matches if matches else self.differences).setChecked(True)
+            return
+        self._show_matches = matches
+        self._populate()
+
+    def _proposal(self, index):
+        # Click the last column to inspect the proposal. This never queues it.
+        if self.model.mode == "compare" and index.column() == 2 and self.pages.currentWidget() == self.home:
+            self._inspect()
 
     def _build_editor(self):
         self.editor, lay = self._page()
@@ -528,11 +700,15 @@ class BookmarksWindow(LibraryDialog):
 
     def _profile_icon(self, key):
         browser = self.profiles[key]["browser"]
-        if key == "safari":
-            return glyph("cloud", self.c["accent_fg"])
-        role = {"Edge": "folder", "Firefox": "note", "Opera": "photo", "Vivaldi": "photo",
-                "Brave": "note", "Opera GX": "photo"}.get(browser, "bookmark")
-        return glyph("globe", theme.service_color(self.c, role) or self.c["accent_fg"])
+        if browser not in self._icons:
+            self._icons[browser] = browser_icon(browser, self.c)
+        return self._icons[browser]
+
+    @staticmethod
+    def _scope(profile):
+        count = len(profile["items"])
+        return (t("{folder} · 1 bookmark", folder=profile["scope"]) if count == 1 else
+                t("{folder} · {count} bookmarks", folder=profile["scope"], count=count))
 
     def _profile_icons(self):
         for box in (self.left, self.right):
@@ -544,10 +720,13 @@ class BookmarksWindow(LibraryDialog):
                     box.setItemData(i, plain_tip(_place(profile)), Qt.ToolTipRole)
             if box.currentData() in self.profiles:
                 p = self.profiles[box.currentData()]
+                box.setAccessibleDescription(self._scope(p))
+                box.update()
                 box.setToolTip(plain_tip(t("{folder} · Last snapshot {date}",
                                            folder=_place(p), date=_date(p["updated"]))))
 
     def _navigation(self):
+        self.totals["all"] = sum(len(p["items"]) for p in self.profiles.values())
         with QSignalBlocker(self.nav):
             self.nav.clear()
             violet = theme.service_color(self.c, "bookmark") or self.c["accent_fg"]
@@ -581,6 +760,7 @@ class BookmarksWindow(LibraryDialog):
             self.split.setSizes([0, self.width()])
 
     def _pair_changed(self, which):
+        self._show_matches = False
         peer = self.right if which is self.left else self.left
         if which.currentData() == peer.currentData():
             peer.setCurrentIndex(next((i for i in range(peer.count()) if i != which.currentIndex()), -1))
@@ -644,17 +824,19 @@ class BookmarksWindow(LibraryDialog):
         self._debounce.stop()
         compare, history = self.view == "compare", self.view == "history"
         library = not compare and not history
-        self.heading.setText(self.nav.currentItem().text())
-        for w in self.pair:
+        self.heading.setText(t("Compare bookmarks") if compare and not getattr(self, "_compact", False)
+                             else self.nav.currentItem().text())
+        self.hint.setVisible(not compare or not getattr(self, "_compact", False))
+        for w in (*self.pair, self.matches, self.differences):
             w.setVisible(compare)
         for w in (self.folder, self.domain, self.export):
             w.setVisible(library)
         writable = library and bool(self.profile and self.profile != "safari")
         self.add.setVisible(writable)
         self.backups.setVisible(writable)
-        self.review.setVisible(compare)
+        self.review.setVisible(compare and not self._show_matches)
         self.undo.setVisible(history)
-        self.select.setVisible(not history)
+        self.select.setVisible(not history and not (compare and self._show_matches))
         self.inspect.setText(t("Backup") if history else t("Inspect"))
         empty = t("No matching bookmarks.")
         if history:
@@ -666,18 +848,30 @@ class BookmarksWindow(LibraryDialog):
             mode, rows = "compare", []
             headers = (t("Bookmark"), t("Difference"), t("Proposed action"))
             a, b = self.left.currentData(), self.right.currentData()
+            same = []
             if a and b:
-                rows = list(_compare(self.profiles[a], self.profiles[b]))
+                rows = list(_compare(self.profiles[a], self.profiles[b], same))
                 empty = t("No differences found.")
             else:
                 empty = t("Choose a folder in the Skyfold browser extension to connect another profile.")
+            self.differences.setText(t("Differences") + f"   {len(rows)}")
+            self.matches.setText(t("Matches") + f"   {len(same)}")
+            self.differences.setChecked(not self._show_matches)
+            self.matches.setChecked(self._show_matches)
+            self.totals["compare"] = len(rows)
+            self.nav.viewport().update()
+            if self._show_matches and a and b:
+                mode, rows = "matches", same
+                headers = (t("Bookmark"), _name(self.profiles[a]), _name(self.profiles[b]))
+                empty = t("No matching bookmarks.")
             self._profile_icons()
             enabled = self._smart_enabled()
             self.smart.setText(t("Smart Sync on") if enabled else t("Smart Sync"))
             self.smart.setEnabled(bool(a and b and b != "safari"))
             self.swap.setEnabled(bool(a and b))
-            self.hint.setText(t("Safari is read-only. Swap profiles to use Safari as the source.") if b == "safari"
-                              else t("Choose additions to review. A missing bookmark is never deleted automatically."))
+            self.hint.setText(t("Same address, title and relative folder.") if self._show_matches
+                              else t("Safari is read-only. Swap profiles to use Safari as the source.") if b == "safari"
+                              else t("Missing bookmarks are never deleted automatically."))
         else:
             mode, rows = "library", list(self._library())
             headers = (t("Bookmark"), t("Folder"), t("Profile"))
@@ -730,6 +924,8 @@ class BookmarksWindow(LibraryDialog):
 
     def _page_show(self, page):
         self._generation += 1
+        self.search_field.setVisible(page == self.home)
+        self.menu.setVisible(page == self.home)
         self.nav.setEnabled(page == self.home)
         self.pages.setCurrentWidget(page)
         self.status.setText("")
@@ -780,7 +976,8 @@ class BookmarksWindow(LibraryDialog):
         entries = [(row.profile, row.item), (other, peer)]
         rows = [_Row((item["title"] + "\n" + item["url"], _folder(self.profiles[key], item),
                       _name(self.profiles[key])), key, item) for key, item in entries]
-        self._preview(t("Different versions"), t("Select a browser copy to edit. Safari is read-only."),
+        self._preview(t("Matches") if self._show_matches else t("Different versions"),
+                      t("Select a browser copy to edit. Safari is read-only."),
                       rows, ("inspect", None), t("Edit selected copy"))
         for i, entry in enumerate(rows):
             if entry.profile != "safari":
@@ -1073,6 +1270,7 @@ class BookmarksWindow(LibraryDialog):
             self.reload.setEnabled(True)
             if generation == self._generation:
                 self.home.setEnabled(True)
+                self.search_field.setEnabled(True)
                 if data is None:
                     self.status.setText(t("Could not load bookmarks. Refresh to try again."))
                     if self._data is None:
@@ -1092,6 +1290,7 @@ class BookmarksWindow(LibraryDialog):
                             if self.view == "profile":
                                 self.view = "all"
                         if rebuild:
+                            self.totals.clear()
                             self._navigation()
                             self._filters()
                             self._populate()
@@ -1109,16 +1308,30 @@ class BookmarksWindow(LibraryDialog):
         if self.closed:
             return
         c = self.c = palette
+        self._icons.clear()
+        self.down_icon = glyph("down", c["muted"], D.METRIC["glyph"])
+        self.arrow_icon = glyph("chevron", c["accent_fg"])
+        self.inspect_icon = glyph("info", c["muted"])
         self.title_bar.apply_palette(c)
         self.search_field.apply_palette(c)
         self.bookmark_icon = glyph("bookmark", theme.service_color(c, "bookmark") or c["accent_fg"])
         self.menu.setIcon(glyph("layout", c["text"]))
         self.reload.setIcon(glyph("sync", c["text"]))
         self.setStyleSheet(self.frame_style() + (
+            ("" if self.glass else f"SoftCard#LibraryPane {{ qproperty-fill:{c['bg']}; }}")
+            + f"QPushButton#ToggleNavigation {{ padding:0; background:transparent; border:none; }}"
+            f"QPushButton#ToggleNavigation:hover {{ background:{c['hover']}; }}"
+            f"QPushButton#ToggleNavigation:focus {{ border:{D.METRIC['hairline']}px solid {c['focus_ring']}; }}"
+            f"QPushButton#BookmarkTab {{ background:transparent; color:{c['muted']}; border:none;"
+            f" border-radius:0; padding:0 {D.SPACE['xs']}px; border-bottom:{D.METRIC['marker']}px solid transparent; }}"
+            f"QPushButton#BookmarkTab:checked {{ color:{c['text']};border-bottom-color:{c['accent']}; }}"
+            f"QPushButton#BookmarkTab:hover {{ color:{c['accent_fg']}; }}"
+            f"QPushButton#BookmarkTab:focus {{ border:{D.METRIC['hairline']}px solid {c['focus_ring']}; }}"
             f"QListWidget#OrganizerNav::item {{ padding:{D.SPACE['s']}px;"
             f" border-radius:{D.RADIUS['control']}px; border:none; }}"
             f"QListWidget#OrganizerNav::item:hover,QTableView::item:hover {{ background:{c['hover']}; }}"
-            f"QListWidget#OrganizerNav::item:selected,QTableView::item:selected {{"
+            f"QTableView::item:selected {{ background:{c['surface2']};color:{c['text']}; }}"
+            f"QListWidget#OrganizerNav::item:selected,QTableView::item:selected:focus {{"
             f" background:{c['accent_soft']};color:{c['text']}; }}"
             f"QListWidget#OrganizerNav::item:selected:focus,QTableView::item:selected:focus {{"
             f" border:{D.METRIC['hairline']}px solid {c['focus_ring']}; }}"
@@ -1133,6 +1346,37 @@ class BookmarksWindow(LibraryDialog):
         self._profile_icons()
         if self.glass and self.isVisible():
             self._material()
+
+    def resizeEvent(self, event):  # noqa: N802
+        super().resizeEvent(event)
+        if self.title_bar is None or self.closed:
+            return
+        width = min(D.METRIC["prompt"], self.width() - 2 * D.METRIC["long_field"])
+        self.search_field.setFixedWidth(max(D.METRIC["action"], width))
+        self.search_field.move((self.width() - self.search_field.width()) // 2,
+                               (self.title_bar.height() - self.search_field.height()) // 2)
+        narrow = self.width() < D.WINDOW["activity"][0]
+        if narrow and not getattr(self, "_narrow", False):
+            self._restore_sidebar = bool(self.split.sizes()[0])
+            self.split.setSizes([0, self.width()])
+        elif not narrow and getattr(self, "_narrow", False) and self._restore_sidebar:
+            self.split.setSizes(D.WINDOW["notes_split"])
+        self._narrow = narrow
+        compact = self.height() < D.METRIC["dialog"] or narrow
+        if getattr(self, "_compact", None) != compact:
+            self._compact = compact
+            if self.view == "compare":
+                self.heading.setText(t("Compare") if compact else t("Compare bookmarks"))
+                self.hint.setVisible(not compact)
+            margins = (D.SPACE["s"],) * 4 if compact else (
+                D.SPACE["xl"], D.SPACE["l"], D.SPACE["xl"], D.SPACE["m"])
+            self.pages.parentWidget().layout().setContentsMargins(*margins)
+            self.home.layout().setSpacing(D.SPACE["xs" if compact else "s"])
+            height = D.METRIC["xxl" if compact else "preview"]
+            for box in (self.left, self.right):
+                box.setStyleSheet(f"QComboBox#BrowserSource {{min-height:{height}px;max-height:{height}px;}}")
+        self.table.horizontalHeader().setVisible(self.height() >= D.METRIC["short_dialog"])
+        self.table.verticalHeader().setDefaultSectionSize(D.METRIC["setting_row" if compact else "menu_text"])
 
     def showEvent(self, event):  # noqa: N802
         super().showEvent(event)
@@ -1162,6 +1406,7 @@ class BookmarksWindow(LibraryDialog):
         self._drop_detail()
         self.model.populate([], (), "")
         self.profiles.clear()
+        self.totals.clear()
         self._data = self.api = self.profile = None
         for control in (self.nav, self.left, self.right, self.folder, self.domain, self.search,
                         self.hint, self.heading, self.status):

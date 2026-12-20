@@ -4,6 +4,13 @@ edit freely, tests/test_i18n_de.py checks that every text has one and keeps its 
 from __future__ import annotations
 
 DE: dict[str, str] = {
+    'Compare bookmarks': 'Lesezeichen vergleichen',
+    'Differences': 'Unterschiede',
+    'Matches': 'Übereinstimmungen',
+    'Same address, title and relative folder.': 'Gleiche Adresse, gleicher Titel und gleicher relativer Ordner.',
+    'Missing bookmarks are never deleted automatically.': 'Fehlende Lesezeichen werden nie automatisch gelöscht.',
+    '{folder} · {count} bookmarks': '{folder} · {count} Lesezeichen',
+    '{folder} · 1 bookmark': '{folder} · 1 Lesezeichen',
     ' and ': ' und ',
     '1 day': '1 Tag',
     '1 item moved to the Recycle Bin': '1 Objekt in den Papierkorb verschoben',
