@@ -1119,8 +1119,10 @@ class Picture(QAbstractButton):
 
     def keyPressEvent(self, event) -> None:  # noqa: N802
         # The viewer owns navigation and Space for video. Enter activates the picture.
-        if event.key() in (Qt.Key_Return, Qt.Key_Enter):
-            self.click()
+        # A held Enter (the one that opened the viewer from the grid) must not keep toggling the bars.
+        if event.key() in (Qt.Key_Return, Qt.Key_Enter) and event.modifiers() in (Qt.NoModifier, Qt.KeypadModifier):
+            if not event.isAutoRepeat():
+                self.click()
         else:
             event.ignore()
 
@@ -2999,8 +3001,6 @@ class PhotosWindow(LibraryDialog):
         self.next.setEnabled(self.viewer_row < len(self.viewer_items) - 1)
         self._update_viewer_bar()
         self._fill_info(it)
-        # a screen reader names the picture on screen: its file and when it was taken (it said only
-        # "Client"; design review, finding 17)
         self.strip.update()
         self._place_overlays()
 

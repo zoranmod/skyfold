@@ -160,3 +160,20 @@ def test_the_viewer_names_the_picture(qapp, made_up):  # noqa: F811
         assert it.name in w.picture.accessibleName()
     finally:
         w.close()
+
+
+
+def test_held_enter_on_the_viewer_picture_does_not_keep_toggling(qapp):
+    """Enter opens the viewer from the grid; its auto-repeat on the picture must not flip the bars."""
+    from PySide6.QtCore import QEvent, Qt
+    from PySide6.QtGui import QKeyEvent
+
+    from skyfold.ui import photos_window
+
+    pic = photos_window.Picture(None)
+    clicks = []
+    pic.clicked.connect(lambda *_: clicks.append(1))
+    pic.keyPressEvent(QKeyEvent(QEvent.KeyPress, Qt.Key_Return, Qt.NoModifier, "", True))
+    assert clicks == []
+    pic.keyPressEvent(QKeyEvent(QEvent.KeyPress, Qt.Key_Return, Qt.NoModifier))
+    assert clicks == [1]
