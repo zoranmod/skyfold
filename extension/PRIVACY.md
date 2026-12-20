@@ -1,22 +1,23 @@
-# Privacy policy: Skyfold – Safari Bookmarks (browser extension)
+# Skyfold – Safari Bookmarks extension privacy
 
-*Last updated: 18 November 2026*
+The extension communicates only with the portable Skyfold app on the same Windows PC through browser native messaging. It does not contact Apple or other internet services, load remote code, track usage or include advertising. Skyfold itself uses your iCloud account to read Safari bookmarks. The extension cannot write back to Safari.
 
-**The extension collects no data and sends nothing anywhere.**
+## Default Safari copy
 
-- **What it reads:** your Safari bookmarks, which the Skyfold app on the same PC hands to it through the browser's
-  native messaging (a local connection between the browser and an app installed on the PC). The extension never
-  connects to the internet, to iCloud, or to any server.
-- **What it changes:** only the one bookmark folder it creates, "Safari Bookmarks". It never reads, changes or
-  deletes any other bookmark.
-- **What it stores:** in the browser's extension storage on your PC, the id of that folder, a fingerprint of the
-  last bookmarks it received (to tell whether they changed), how many there were, the check and update times,
-  and a short status message. It does not store link titles or addresses in extension storage.
-- **Browser sync:** the copies are ordinary browser bookmarks. Your browser may sync them to your other
-  devices according to its own settings. Turning off Skyfold or signing out does not erase existing copies.
-- **No analytics, no tracking, no advertising, no accounts.** The extension has no remote code.
+The extension reads the latest Safari snapshot from Skyfold and keeps a dedicated “Safari Bookmarks” folder up to date. It replaces the contents of that folder when the Safari snapshot changes. Keep personal bookmarks elsewhere. The extension stores the folder ID, a change fingerprint, the bookmark count, timestamps and status in this browser profile.
 
-The Skyfold app itself reads your Safari bookmarks from your own iCloud account, read-only, with the sign-in you
-gave it; it has no server of its own. See the app's [privacy section](https://github.com/zoranmod/skyfold#privacy-and-security).
+## Optional organizer
 
-Source code: https://github.com/zoranmod/skyfold/tree/main/extension · Questions: https://github.com/zoranmod/skyfold/issues
+- The browser grants access to bookmarks across the profile. Opening the folder picker reads the tree locally to list folders. No folder information is sent to Skyfold until you choose a folder and select **Connect folder**.
+- This pauses the automatic Safari copy. The organizer shares the chosen browser folder and subfolders with the connected Skyfold account on this PC. Choosing **All personal folders** and confirming the additional checkbox includes web bookmarks directly in supported browser roots such as the toolbar, menu and Other Bookmarks. The organizer checks for changes on startup, after bookmark edits, roughly every minute while the browser runs and on request.
+- It sends folder and bookmark titles, web addresses (including query strings and fragments), local identifiers, positions, creation times, your profile label and selected browser name. Private information can appear in addresses. Choose a folder you are comfortable sharing. The organizer excludes the dedicated Safari copy, managed items and unsupported links.
+- Skyfold can request additions, edits, moves and individual bookmark deletions within that selection. Review changes in Skyfold. If you enable automatic additions, eligible new bookmarks may be copied without another prompt. The extension rechecks the selected scope and current bookmark before applying edits. It does not delete folders in this mode.
+- The extension stores the selected folder ID and creation time, a random profile ID, an account binding, browser name, profile label, status and times in local extension storage. It does not save bookmark titles or addresses in that storage.
+- Skyfold stores the current snapshot and up to 10 previous versions per connection on this PC, saving a version when content changes. Only eligible bookmarks and folders in the selected scope are included. Windows DPAPI protects the saved content for the current Windows user.
+- Undo history is separate. Skyfold retains up to 500 completed or superseded change entries, plus unresolved operations and their originals. Organizer snapshots and history are cleared on successful disconnection, turning off Bookmarks, signing out or changing the Apple account.
+- In Firefox versions with built-in data consent, sharing the chosen folder with the local app also requires permission to share bookmark information. You can revoke that permission in Firefox. To remove stored data, disconnect the folder in the extension or turn off Bookmarks in Skyfold.
+- **Disconnect folder** stops future organizer exchanges for the connection and requests removal of its saved profile and change history from Skyfold. If the app is unavailable or the account changed, its local data may remain. The Safari copy stays paused until you explicitly resume it. Disconnecting or signing out does not undo changes in your browser.
+
+Both modes use ordinary bookmarks. Your browser may synchronize them to other devices according to its own settings. The extension does not request your browsing history or passwords.
+
+[Skyfold privacy](https://github.com/zoranmod/skyfold#privacy-and-security) · [Source](https://github.com/zoranmod/skyfold/tree/main/extension) · [Questions](https://github.com/zoranmod/skyfold/issues)

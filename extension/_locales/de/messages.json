@@ -1,4 +1,13 @@
 {
+  "allFolders": {
+    "message": "Alle persönlichen Ordner"
+  },
+  "confirmAll": {
+    "message": "Skyfold darf Web-Lesezeichen in allen unterstützten persönlichen Ordnern dieses Profils lesen und bearbeiten."
+  },
+  "allowSharing": {
+    "message": "Erlaube die Weitergabe von Lesezeichen unter „Berechtigungen und Daten“ in den Einstellungen der Erweiterung."
+  },
   "popupTitle": {
     "message": "Safari-Lesezeichen"
   },
@@ -100,5 +109,101 @@
   },
   "errorGeneric": {
     "message": "Safari-Lesezeichen konnten nicht aktualisiert werden. Bitte versuche es noch einmal."
+  },
+  "extensionDescription": {
+    "message": "Safari-Lesezeichen in diesen Browser kopieren oder einen Browserordner mit Skyfold für Windows verwalten."
+  },
+  "openSetup": {
+    "message": "Ordner in Skyfold verwalten"
+  },
+  "organizer": {
+    "message": "Lesezeichen"
+  },
+  "organizerRoute": {
+    "message": "Dieser Browser ↔ Skyfold auf diesem PC"
+  },
+  "chooseScope": {
+    "message": "Ordner auswählen"
+  },
+  "intro": {
+    "message": "Skyfold darf Web-Lesezeichen im gewählten Ordner und seinen Unterordnern lesen und ändern. Die Safari-Kopie wird pausiert."
+  },
+  "browserName": {
+    "message": "Browser"
+  },
+  "profileName": {
+    "message": "Profilname"
+  },
+  "folderName": {
+    "message": "Ordner"
+  },
+  "choose": {
+    "message": "Auswählen …"
+  },
+  "chooseBrowser": {
+    "message": "Browser auswählen"
+  },
+  "chooseFolder": {
+    "message": "Erstelle zuerst einen Ordner im Browser und versuche es erneut."
+  },
+  "linkScope": {
+    "message": "Ordner verbinden"
+  },
+  "cancel": {
+    "message": "Abbrechen"
+  },
+  "resumeMirror": {
+    "message": "Safari-Kopie fortsetzen"
+  },
+  "paused": {
+    "message": "Safari-Kopie pausiert"
+  },
+  "pauseInfo": {
+    "message": "Kein Ordner ist verbunden. Beim Fortsetzen können alle Inhalte in „Safari Bookmarks“ ersetzt werden."
+  },
+  "mirrorNote": {
+    "message": "Die Safari-Kopie ist pausiert. Änderungen hier gelangen nie zurück zu Safari."
+  },
+  "changeNote": {
+    "message": "Prüfe Änderungen in Skyfold. Dein Browser kann sie mit anderen Geräten synchronisieren."
+  },
+  "connectNote": {
+    "message": "Die portable App auf diesem PC erhält Ordnernamen, Webadressen und Titel und speichert lokale Sicherungen. Der Browser kann Änderungen auf andere Geräte übertragen."
+  },
+  "stopSharing": {
+    "message": "Ordner trennen"
+  },
+  "disconnectNote": {
+    "message": "Das Trennen beendet die Aktualisierung. Deine Lesezeichen bleiben im Browser erhalten."
+  },
+  "localOnly": {
+    "message": "Hier getrennt. Skyfold war nicht erreichbar. Prüfe dort die gespeicherten Daten vor dem erneuten Verbinden."
+  },
+  "accountMismatch": {
+    "message": "Das Skyfold-Konto hat sich geändert. Trenne den Ordner und prüfe das Konto vor dem erneuten Verbinden."
+  },
+  "changedFolder": {
+    "message": "Der Ordner oder ein Lesezeichen hat sich geändert. Prüfe den Ordner und die Änderungen in Skyfold."
+  },
+  "folderUnsupported": {
+    "message": "Dieser Ordner kann nicht verbunden werden. Wähle einen anderen Ordner."
+  },
+  "folderTooLarge": {
+    "message": "Dieser Ordner ist zu groß. Wähle einen kleineren."
+  },
+  "checkSkyfold": {
+    "message": "Öffne die aktuelle portable Skyfold-Version, melde dich an und aktiviere die Lesezeichen in den Einstellungen. Versuche es dann erneut."
+  },
+  "checkResult": {
+    "message": "Eine Änderung konnte nicht bestätigt werden. Prüfe sie vor dem nächsten Versuch in Skyfold."
+  },
+  "confirmDisconnect": {
+    "message": "Trennen"
+  },
+  "syncFolder": {
+    "message": "Jetzt prüfen"
+  },
+  "checking": {
+    "message": "Wird geprüft …"
   }
 }

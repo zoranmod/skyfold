@@ -11,7 +11,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 OUT = HERE.parent / "dist" / "extension"
-FILES = ["background.js", "popup.html", "popup.js", "icons/16.png", "icons/32.png", "icons/48.png",
+FILES = ["background.js", "organizer.js", "popup.html", "popup.js", "icons/16.png", "icons/32.png", "icons/48.png",
          "icons/128.png", "_locales/en/messages.json", "_locales/de/messages.json"]
 
 
