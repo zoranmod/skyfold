@@ -1,6 +1,6 @@
 # Safari bookmarks · supervised protocol study
 
-**Read evidence available. Writes unproven.** The portable client still treats Safari as a read-only source. The lab's LocalAdapter continues to reject real endpoints. A private read-only run used an existing owner-approved session with Skyfold stopped. No account, personal values, raw records, device identifiers, session information or tokens belong in this repository.
+**One empty folder creation confirmed on iPhone. Mac rendering unresolved. No general write support.** The portable client still treats Safari as a read-only source. The lab's LocalAdapter continues to reject real endpoints. A private read-only run used an existing owner-approved session with Skyfold stopped. No account, personal values, raw records, device identifiers, session information or tokens belong in this repository.
 
 ## Evidence from the Bookmarks zone
 
@@ -8,7 +8,7 @@ Two full private `changes/zone` reads matched by identity and contents. The read
 
 | Part | Confirmed on read | Limits |
 |---|---|---|
-| Envelopes | `BookmarkList` and `BookmarkLeaf` had recordName, recordChangeTag, created/modified metadata, empty pluginFields and boolean deleted=false. | No proof of deletion format, server-generated fields or allowed create identifiers. |
+| Envelopes | `BookmarkList` and `BookmarkLeaf` had recordName, recordChangeTag, created/modified metadata, empty pluginFields and boolean deleted=false. | The single folder trial accepted a fresh UUID. Deletion format and other create identifiers remain unverified. |
 | Text | Title and leaf URL were ENCRYPTED_BYTES, base64 of UTF-8 in the web response. DateAdded, where present, was ENCRYPTED_BYTES too. | Treat date bytes as opaque. A TIMESTAMP in the old rehearsal is not evidence for a write. |
 | Hierarchy | ParentFolder was a REFERENCE with action NONE and a zoneID containing zoneName Bookmarks, zoneType REGULAR_CUSTOM_ZONE and ownerRecordName. The top parent used in the older probe occurs on read. | No evidence for VALIDATE or for writing an existing root. |
 | Position | BYTES containing zlib-compressed JSON. Both an empty object on some folders and default.sortValues occur. Observed populated arrays had one entry with integer changeID, string deviceIdentifier and integer sortValue. | A single snapshot cannot establish ordering history, device ownership conventions or rebalance rules. |
@@ -36,6 +36,14 @@ Two additional empty folders appeared in the same interval, one at the top and a
 The next manual link creation added a single BookmarkLeaf at the top, with the page title and expected address. Both complete reads agreed. The intended destination folder stayed empty, and no previous record changed. A matching URL alone would have incorrectly confirmed delivery to that folder. The leaf included the TitleURLAndIdentityHash, ParentAndPosition, FeatureText, DateAdded and MinimumAPIVersion field groups. The raw parent and visible tree must agree before confirming a subsequent move.
 
 Use `check_new_top_folder` against the pre-creation snapshot to verify the raw parent as well as the displayed title and location. The export can also put an item with an absent parent at the top. Compare subsequent snapshots separately with `observe` to distinguish a rename on the same identity from another new item. Neither result grants permission to write to the observed folder.
+
+### Supervised folder creation and follow-up
+
+A private runner outside the repository sent one atomic create after a verified complete backup and exact dry run. The repository's `root_trial.py` only prepares and checks data. It has no session or send function. The real request used a fresh UUID, BookmarkList, Title, Position and ParentFolder with action NONE. No existing folder was an operation target. The HTTP 200 receipt matched two fresh reads showing exactly one new empty top-level folder. All prior records were unchanged at that point. The owner confirmed the name and location on the iPhone.
+
+On the Mac the owner saw an unnamed folder after restarting Safari. Its identity is unknown. Later identical reads still showed the expected Title on the original record and no blank folder title anywhere in the zone. The trial folder had new position metadata and a new version tag, but still lacked IdentityHash and the TitleAndIdentityHash companions present on all other folders. This is a difference, not proof of the cause. Do not replay the create, guess missing fields, overwrite the changed version, or target an unnamed folder by appearance. A device-side rename of the positively identified trial folder can test whether Safari supplies those fields.
+
+The earlier manually added link subsequently appeared in the intended folder with the requested title and original identity. A second link to the same address appeared at the top under a different identity. The origin of that second record is unknown. Neither link was created by the runner. A URL match is insufficient to deduplicate or select an edit target.
 
 ## Boundaries of this run
 
