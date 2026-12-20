@@ -405,9 +405,12 @@ class ToastCard(QWidget):
         b = self.button_rect().translated(self._dragged, 0)
         radius = TOKENS["radius"]["control"]
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor(self.c["btn_hover" if self.hot else "btn"]))
+        from .theme import action_pair
+
+        fill, text = action_pair(self.c, "primary", hot=self.hot)
+        p.setBrush(QColor(fill))
         p.drawRoundedRect(b, radius, radius)
-        p.setPen(QColor(self.c["accent_text"]))
+        p.setPen(QColor(text))
         p.setFont(self._detail_font)
         p.drawText(b, Qt.AlignCenter, fit(self.actions[0][0], self._detail_font, MAX_DETAIL // 2))
 

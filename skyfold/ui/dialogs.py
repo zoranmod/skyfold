@@ -348,7 +348,7 @@ class _Dialog(QDialog):
 
     def _glass_sheet(self) -> str:
         from .backdrop import glass_colours
-        from .theme import accent_edges, accent_fill, focus_rules
+        from .theme import action_style, focus_rules
 
         dark = self._dark()
         g = glass_colours(self.c, dark)
@@ -375,9 +375,7 @@ class _Dialog(QDialog):
             # quiet links stay text only (the button layer above would put a box behind them)
             "QPushButton#Link, QPushButton#Link:hover, QPushButton#Link:pressed"
             " { background: transparent; border: none; }"
-            f"QPushButton#Primary {{ background: {accent_fill(self.c['btn'], 0.80)}; {accent_edges(self.c['btn'], 0.85)} }}"
-            f"QPushButton#Primary:hover {{ background: {accent_fill(self.c['btn_hover'], 0.92)};"
-            f" {accent_edges(self.c['btn_hover'], 0.95)} }}"
+            + action_style(self.c, "QPushButton#Primary", "primary")
             # last: the keyboard focus in its solid colours (the see-through edges above tinted it)
             + focus_rules(self.c))
         return sheet
@@ -640,8 +638,6 @@ class MessageDialog(OwnTitleBar, _Dialog):
     def _paint_parts(self) -> None:
         """The parts in the theme's colours. Each carries its own style, so a message looks the same
         over any window and at start-up, before the app has its style sheet."""
-        from .theme import accent_edges, accent_fill
-
         c = self.c
         icon, tone = _KINDS.get(self.kind, _KINDS["info"])
         self.tile.setPixmap(_tile_pixmap(self._icon_name or icon, c[tone], c, max(2.0, self.devicePixelRatioF())))

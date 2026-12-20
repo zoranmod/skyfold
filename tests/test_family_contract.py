@@ -46,3 +46,20 @@ def test_hover_shared_across_surfaces():
         assert render(surface, 0).pixelColor(16, 16).alpha() == 0
         assert render(surface, 1) == expected
     assert expected.pixelColor(16, 16).alpha() == tokens.TOKENS["hover_tile"]["row"]["fill_alpha"]
+
+
+def test_action_contrast_for_all_themes_and_press_states():
+    from PySide6.QtGui import QColor
+
+    from skyfold.ui.theme import action_pair
+
+    def lum(value):
+        channels = QColor(value).getRgbF()[:3]
+        return sum(k * (v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4)
+                   for k, v in zip((.2126, .7152, .0722), channels))
+
+    for c in (tokens.LIGHT, tokens.DARK, tokens.OLED, tokens.STEALTH, tokens.OLED_STEALTH):
+        for role in ("primary", "destructive", "secondary"):
+            for flags in ({}, {"hot": True}, {"down": True}):
+                low, high = sorted(map(lum, action_pair(c, role, **flags)))
+                assert (high + .05) / (low + .05) >= 4.5, (role, flags)

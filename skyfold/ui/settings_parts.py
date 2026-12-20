@@ -388,13 +388,13 @@ class SettingsTabs(QWidget):
             chosen = i == self.current
             if chosen:
                 p.setPen(Qt.NoPen)
-                p.setBrush(QColor(c["btn"]))
+                p.setBrush(QColor(c["fill"]))
                 p.drawRoundedRect(r, radius, radius)
             elif i == self.hover:
                 p.setPen(Qt.NoPen)
                 p.setBrush(QColor(*D.LAYER['black_14']) if light else QColor(*D.LAYER['white_22']))
                 p.drawRoundedRect(r, radius, radius)
-            ink = QColor(c["accent_text"] if chosen else c["text"])
+            ink = QColor(c["fill_text"] if chosen else c["text"])
             # a service's tab carries its colour, as in the tray menu and the panel (the chosen tab keeps
             # its own contrast pair; design review, finding 33)
             from .theme import service_color

@@ -12,7 +12,7 @@ from .dialogs import _Dialog
 from .panel_parts import SoftCard
 from .pills import _ui
 from .settings_parts import IconLabel
-from .theme import focus_rules
+from .theme import action_style, focus_rules
 from .window_chrome import OwnTitleBar
 
 
@@ -93,7 +93,7 @@ class LibraryDialog(OwnTitleBar, _Dialog):
             # over the material, buttons and lists are light layers too (as in Settings)
             + (f"QPushButton, QComboBox {{ background:{g['control']}; border-color:{g['stroke2']}; }}"
                f"QPushButton:hover, QComboBox:hover {{ background:{g['hover']}; }}"
-               f"QPushButton#Primary {{ background:{c['btn']}; border-color:{c['btn']}; }}"
+               + action_style(c, "QPushButton#Primary", "primary")
                # (the keyboard focus after them, in its solid colours: see focus_rules)
                + focus_rules(c) if material else "") +
             "QSplitter, QStackedWidget, QAbstractScrollArea, QAbstractScrollArea > QWidget"

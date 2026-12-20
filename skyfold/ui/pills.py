@@ -54,6 +54,7 @@ def _tokens(c: dict, glass: bool) -> dict:
              "layer2": _qc("paper", .08), "hover": _qc("paper", .09), "stroke": _qc("paper", .07),
              "stroke2": _qc("paper", .12), "shadow1": _qc("shadow", .3), "shadow2": _qc("shadow", .35),
              "text2": _alpha(text, .74), "text3": _alpha(text, .52)}
+    t["palette"] = c
     t["text"] = text
     # the chosen segment: the solid material (dark); on the light one plain white, or it would vanish
     t["chosen"] = QColor(D.INK['paper']) if light else t["solid"]
@@ -210,8 +211,11 @@ class _PillButton(QPushButton):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)  # (the focus ring too, on a pill with no layer under it)
         r = QRectF(self.rect())
-        if self.danger:
-            _round(p, r, QColor(D.INK['close_hot'] if self.underMouse() else D.INK['close']), None, D.SIZE['caption_button_tile_radius'])
+        if self.danger and self.isEnabled():
+            from .theme import action_pair
+
+            fill, danger_ink = action_pair(u["palette"], "destructive", hot=self.underMouse(), down=self.isDown())
+            _round(p, r, QColor(fill), None, D.SIZE["caption_button_tile_radius"])
         elif self.isChecked():  # the chosen view: the solid material, raised a little
             p.setRenderHint(QPainter.Antialiasing)
             p.setPen(Qt.NoPen)
@@ -226,7 +230,7 @@ class _PillButton(QPushButton):
             p.setPen(QPen(u["focus"], 1.5))
             p.setBrush(Qt.NoBrush)
             p.drawRoundedRect(r.adjusted(1, 1, -1, -1), D.RADIUS['control'], D.RADIUS['control'])
-        p.setPen(QColor(D.INK['paper']) if self.danger else _alpha(u["text"], .30) if not self.isEnabled()
+        p.setPen(QColor(danger_ink) if self.danger and self.isEnabled() else _alpha(u["text"], .30) if not self.isEnabled()
                  else u["text"] if self.isChecked() or self.underMouse() else u["text2"])
         p.setFont(self._font())
         p.drawText(self.rect(), Qt.AlignCenter, self.text())

@@ -1194,7 +1194,7 @@ class Flyout(QWidget):
             self.setStyleSheet("")
             return
         from .backdrop import glass_colours
-        from .theme import accent_edges, accent_fill, focus_rules
+        from .theme import action_style, focus_rules
 
         g = glass_colours(self.c, QColor(self.c["bg"]).lightness() < 128)
         self.setStyleSheet(
@@ -1206,20 +1206,9 @@ class Flyout(QWidget):
             f"QFrame#Row {{ qproperty-hoverFill: {g['hover']}; }}"
             f"QFrame#ActRow[link=\"true\"]:hover {{ background: {g['hover']}; }}"
             f"QToolButton#Bar {{ background: {g['control']}; border-color: {g['stroke2']}; }}"
-            # Stop: the same kind of button in red (the same text colour rule as the blue one: white in
-            # Light, dark in Dark and OLED, as on Windows 11), as see-through as the blue one.
-            # Both nearly solid: at 0.68-0.72 the desktop showing through took their text below 4.5:1
-            # in every theme (about 3.3-4.1:1); at 0.9 it stays above that over light and dark desktops.
-            f"QToolButton#Bar[wide=\"true\"] {{ background: {accent_fill(self.c['stop'], 0.9)};"
-            f" {accent_edges(self.c['stop'], 0.95)} }}"
-            f"QToolButton#Bar[wide=\"true\"]:hover {{ background: {accent_fill(self.c['stop_hover'], 0.95)};"
-            f" {accent_edges(self.c['stop_hover'], 1.0)} }}"
-            # the main button: the accent, with just a trace of the blur in it
-            f"QToolButton#Bar[primary=\"true\"] {{ background: {accent_fill(self.c['btn'], 0.9)};"
-            f" {accent_edges(self.c['btn'], 0.95)} }}"
-            f"QToolButton#Bar[primary=\"true\"]:hover {{ background: {accent_fill(self.c['btn_hover'], 0.95)};"
-            f" {accent_edges(self.c['btn_hover'], 1.0)} }}"
-            f"QFrame#Sep {{ background: {g['stroke']}; }}"
+            + action_style(self.c, 'QToolButton#Bar[wide="true"]', "destructive")
+            + action_style(self.c, 'QToolButton#Bar[primary="true"]', "primary")
+            + f"QFrame#Sep {{ background: {g['stroke']}; }}"
             # last: the keyboard focus in its solid colours (the see-through edges above tinted it)
             + focus_rules(self.c))
 
@@ -1368,7 +1357,7 @@ class Flyout(QWidget):
             self.sync_btn.setProperty("wide", quiet)
             self.sync_btn.style().unpolish(self.sync_btn)
             self.sync_btn.style().polish(self.sync_btn)
-        self.sync_btn.setIcon(glyph("stop" if quiet else name, self.c["stop_text"] if quiet else self.c["accent_text"]))
+        self.sync_btn.setIcon(glyph("stop" if quiet else name, self.c["fill_text_on_danger" if quiet else "fill_text"]))
         self.sync_btn.set_glyph("stop" if quiet else name)  # drawn centred with the text, in its colour
         self.sync_btn.setEnabled(True)  # paused: this button is the way to continue
         self._status_line()

@@ -213,6 +213,26 @@ def use_app_theme(c: dict[str, str]) -> str:
     return stylesheet(c)
 
 
+def action_pair(c: dict, role: str, *, hot: bool = False, down: bool = False) -> tuple[str, str]:
+    """Use the same opaque contrast pair on glass, solid backgrounds and painted controls."""
+    actions = D.QT["actions"]
+    background, foreground = actions[role]
+    fill = QColor(c[background])
+    if hot or down:
+        amount = actions["press_black" if down else "hover_white"]
+        target = 0 if down else 255
+        fill.setRgb(*(round(v + (target - v) * amount / 255) for v in fill.getRgb()[:3]))
+    return fill.name(), c[foreground]
+
+
+def action_style(c: dict, selector: str, role: str) -> str:
+    result = []
+    for state in ("", ":hover", ":pressed"):
+        fill, text = action_pair(c, role, hot=state == ":hover", down=state == ":pressed")
+        result.append(f"{selector}{state} {{ background: {fill}; color: {text}; border-color: {fill}; }}")
+    return "\n".join(result)
+
+
 def stylesheet(c: dict[str, str]) -> str:
     """The style sheet for a palette. Pure: a window with its own theme (Notes) changes nothing else."""
     chev = chevron_file(c["muted"])
@@ -256,13 +276,9 @@ QToolButton#Bar:focus {{ border: {D.SPACE['xxs']}px solid {c['focus_ring']}; }}
 QToolButton#Bar::menu-indicator {{ image: none; width: 0; }}
 QToolButton#Bar[primary="true"], QToolButton#Bar[wide="true"] {{ font-size: {D.PT['label']}pt; font-weight: 600;
     padding: 0 {D.SPACE['m']}px; min-width: {D.METRIC['filter']}px; max-width: {D.METRIC['filter']}px; }}
-QToolButton#Bar[primary="true"] {{ background: {accent_fill(c['btn'])}; color: {c['accent_text']}; {accent_edges(c['btn'])} }}
-QToolButton#Bar[wide="true"] {{ color: {c['stop_text']}; background: {accent_fill(c['stop'])}; {accent_edges(c['stop'])} }}
-QToolButton#Bar[wide="true"]:hover {{ background: {accent_fill(c['stop_hover'])}; {accent_edges(c['stop_hover'])} color: {c['stop_text']}; }}
-QToolButton#Bar[wide="true"]:pressed {{ background: {c['stop_pressed']}; color: {c['stop_text']}; }}
+{action_style(c, 'QToolButton#Bar[primary="true"]', 'primary')}
+{action_style(c, 'QToolButton#Bar[wide="true"]', 'destructive')}
 QToolButton#Bar[wide="true"]:focus {{ border: {D.SPACE['xxs']}px solid {c['text']}; }}
-QToolButton#Bar[primary="true"]:hover {{ background: {accent_fill(c['btn_hover'])}; {accent_edges(c['btn_hover'])} color: {c['accent_text']}; }}
-QToolButton#Bar[primary="true"]:pressed {{ background: {c['btn_pressed']}; color: {c['accent_text']}; }}
 QToolButton#Bar[primary="true"]:focus {{ border: {D.SPACE['xxs']}px solid {c['text']}; }}
 QToolButton#Bar[primary="true"]:disabled {{ background: {c['track']}; border-color: {c['track']}; color: {c['disabled']}; }}
 QFrame#FileTile {{ background: transparent; border: none; }}
@@ -326,9 +342,8 @@ QPushButton:hover {{ background: {c['hover']}; }}
 QPushButton:pressed {{ background: {c['surface2']}; color: {c['muted']}; }}
 QPushButton:focus {{ border: {D.SPACE['xxs']}px solid {c['focus_ring']}; }}
 QPushButton:disabled {{ color: {c['disabled']}; background: {c['surface2']}; border-color: {c['border']}; }}
-QPushButton#Primary {{ background: {accent_fill(c['btn'])}; color: {c['accent_text']}; {accent_edges(c['btn'])} font-weight: 600; }}
-QPushButton#Primary:hover {{ background: {accent_fill(c['btn_hover'])}; {accent_edges(c['btn_hover'])} }}
-QPushButton#Primary:pressed {{ background: {c['btn_pressed']}; border-color: {c['btn_pressed']}; color: {c['accent_text']}; }}
+{action_style(c, 'QPushButton#Primary', 'primary')}
+QPushButton#Primary {{ font-weight: 600; }}
 QPushButton#Primary:focus {{ border: {D.SPACE['xxs']}px solid {c['text']}; }}
 QPushButton#Primary:disabled {{ background: {c['track']}; border-color: {c['track']}; color: {c['disabled']}; }}
 QPushButton#Danger {{ color: {c['err_text']}; }}
