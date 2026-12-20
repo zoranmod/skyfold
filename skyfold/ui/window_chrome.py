@@ -21,20 +21,20 @@ from __future__ import annotations
 import ctypes
 
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QFont, QFontDatabase, QFontMetricsF, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QAbstractButton, QHBoxLayout, QSizePolicy, QWidget
 
 from . import tokens as D
 from ..i18n import t
 from .backdrop import native_window
 
-TITLE_HEIGHT = 32  # Windows 11's title bar and caption buttons (46 x 32 at 100 %)
-BUTTON_WIDTH = 46  # (the hit area, as Windows' own: Snap Layouts appear over the maximize button)
-TILE = D.METRIC['caption']  # the lit tile drawn in it under the pointer (Skyshot's glowing tile)
-LIT_BLUE = D.INK['lit']  # Skyshot's lit colour
-LIT_RED = D.INK['danger']  # and its red, for close
-CLOSE_RED = D.INK['close']  # Windows 11's close button under the pointer
-ICON_LEFT, TEXT_LEFT = 19, 46  # in line with the sidebar's icons and names
+TITLE_HEIGHT = D.SIZE["title_bar_height"]
+BUTTON_WIDTH = D.SIZE["caption_button_width"]
+TILE = D.SIZE["caption_button_tile"]
+ICON_LEFT, TEXT_LEFT = D.SIZE["title_icon_left"], D.SIZE["title_text_left"]
+_CAPTION = D.QT["caption"]
+_HOVER = D.TOKENS["hover_tile"]
+_SINGLE = _HOVER["single"]
 
 # Windows' messages and hit-test codes
 WM_NCCALCSIZE = 0x0083
@@ -50,10 +50,6 @@ WM_SYSCOMMAND = 0x0112
 HTCLIENT, HTCAPTION, HTSYSMENU, HTMAXBUTTON = 1, 2, 3, 9
 HTTOP, HTTOPLEFT, HTTOPRIGHT = 12, 13, 14
 WS_CAPTION, WS_THICKFRAME = 0x00C00000, 0x00040000
-
-_GLYPHS = {"min": "", "max": "", "restore": "", "close": ""}
-_ICON_FONTS = D.FONT["icons"]
-
 
 # --- what lies where (plain arithmetic: the same at every scaling) ----------------------------------
 def top_inset(maximized: bool, frame: int) -> int:
@@ -92,18 +88,6 @@ def hit_test(x: int, y: int, width: int, *, strip: int, maximized: bool, title_h
 
 
 # --- the buttons ------------------------------------------------------------------------------------
-def _icon_font() -> QFont | None:
-    """Windows' own icon font for the caption buttons (Windows 11: Segoe Fluent Icons; Windows 10:
-    Segoe MDL2 Assets), or None where neither is there (the signs are then drawn as lines)."""
-    for family in _ICON_FONTS:
-        if QFontDatabase.hasFamily(family):
-            font = QFont(family)
-            font.setPixelSize(D.PX['tiny'])
-            font.setStyleStrategy(QFont.NoFontMerging)
-            return font
-    return None
-
-
 class CaptionButton(QAbstractButton):
     """Minimize, maximize / restore or close: a quiet sign that lights up on Skyshot's glowing tile
     (blue, red for close) under the pointer, in a hit area of Windows 11's size."""
@@ -161,14 +145,11 @@ class CaptionButton(QAbstractButton):
         super().leaveEvent(e)
 
     def _lit(self) -> tuple[QColor, QColor, QColor, float]:
-        """Skyshot's lit tile for this button: (colour, edge, sign on it, fill strength). Blue for
-        minimize and maximize, red for close (what ends); a light theme takes less of the colour and
-        draws the sign deep blue / deep red, the dark ones white (Sky design: one glowing tile)."""
-        danger = self.kind == "close"
-        colour = QColor(LIT_RED if danger else LIT_BLUE)
-        if not self._dark():
-            return colour, QColor(colour), QColor(D.INK['light_close'] if danger else D.INK['light_sign']), 0.7
-        return colour, QColor(D.INK['danger_edge'] if danger else D.INK['lit_edge']), QColor(D.INK['paper']), 1.0
+        """Resolve all three colours together, including neutral Stealth controls."""
+        role = _CAPTION["close" if self.kind == "close" else "ordinary"]
+        palette = self.c or D.DARK
+        return (QColor(palette[role]), QColor(palette[role + "_edge"]), QColor(palette[role + "_ink"]),
+                1.0 if self._dark() else _HOVER["fill_scale_light"])
 
     def _dark(self) -> bool:
         return QColor(self.c.get("bg", D.INK['dark_base'])).lightness() < 128
@@ -196,17 +177,18 @@ class CaptionButton(QAbstractButton):
             colour, edge, _sign, k = self._lit()
             path = QPainterPath()
             path.addRoundedRect(tile, D.SIZE['caption_button_tile_radius'], D.SIZE['caption_button_tile_radius'])
-            for width, alpha in ((10, 6), (6, 11), (3, 20)):
+            for width, alpha in _SINGLE["glow"]:
                 glow = QColor(colour)
                 glow.setAlpha(alpha)
                 p.strokePath(path, QPen(glow, width))
             fill = QColor(colour)
-            fill.setAlpha(round((90 if self.pressed() else 110) * k))
+            fill.setAlpha(round((_CAPTION["pressed_alpha"] if self.pressed() else _SINGLE["fill_alpha"]) * k))
             p.fillPath(path, fill)
-            edge.setAlpha(150)
+            edge.setAlpha(_SINGLE["edge_alpha"])
             p.setPen(QPen(edge, 1))
             p.setBrush(Qt.NoBrush)
-            p.drawRoundedRect(tile.adjusted(0.5, 0.5, -0.5, -0.5), 6.5, 6.5)
+            radius = D.SIZE["caption_button_tile_radius"] - 0.5
+            p.drawRoundedRect(tile.adjusted(0.5, 0.5, -0.5, -0.5), radius, radius)
         if self.hasFocus() and self._keyboard:  # (reached with Tab only: the app's focus ring)
             p.setPen(QPen(QColor(self.c.get("focus_ring", D.INK['paper'])), 1.5))
             p.setBrush(Qt.NoBrush)
@@ -217,7 +199,7 @@ class CaptionButton(QAbstractButton):
     def _draw_sign(self, p: QPainter, colour: QColor) -> None:
         """The sign in the app's own line style (round ends, as the app's icons), 10 px."""
         p.setRenderHint(QPainter.Antialiasing)
-        p.setPen(QPen(colour, 1.3, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        p.setPen(QPen(colour, _CAPTION["stroke"], Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
         p.setBrush(Qt.NoBrush)
         cx, cy = self.width() // 2, self.height() // 2
         box = QRectF(cx - 5 + 0.5, cy - 5 + 0.5, 9, 9)

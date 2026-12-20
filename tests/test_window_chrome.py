@@ -375,7 +375,7 @@ def test_caption_buttons_light_up_as_skyshots(name, palette, shown):
     light = name == "light"
     close.setAttribute(Qt.WA_UnderMouse, True)
     layer, sign = close.colours()
-    assert layer == QColor(wc.LIT_RED) and sign == QColor("#b3261e" if light else "#ffffff")
+    assert layer == QColor(palette["danger"]) and sign == QColor("#b3261e" if light else "#ffffff")
     image = close.grab().toImage()
     mid = image.pixelColor(image.width() // 2 - 6, image.height() // 2 - 6)
     corner = image.pixelColor(1, 0)  # (outside the tile: the window shows, not a red button)
@@ -383,20 +383,17 @@ def test_caption_buttons_light_up_as_skyshots(name, palette, shown):
     close.setAttribute(Qt.WA_UnderMouse, False)
     least.setAttribute(Qt.WA_UnderMouse, True)
     layer, sign = least.colours()
-    assert layer == QColor(wc.LIT_BLUE) and sign == QColor("#0d5be0" if light else "#ffffff")
+    assert layer == QColor(palette["lit"]) and sign == QColor(palette["lit_ink"])
     least.setAttribute(Qt.WA_UnderMouse, False)
 
 
-def test_the_signs_are_drawn_with_and_without_windows_icon_font(shown, monkeypatch):
+def test_the_signs_are_drawn_without_any_icon_font(shown):
     w = shown("notes", theme.LIGHT)
-    for font in (None, "real"):
-        if font is None:
-            monkeypatch.setattr(wc, "_icon_font", lambda: None)  # (as on a system without the font)
-        else:
-            monkeypatch.undo()
+    assert not hasattr(wc, "_icon_font")
+    for font in (theme.LIGHT, theme.OLED):
         for kind in ("min", "max", "restore", "close"):
             button = wc.CaptionButton(kind, w)
-            button.apply_palette(theme.LIGHT)
+            button.apply_palette(font)
             button.setAttribute(Qt.WA_UnderMouse, False)
             image = QImage(46, 32, QImage.Format_ARGB32)
             image.fill(0)
