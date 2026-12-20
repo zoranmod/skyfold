@@ -10,7 +10,8 @@ import json
 import zlib
 from dataclasses import dataclass
 
-from .probe import Halt
+from .probe import TOP, Halt
+from .readers import bm
 from .transport import FOLDER, LINK, _index, _same
 
 
@@ -110,6 +111,36 @@ def _describe(row):
     if not row["recordChangeTag"].strip() or type(fields) is not dict or not fields:
         raise Halt("Incomplete record.")
     return {key: _shape(key, field) for key, field in fields.items()}
+
+
+def check_new_top_folder(before: list, after: list, expected: str) -> Change:
+    """Observe a manually created empty folder, never grant ownership of it.
+
+    A single new folder can be a temporary name or under a protected parent.
+    The rendered tree alone is insufficient: orphans also appear at its top.
+    """
+    result = observe(before, after)
+    if result.kind != "created" or result.record_type != FOLDER or not expected.strip():
+        raise Halt("Expected one new folder.")
+    old, new = _index(before), _index(after)
+    key, = new.keys() - old.keys()
+    fields = new[key]["fields"]
+    if (dict(result.changed).get("ParentFolder") != "REFERENCE/NONE/Bookmarks"
+            or fields["ParentFolder"]["value"]["recordName"] != TOP):
+        raise Halt("Unexpected parent.")
+    if bm._text(fields.get("Title")) != expected:
+        raise Halt("Unexpected title.")
+    try:
+        has_children = any(
+            row.get("fields", {}).get("ParentFolder", {}).get("value", {}).get("recordName") == key
+            for row in before if not row.get("deleted")
+        )
+        matches = [item for item in bm.build(after) if item.is_folder and item.title == expected]
+    except Exception:
+        raise Halt("Incomplete folder tree.") from None
+    if has_children or len(matches) != 1 or matches[0].name != key or matches[0].children:
+        raise Halt("Expected a unique empty folder at the top.")
+    return result
 
 
 def observe(before: list, after: list) -> Change:

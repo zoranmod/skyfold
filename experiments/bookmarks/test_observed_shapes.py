@@ -5,8 +5,8 @@ from copy import deepcopy
 
 import pytest
 
-from .observe import observe
-from .probe import Halt, encoded
+from .observe import check_new_top_folder, observe
+from .probe import TOP, Halt, encoded
 from .transport import FOLDER, LINK, _position
 
 
@@ -57,6 +57,27 @@ def test_observed_shape_redacts_every_value(kind):
     after["modified"]["timestamp"] += 10
     result = observe([row], [after])
     assert result.tag_changed and result.changed == (("Title", "ENCRYPTED_BYTES/base64/UTF-8"),)
+
+
+def test_one_new_folder_is_not_necessarily_the_requested_folder():
+    row = _sample(FOLDER)
+    parent = row["fields"]["ParentFolder"]["value"]
+    # A missing parent also appears at the top of the exported tree.
+    with pytest.raises(Halt, match="Unexpected parent"):
+        check_new_top_folder([], [row], "Sample text")
+    parent["recordName"] = TOP
+    with pytest.raises(Halt, match="Unexpected title"):
+        check_new_top_folder([], [row], "Different")
+    duplicate = dict(row, recordName="sample-other")
+    with pytest.raises(Halt, match="unique"):
+        check_new_top_folder([duplicate], [row, duplicate], "Sample text")
+    # An existing orphan hidden from the export would silently become its child.
+    hidden = deepcopy(duplicate)
+    hidden["fields"]["IsTabGroup"]["value"] = 1
+    hidden["fields"]["ParentFolder"]["value"]["recordName"] = row["recordName"]
+    with pytest.raises(Halt, match="empty"):
+        check_new_top_folder([hidden], [row, hidden], "Sample text")
+    assert check_new_top_folder([], [row], "Sample text").kind == "created"
 
 
 def test_empty_position_in_folder_does_not_invent_an_order():

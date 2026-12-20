@@ -19,6 +19,12 @@ Two full private `changes/zone` reads matched by identity and contents. The read
 
 Apple documents [CloudKit modify operations](https://developer.apple.com/library/archive/documentation/DataManagement/Conceptual/CloudKitWebServicesReference/ModifyRecords.html) and [version tags](https://developer.apple.com/documentation/cloudkit/ckrecord/recordchangetag). Neither establishes Safari-specific write permissions or schema. A changed parent tag can matter, so any unexpected secondary change requires a stop.
 
+### Supervised folder observation
+
+After a Mac-side creation, repeated reads showed one additional empty BookmarkList with a populated Position, a version tag and the folder field groups above. All earlier records were unchanged. The new folder initially had a default name and a reference to Favorites. The requested top-level name and parent were **not** established by that delta. The timing alone does not identify a user action. No CloudKit mutation was sent.
+
+Use `check_new_top_folder` against the pre-creation snapshot to verify the raw parent as well as the displayed title and location. The export can also put an item with an absent parent at the top. Compare subsequent snapshots separately with `observe` to distinguish a rename on the same identity from another new item. Neither result grants permission to write to the observed folder.
+
 ## Boundaries of this run
 
 The owner authorized the main account for a supervised test. Stop all Skyfold copies before a session read. Validate the existing saved session only. No fallback login. Keep the verified raw and HTML backup private, outside the repository. Recheck it against a fresh complete snapshot immediately before writing and create a fresh backup if the snapshot changed.
