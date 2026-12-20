@@ -158,5 +158,6 @@ const tree = [
   await button.click();
   assert.strictEqual(button.disabled, false);
   assert.match(status.last.textContent, /try again/);
+  await require("./extension_organizer.js")();
   console.log("extension sync: ok");
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -1323,6 +1323,12 @@ class SettingsDialog(_Dialog):
         self._build_notes()
         self._build_bookmarks()
         self._build_about()
+        # General is a second view of the same controls. All changes (including a cancelled
+        # folder choice) go through the service page's validation and rollback, exactly once.
+        for key, toggle in self.service_switches.items():
+            service = getattr(self, key + "_on")
+            toggle.toggled.connect(service.setChecked)
+            service.toggled.connect(toggle.setChecked)
         self._connect_changes()
         self._remember_shown()
         self._tab_changed(0)
@@ -1419,9 +1425,10 @@ class SettingsDialog(_Dialog):
             return
         avail = screen.availableGeometry()
         frame = self.frameGeometry()
-        over = frame.bottom() - (avail.bottom() - self._inset())
-        if over > 0:
-            self.move(self.x(), max(avail.top() + self._inset(), self.y() - over))
+        over = max(0, frame.bottom() - (avail.bottom() - self._inset()))
+        y = max(avail.top() + self._inset(), self.y() - over)
+        if y != self.y():
+            self.move(self.x(), y)
 
     def showEvent_place(self) -> None:
         """Opened: within the screen's work area (its height may already be the tab's)."""
@@ -1742,6 +1749,17 @@ class SettingsDialog(_Dialog):
             v.addWidget(bar)
             lay.addWidget(card)
 
+        services = self._group(lay, t("Optional services"))
+        self.service_switches = {}
+        for key, name, detail in (
+                ("drive", t("iCloud Drive"), t("Sync files in both directions.")),
+                ("notes", t("Notes"), t("Read notes from iCloud on this PC.")),
+                ("bookmarks", t("Bookmarks"), t("Copy Safari bookmarks to this PC."))):
+            toggle = self._switch(getattr(self.s, key + "_enabled"))
+            self.service_switches[key] = toggle
+            self._setting(services, None, name, detail, toggle)
+        self._info(services, (t("Disabled services disappear from the panel and tray menu. Local files stay in place."),))
+
         sync = self._group(lay, t("Syncing"))
         self.poll = Combo()
         for m in POLL_PRESETS:
@@ -1968,8 +1986,9 @@ class SettingsDialog(_Dialog):
         info = self._group(lay, t("Good to know"))
         self._info(info, (t("Imported bookmarks stay as they are. Importing again can add duplicates. "
                             "Save personal bookmarks before removing old copies."),
-                          t("The Edge extension for portable Skyfold replaces the contents of "
-                            "“Safari Bookmarks”. Keep personal links outside it."),
+                          t("The extension replaces the contents of “Safari Bookmarks”. Keep personal links outside it."),
+                          t("To compare folders in portable Skyfold, choose “Manage a folder in Skyfold” "
+                            "in the extension. Then open Bookmarks in the panel."),
                           t("Deleted bookmarks, tab groups and the Reading List are left out.")))
         lay.addStretch(1)  # (the folder stays usable while Bookmarks is off)
 
@@ -2403,6 +2422,13 @@ class SettingsDialog(_Dialog):
         if self.bookmarks_on.isChecked():
             if error := bookmarks_folder_error(self.bookmarks_dir.text().strip()):
                 warn(self, t("Safari bookmarks"), error)
+                return False
+        elif self.s.bookmarks_enabled:
+            if ask(self, t("Bookmarks"),
+                   t("Skyfold disconnects browser profiles and clears saved versions, undo history, "
+                     "rules and queued changes. Browser bookmarks and exported files stay in place."),
+                   heading=t("Turn off Bookmarks?"), yes=t("Turn off"), no=t("Cancel"),
+                   danger=True, icon="bookmark") != QMessageBox.Yes:
                 return False
         new_dir = self.dir.text().strip()
         changed = self._check_folder(new_dir, self.s.photos_dir, t("Photos folder"))

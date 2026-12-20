@@ -863,7 +863,7 @@ class Flyout(QWidget):
     setup = Signal()
     findMy = Signal()
     allActivity = Signal()  # the Activity window: the whole history with its numbers
-    serviceClicked = Signal(str)  # "photos" | "drive" | "notes"
+    serviceClicked = Signal(str)  # "photos" | "drive" | "notes" | "bookmarks"
     folderClicked = Signal(str)  # the folder of "photos" | "drive" | "notes"
     openUpdate = Signal()
 
@@ -1066,20 +1066,21 @@ class Flyout(QWidget):
         sl.setSpacing(0)
         self.row_photos = ServiceRow("photo", t("Photos"), palette)
         self.row_drive = ServiceRow("folder", t("iCloud Drive"), palette)
-        self.row_photos.clicked.connect(lambda: self.serviceClicked.emit("photos"))
-        self.row_drive.clicked.connect(lambda: self.serviceClicked.emit("drive"))
         self.row_notes = ServiceRow("note", t("Notes"), palette)
-        for row in (self.row_photos, self.row_drive, self.row_notes):
+        self.row_bookmarks = ServiceRow("bookmark", t("Bookmarks"), palette)
+        self._services = {"photos": self.row_photos, "drive": self.row_drive,
+                          "notes": self.row_notes, "bookmarks": self.row_bookmarks}
+        self._service_lines = {}
+        for name, row in self._services.items():
             row.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Minimum)  # never squeezed below their text
-        self.row_notes.clicked.connect(lambda: self.serviceClicked.emit("notes"))
-        for i, row in enumerate((self.row_photos, self.row_drive, self.row_notes)):
-            if i:
+            row.clicked.connect(lambda _checked=False, key=name: self.serviceClicked.emit(key))
+            if name != "photos":
                 sep = QFrame()
                 sep.setObjectName("Sep")
-                inset = QHBoxLayout()  # the line runs the card's full width (1.1 design)
-                inset.setContentsMargins(0, 0, 0, 0)
-                inset.addWidget(sep)
-                sl.addLayout(inset)
+                self._service_lines[name] = sep
+                sl.addWidget(sep)
+                sep.hide()
+                row.hide()
             sl.addWidget(row)
         root.addWidget(services)
 
@@ -1262,9 +1263,8 @@ class Flyout(QWidget):
         self.set_state(self.state, self.state_text)  # (redrawn as it was, progress description included)
         for w in self._activity_rows():
             w.apply_palette(palette)
-        self.row_photos.apply_palette(palette)
-        self.row_drive.apply_palette(palette)
-        self.row_notes.apply_palette(palette)
+        for row in self._services.values():
+            row.apply_palette(palette)
 
     # state updates -------------------------------------------------------------
     def _on_sync_clicked(self) -> None:
@@ -1490,6 +1490,14 @@ class Flyout(QWidget):
 
     def set_stats(self, stats: dict) -> None:
         self._stats = stats
+        layout_changed = False
+        for name, line in self._service_lines.items():
+            enabled = bool(stats.get(name + "_enabled"))
+            row = self._services[name]
+            if row.isHidden() == enabled:
+                line.setVisible(enabled)
+                row.setVisible(enabled)
+                layout_changed = True
         st = stats.get("storage")
         if st and st.get("total"):
             used, total = st["used"], st["total"]
@@ -1510,8 +1518,17 @@ class Flyout(QWidget):
             times.append(stats.get("drive_last_sync"))
         if stats.get("notes_enabled"):
             times.append(stats.get("notes_last_sync"))
+        if stats.get("bookmarks_enabled"):
+            times.append(stats.get("bookmarks_last_sync"))
         self._last_sync_ts = max((x for x in times if x), default=None, key=_iso_key)
         self.refresh_times()
+        if layout_changed:
+            # A closed panel can be opened immediately after a Settings change. Recompute both
+            # layout hints now, before show_at reserves activity space for the old number of rows.
+            self.services_card.layout().activate()
+            self._body.layout().invalidate()
+            if self.isVisible():
+                self._size_list()
 
     def set_error_areas(self, areas: list) -> None:
         """The services the error shown belongs to; [] = the whole app (every row is marked)."""
@@ -1561,7 +1578,7 @@ class Flyout(QWidget):
                 detail, shorter = waiting, ""
             self.row_drive.set(detail, self._row_state("drive"), checked(when), short(when), shorter)
         else:
-            self.row_drive.set(t("Off · click to turn on"), None)
+            self.row_drive.set("", None)
         if s.get("notes_enabled"):
             when = s.get("notes_last_sync")
             detail = t("{n} notes", n=n(s.get("notes_count", 0)))
@@ -1571,7 +1588,14 @@ class Flyout(QWidget):
                 detail = waiting
             self.row_notes.set(detail, self._row_state("notes"), checked(when), short(when))
         else:
-            self.row_notes.set(t("Off · click to turn on"), None)
+            self.row_notes.set("", None)
+        if s.get("bookmarks_enabled"):
+            when = s.get("bookmarks_last_sync")
+            detail = (t("Safari · {n}", n=n(s.get("bookmarks_count", 0))) if when
+                      else waiting or t("first read pending"))
+            self.row_bookmarks.set(detail, self._row_state("bookmarks"), checked(when), short(when))
+        else:
+            self.row_bookmarks.set("", None)
 
     def _footer_time(self) -> None:
         """Beside the main button: when Skyfold last checked, or, while syncing, when this pass began."""

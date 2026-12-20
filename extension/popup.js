@@ -41,7 +41,7 @@ function localise() {
        t("syncNowLabel", "Sync now"));
 }
 
-function addTime(label, iso) {
+function addTime(label, iso, target = panel) {
   const row = document.createElement("div");
   row.className = "row";
   const name = document.createElement("span");
@@ -57,7 +57,7 @@ function addTime(label, iso) {
     value.textContent = iso ? t("timeUnavailable", "Unavailable") : t("timeNever", "Never");
   }
   row.append(name, value);
-  panel.append(row);
+  target.append(row);
 }
 
 function show(st) {
@@ -107,4 +107,132 @@ btn.addEventListener("click", async () => {
 });
 
 localise();
-loadStatus();
+if (typeof document.querySelectorAll === "function") initOrganizer();
+else loadStatus();
+
+
+function initOrganizer() {
+  const el = id => document.getElementById(id);
+  const notice = el("notice");
+  let current, busy = false, folders = [], consentRequired = false;
+
+  function page(name) {
+    for (const id of ["picker", "mirror", "link", "off", "confirm"]) el(id).hidden = id !== name;
+    el("setup").hidden = name !== "mirror" && name !== "off";
+    const mirror = name === "mirror";
+    el("badge").hidden = !mirror;
+    document.title = el("heading").textContent = mirror ? t("popupTitle") : t("organizer");
+    el("direction").textContent = mirror ? t("route") : t("organizerRoute");
+    notice.textContent = "";
+  }
+
+  async function render() {
+    const st = await b.storage.local.get(["organizer", "organizerStatus", "mirrorPaused"]);
+    current = st.organizer;
+    if (!current) {
+      page(st.mirrorPaused ? "off" : "mirror");
+      if (!st.mirrorPaused) await loadStatus();
+      return;
+    }
+    page("link");
+    el("profile-name").textContent = current.browser + " · " + current.label;
+    el("scope-name").textContent = "";
+    // Only resolve the linked folder, never build a picker on popup open.
+    try {
+      if (current.root === "@all") el("scope-name").textContent = t("allFolders");
+      else {
+        const [n] = await b.bookmarks.get(current.root);
+        if (String(n.dateAdded ?? "") === current.stamp) el("scope-name").textContent = n.title;
+      }
+    } catch { /* Removed or temporarily unavailable. Check now will revalidate. */ }
+    const summary = el("summary"), status = st.organizerStatus;
+    summary.textContent = "";
+    if (status?.error) notice.textContent = t(status.error);
+    else if (Number.isSafeInteger(status?.count)) {
+      summary.textContent = t(status.count === 1 ? "countOne" : "countMany", "", status.count.toLocaleString());
+      addTime(t("folderChecked"), status.checked, summary);
+    } else summary.textContent = t("checking");
+  }
+
+  async function run(msg) {
+    if (busy) return;
+    busy = true;
+    for (const button of document.querySelectorAll("button")) button.disabled = true;
+    notice.textContent = "";
+    el("refresh").textContent = t("checking");
+    try {
+      const response = await b.runtime.sendMessage(msg);
+      if (!response?.ok && msg.cmd === "connect" && !(await b.storage.local.get(["organizer"])).organizer) {
+        // Keep form values when pairing failed before creating a connection.
+        notice.textContent = response?.error || t("checkSkyfold");
+        return;
+      }
+      await render();
+      if (response?.detached === false) notice.textContent = t("localOnly");
+      if (!response?.ok && !notice.textContent) notice.textContent = response?.error || t("errorUpdate");
+    } catch {
+      notice.textContent = t("errorReach");
+    } finally {
+      busy = false;
+      el("refresh").textContent = t("syncFolder");
+      for (const button of document.querySelectorAll("button")) button.disabled = false;
+    }
+  }
+
+  function showCurrent() {
+    render().catch(() => { notice.textContent = t("errorStatus"); });
+  }
+  const products = el("browser-name");
+  products.add(new Option(t("chooseBrowser"), ""));
+  for (const name of Organizer.browsers) products.add(new Option(name, name));
+  const ua = navigator.userAgent;
+  if (/Firefox\//.test(ua)) products.value = "Firefox";
+  else if (/Edg\//.test(ua)) products.value = "Edge";
+  else if (/OPR\//.test(ua)) products.value = "Opera";
+  el("folders").onchange = () => {
+    const all = el("folders").value === "@all";
+    el("wide").hidden = !all;
+    el("whole").required = all;
+    el("whole").checked = false;
+  };
+  // Chromium browsers often share the same UA. Ask rather than guess.
+  el("setup").onclick = async () => {
+    if (busy) return;
+    busy = true;
+    page("picker");
+    const picker = el("folders");
+    picker.replaceChildren(new Option(t("choose"), ""));
+    picker.onchange();
+    el("connect").disabled = true;
+    try {
+      const { folderId } = await b.storage.local.get(["folderId"]);
+      consentRequired = !(await Organizer.canShare(b));
+      folders = Organizer.choices(await b.bookmarks.getTree(), folderId);
+      if (el("picker").hidden) return;
+      const list = document.createDocumentFragment();
+      for (const row of folders) list.append(new Option(row.id === "@all" ? t("allFolders") : row.name, row.id));
+      picker.append(list);
+      if (!folders.length) notice.textContent = t("chooseFolder");
+      else el("connect").disabled = false;
+    } catch {
+      notice.textContent = t("errorStatus");
+    } finally { busy = false; }
+  };
+  el("picker").onsubmit = async e => {
+    e.preventDefault();
+    const row = folders.find(n => n.id === el("folders").value);
+    if (!row || busy || (row.id === "@all" && !el("whole").checked)) return;
+    const form = { browser: products.value, label: el("label").value.trim(), root: row.id, stamp: row.stamp };
+    if (consentRequired) {
+      const granted = await b.permissions.request({ data_collection: ["bookmarksInfo"] }).catch(() => false);
+      if (!granted) { notice.textContent = t("allowSharing"); return; }
+    }
+    if (!el("picker").hidden) run({ cmd: "connect", form });
+  };
+  el("unlink").onclick = () => page("confirm");
+  el("back").onclick = el("cancel").onclick = showCurrent;
+  el("disconnect").onclick = () => run({ cmd: "disconnect", profile: current.profile });
+  el("refresh").onclick = () => run({ cmd: "sync-now" });
+  el("resume").onclick = () => run({ cmd: "resume-mirror" });
+  showCurrent();
+}

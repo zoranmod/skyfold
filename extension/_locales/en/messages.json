@@ -1,4 +1,13 @@
 {
+  "allFolders": {
+    "message": "All personal folders"
+  },
+  "confirmAll": {
+    "message": "Allow Skyfold to read and edit web bookmarks in all supported personal folders in this profile."
+  },
+  "allowSharing": {
+    "message": "To connect this folder, allow bookmark sharing in the extension’s Permissions and Data settings."
+  },
   "popupTitle": {
     "message": "Safari Bookmarks",
     "description": "Popup heading"
@@ -109,5 +118,101 @@
   },
   "errorGeneric": {
     "message": "Couldn't update Safari bookmarks. Please try again."
+  },
+  "extensionDescription": {
+    "message": "Copy Safari bookmarks to this browser or manage one browser folder using Skyfold for Windows."
+  },
+  "openSetup": {
+    "message": "Manage a folder in Skyfold"
+  },
+  "organizer": {
+    "message": "Bookmarks"
+  },
+  "organizerRoute": {
+    "message": "This browser ↔ Skyfold on this PC"
+  },
+  "chooseScope": {
+    "message": "Choose a folder"
+  },
+  "intro": {
+    "message": "Skyfold can read and change web bookmarks in the chosen folder and its subfolders. Your Safari copy will pause."
+  },
+  "browserName": {
+    "message": "Browser"
+  },
+  "profileName": {
+    "message": "Profile name"
+  },
+  "folderName": {
+    "message": "Folder"
+  },
+  "choose": {
+    "message": "Choose…"
+  },
+  "chooseBrowser": {
+    "message": "Choose your browser"
+  },
+  "chooseFolder": {
+    "message": "Create a folder in your browser first, then try again."
+  },
+  "linkScope": {
+    "message": "Connect folder"
+  },
+  "cancel": {
+    "message": "Cancel"
+  },
+  "resumeMirror": {
+    "message": "Resume Safari copy"
+  },
+  "paused": {
+    "message": "Safari copy paused"
+  },
+  "pauseInfo": {
+    "message": "No folder is connected. Resuming can replace everything inside “Safari Bookmarks”."
+  },
+  "mirrorNote": {
+    "message": "The Safari copy is paused. Changes here never go back to Safari."
+  },
+  "changeNote": {
+    "message": "Review changes in Skyfold. Your browser may sync edits to other devices."
+  },
+  "connectNote": {
+    "message": "The portable app on this PC receives folder names, web addresses and titles and keeps local backups. Browser sync may copy edits to other devices."
+  },
+  "stopSharing": {
+    "message": "Disconnect folder"
+  },
+  "disconnectNote": {
+    "message": "Disconnecting stops updates. Browser bookmarks stay in place."
+  },
+  "localOnly": {
+    "message": "Disconnected here. Skyfold could not be reached. Check saved data there before reconnecting."
+  },
+  "accountMismatch": {
+    "message": "The Skyfold account has changed. Disconnect and check the account before reconnecting."
+  },
+  "changedFolder": {
+    "message": "The folder or a bookmark changed. Check the folder and review changes in Skyfold."
+  },
+  "folderUnsupported": {
+    "message": "This folder can’t be shared. Choose a different folder."
+  },
+  "folderTooLarge": {
+    "message": "This folder is too large. Choose a smaller one."
+  },
+  "checkSkyfold": {
+    "message": "Open the latest portable Skyfold, sign in and enable Bookmarks in Settings. Then try again."
+  },
+  "checkResult": {
+    "message": "A change could not be verified. Review it in Skyfold before trying again."
+  },
+  "confirmDisconnect": {
+    "message": "Disconnect"
+  },
+  "syncFolder": {
+    "message": "Check now"
+  },
+  "checking": {
+    "message": "Checking…"
   }
 }

@@ -1,11 +1,9 @@
-/* Skyfold – Safari Bookmarks (Firefox, Chrome, Edge).
- *
- * Keeps one folder, "Safari Bookmarks", the same as your Safari bookmarks in iCloud. The bookmarks come
- * from the Skyfold app on this PC (native messaging host "com.skyfold.bookmarks"), which reads them from
- * iCloud. One-way: the folder is rebuilt from Safari whenever Safari's bookmarks change, so edits made
- * inside it are replaced. Nothing outside that folder is ever touched, and nothing goes back to iCloud.
- */
+/* The default one-way mode mirrors Safari into one dedicated folder. The
+ * optional organizer pauses that mirror and links one folder to Skyfold. */
 "use strict";
+
+if (typeof importScripts === "function") importScripts("organizer.js");
+const bridge = typeof module === "undefined" ? Organizer : require("./organizer.js");
 
 const HOST = "com.skyfold.bookmarks";
 const FOLDER = "Safari Bookmarks";
@@ -118,70 +116,139 @@ function explain(err) {
   return message("errorGeneric");
 }
 
-let running = null;
-
-async function syncOnce(b = api()) {
-  if (running) return running;  // one at a time
-  running = (async () => {
-    const res = await b.runtime.sendNativeMessage(HOST, { cmd: "bookmarks" });
-    if (!res || !res.ok) throw new Error((res && res.error) || "no answer from Skyfold");
-    const tree = checkedTree(res.tree);
-    const hash = hashOf(tree);
-    const st = await b.storage.local.get(["folderId", "hash"]);
-    const folder = await ourFolder(b, st.folderId);
-    let changed = false;
-    if (folder.id !== st.folderId || st.hash !== hash) {
-      // Record the folder before creating any links. An interrupted first import must reuse it.
-      // A null hash also forces a clean retry if the service worker stops during replacement.
-      try {
-        await b.storage.local.set({ folderId: folder.id, hash: null });
-      } catch (e) {
-        if (folder.id !== st.folderId) await b.bookmarks.remove(folder.id);  // only if still empty
-        throw e;
-      }
-      const previous = new Set((await b.bookmarks.getChildren(folder.id)).map((k) => k.id));
-      const created = new Set();
-      try {
-        await addAll(b, folder.id, tree, created);
-      } catch (e) {
-        await removeChildren(b, folder.id, created);
-        throw e;
-      }
-      await removeChildren(b, folder.id, previous);
-      changed = true;
+async function mirrorOnce(b) {
+  const res = await b.runtime.sendNativeMessage(HOST, { cmd: "bookmarks" });
+  if (!res || !res.ok) throw new Error((res && res.error) || "no answer from Skyfold");
+  const tree = checkedTree(res.tree);
+  const hash = hashOf(tree);
+  const st = await b.storage.local.get(["folderId", "hash"]);
+  const folder = await ourFolder(b, st.folderId);
+  let changed = false;
+  if (folder.id !== st.folderId || st.hash !== hash) {
+    // Record the folder before creating any links. An interrupted first import must reuse it.
+    // A null hash also forces a clean retry if the service worker stops during replacement.
+    try {
+      await b.storage.local.set({ folderId: folder.id, hash: null });
+    } catch (e) {
+      if (folder.id !== st.folderId) await b.bookmarks.remove(folder.id);  // only if still empty
+      throw e;
     }
-    const status = { folderId: folder.id, hash, updated: res.updated || null, count: count(tree),
-                     checked: new Date().toISOString(), error: null };
-    await b.storage.local.set(status);
-    return { changed, ...status };
-  })();
+    const previous = new Set((await b.bookmarks.getChildren(folder.id)).map((k) => k.id));
+    const created = new Set();
+    try {
+      await addAll(b, folder.id, tree, created);
+    } catch (e) {
+      await removeChildren(b, folder.id, created);
+      throw e;
+    }
+    await removeChildren(b, folder.id, previous);
+    changed = true;
+  }
+  const status = { folderId: folder.id, hash, updated: res.updated || null, count: count(tree),
+                   checked: new Date().toISOString(), error: null };
+  await b.storage.local.set(status);
+  return { changed, ...status };
+}
+
+// Serialize configuration with sync. A previous import must finish before the
+// picker can authorize a new scope. An alarm cannot re-enable the old mirror.
+let queue = Promise.resolve();
+let running = null;
+let active;
+function exclusive(job) {
+  const result = queue.then(job);
+  queue = result.catch(() => {});
+  return result;
+}
+
+async function runSync(b) {
+  const st = await b.storage.local.get(["organizer", "folderId", "mirrorPaused"]);
+  active = st.organizer != null;
+  if (active) {
+    try {
+      return await bridge.sync(b, st.organizer, st.folderId);
+    } catch (e) {
+      const error = e instanceof bridge.Stop ? e.key : "changedFolder";
+      await b.storage.local.set({ organizerStatus: { error, checked: new Date().toISOString() } });
+      throw e;
+    }
+  }
+  if (st.mirrorPaused) return { paused: true };
   try {
-    return await running;
+    return await mirrorOnce(b);
   } catch (e) {
     await b.storage.local.set({ error: explain(e), checked: new Date().toISOString() });
     throw e;
-  } finally {
-    running = null;
   }
+}
+
+function syncOnce(b = api()) {
+  if (!running) running = exclusive(() => runSync(b)).finally(() => { running = null; });
+  return running;
+}
+
+async function schedule(b) {
+  const { organizer } = await b.storage.local.get(["organizer"]);
+  active = organizer != null;
+  await b.alarms.create("skyfold-sync", { periodInMinutes: active ? 1 : EVERY_MINUTES });
+}
+
+function configure(b, msg) {
+  return exclusive(async () => {
+    const { organizer, folderId, mirrorPaused } = await b.storage.local.get(["organizer", "folderId", "mirrorPaused"]);
+    if (msg.cmd === "connect") {
+      if (organizer != null) throw new bridge.Stop("stale");
+      await bridge.connect(b, msg.form, folderId);
+    } else if (msg.cmd === "disconnect") {
+      if (!organizer || organizer.profile !== msg.profile) throw new bridge.Stop("stale");
+      const result = await bridge.disconnect(b, organizer);
+      await schedule(b);
+      return result;
+    } else if (msg.cmd === "resume-mirror") {
+      if (organizer != null || !mirrorPaused) throw new bridge.Stop("stale");
+      await b.storage.local.set({ mirrorPaused: false });
+    } else throw new bridge.Stop("invalid");
+    await schedule(b);
+    return runSync(b);
+  });
 }
 
 function start() {
   const b = api();
-  b.alarms.create("skyfold-sync", { periodInMinutes: EVERY_MINUTES });
-  syncOnce(b).catch(() => {});
+  schedule(b).then(() => syncOnce(b)).catch(() => {});
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { syncOnce, hashOf, count, explain, FOLDER };  // for the tests (Node)
+  module.exports = { syncOnce, hashOf, count, explain, FOLDER, configure };
 } else {
   const b = api();
   b.runtime.onInstalled.addListener(start);
   b.runtime.onStartup.addListener(start);
   b.alarms.onAlarm.addListener((a) => { if (a.name === "skyfold-sync") syncOnce(b).catch(() => {}); });
-  b.runtime.onMessage.addListener((msg, _sender, reply) => {
-    if (msg && msg.cmd === "sync-now") {
-      syncOnce(b).then((r) => reply({ ok: true, ...r }), (e) => reply({ ok: false, error: explain(e) }));
-      return true;  // the answer comes later
+  let timer;
+  function changed() {
+    // Never inspect or forward the event payload: it can concern other folders.
+    // Coalesce notification bursts. The alarm also handles terminated workers.
+    if (active === false) return;
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      try {
+        active = (await b.storage.local.get(["organizer"])).organizer != null;
+        if (active) await syncOnce(b);
+      } catch { /* The next alarm can retry. */ }
+    }, 2500);
+  }
+  for (const event of ["onCreated", "onRemoved", "onChanged", "onMoved", "onChildrenReordered"]) {
+    b.bookmarks[event]?.addListener(changed);
+  }
+  b.runtime.onMessage.addListener((msg, sender, reply) => {
+    if (sender.id !== b.runtime.id || sender.url !== b.runtime.getURL("popup.html")) return false;
+    if (["sync-now", "connect", "disconnect", "resume-mirror"].includes(msg?.cmd)) {
+      const pending = msg.cmd === "sync-now" ? syncOnce(b) : configure(b, msg);
+      pending.then(r => reply({ ok: true, ...r }), e => reply({
+        ok: false, error: e instanceof bridge.Stop ? message(e.key) : explain(e)
+      }));
+      return true;
     }
     return false;
   });

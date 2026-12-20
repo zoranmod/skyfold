@@ -202,6 +202,7 @@ class SyncWorker(QObject):
         self.drive: DriveSyncer | None = None
         self.notes: NotesSyncer | None = None
         self._bookmarks_last = 0.0  # when the Safari bookmarks file was last made (monotonic)
+        self._bookmarks_snapshot: tuple[int, str] | None = None  # count and time of last successful read
         self._bookmarks_problem = ""
         self.notes_state: NotesState | None = None
         self.busy = False
@@ -424,6 +425,9 @@ class SyncWorker(QObject):
             stats["drive_files"], stats["drive_bytes"] = d["files"], d["bytes"]
         stats["drive_last_sync"] = self.state.get("drive_last_sync")
         stats["notes_enabled"] = self.settings.notes_enabled
+        stats["bookmarks_enabled"] = self.settings.bookmarks_enabled
+        if self.settings.bookmarks_enabled and self._bookmarks_snapshot is not None:
+            stats["bookmarks_count"], stats["bookmarks_last_sync"] = self._bookmarks_snapshot
         stats["storage"] = self._storage
         if self.notes_state is not None:
             stats["notes_count"] = self.notes_state.count()
@@ -622,6 +626,7 @@ class SyncWorker(QObject):
         self.pendingChanged.emit(None)
         self._storage = None
         self._storage_at = self._bookmarks_last = 0.0
+        self._bookmarks_snapshot = None
         self._bookmarks_problem = ""
         self._avatar_at = 0.0
         self._notes_more = False
@@ -676,6 +681,7 @@ class SyncWorker(QObject):
         if (settings.bookmarks_enabled != self.settings.bookmarks_enabled
                 or settings.bookmarks_dir != self.settings.bookmarks_dir):
             self._bookmarks_last = 0.0  # the last export was for a different destination
+            self._bookmarks_snapshot = None
             self._bookmarks_problem = ""
         if self.settings.bookmarks_enabled and not settings.bookmarks_enabled:
             try:  # Safari bookmarks switched off: the copy for the browser extension goes too
@@ -1267,6 +1273,7 @@ class SyncWorker(QObject):
             return self._handle(exc, problems, t("Safari bookmarks"))
         self._bookmarks_last = time.monotonic()
         self._bookmarks_problem = ""
+        self._bookmarks_snapshot = n, datetime.now().astimezone().isoformat()
         if changed:
             self.log("info", t("Safari bookmarks: {n} saved for Firefox, Chrome and Edge", n=count_text(n)),
                      str(path), "bookmarks")

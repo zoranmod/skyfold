@@ -3,7 +3,8 @@
 The Skyfold Safari Bookmarks extension (Firefox, Chrome, Edge) asks for the bookmarks; the browser
 starts Skyfold.exe with its own arguments, and Skyfold answers on stdin/stdout with the bookmarks it
 last read from iCloud (a cache in Skyfold's private directory). This process never signs in
-and never touches iCloud: it only hands over what the running Skyfold already saved.
+and never touches iCloud. The optional organizer exchanges local, scoped snapshots and
+reviewed operations separately from the one-way Safari mirror.
 
 Only the extensions named here may start it: the browsers check that against the host manifest, which
 Skyfold registers for the current Windows user when Safari bookmarks are turned on.
@@ -131,6 +132,10 @@ def answer(msg: dict) -> dict:
     cmd = msg.get("cmd")
     if cmd == "ping":
         return {"ok": True}
+    if cmd == "organizer":
+        from .bookmark_bridge import respond
+
+        return respond(msg)
     if cmd != "bookmarks":
         return {"ok": False, "error": "unknown"}
     try:

@@ -289,11 +289,11 @@ def _release_dialog(controller, key, dlg) -> None:
 def _close_stale_settings(controller) -> None:
     """The account changed: windows still open show the previous one's settings, devices and waiting
     deletions. They are closed; nothing in them may be applied to the new account."""
-    for key in ("settings", "findmy", "pending", "activity", "notes", "photos"):
+    for key in ("settings", "findmy", "pending", "activity", "notes", "bookmarks", "photos"):
         dlg = getattr(controller, "_dialogs", {}).pop(key, None)  # also cancels a delayed show()
         if dlg is not None:
             try:
-                if key in ("notes", "photos"):
+                if key in ("notes", "bookmarks", "photos"):
                     dlg.clear()  # a normal close retains the last view or a thumbnail cache
                 else:
                     if key == "settings":
@@ -567,7 +567,11 @@ class Controller(QObject):
         self.m_pause = m.add("pause", t("Pause"), self.toggle_pause)
         m.addSeparator()
         m.add("photo", t("Photos"), self.open_photos_or_folder)
-        m.add("note", t("Notes"), self.open_notes)
+        self.m_services = {
+            "drive": m.add("folder", t("iCloud Drive"), lambda: self._on_service("drive")),
+            "notes": m.add("note", t("Notes"), self.open_notes),
+            "bookmarks": m.add("bookmark", t("Bookmarks"), self.open_bookmarks),
+        }
         m.add("pin", t("Find My devices…"), self.open_find_my)
         m.addSeparator()
         m.add("gear", t("Settings…"), self.open_settings)
@@ -575,8 +579,21 @@ class Controller(QObject):
         m.addSeparator()
         m.add("power", t("Quit"), self.quit, tone="danger")
         self.menu = m
+        self._sync_services()
         self.tray.setContextMenu(m)
         self._sync_pause_label()
+
+    def _sync_services(self) -> None:
+        """Use the accepted Settings immediately, even while a worker pass uses the old choices."""
+        if not hasattr(self, "m_services"):
+            return  # tray not built yet
+        self.menu.panel_shortcuts = []
+        for key, action in self.m_services.items():
+            enabled = getattr(self.settings, key + "_enabled")
+            action.setVisible(enabled)
+            if enabled:
+                self.menu.panel_shortcuts.append(action)
+        self._on_stats(getattr(self.flyout, "_stats", {}))
 
     def _sync_pause_label(self) -> None:
         self.m_pause.setText(t("Resume syncing") if self.settings.paused else t("Pause"))
@@ -666,7 +683,18 @@ class Controller(QObject):
             self.flyout.add_activity(ts, kind, text, target, area, pass_id)
 
     def _on_stats(self, stats: dict) -> None:
-        self.flyout.set_stats(stats if _may_read_library(self) else {})
+        # Late stats from a slow sync must never re-enable a shortcut switched off in Settings.
+        visible = dict(stats) if _may_read_library(self) else {}
+        for key in self.m_services:
+            if getattr(self.settings, key + "_enabled"):
+                visible[key + "_enabled"] = True
+            else:
+                # Drop the old counts and timestamps too. The next account
+                # starts with an empty panel until its own data is ready.
+                for name in tuple(visible):
+                    if name.startswith(key + "_"):
+                        visible.pop(name)
+        self.flyout.set_stats(visible)
 
     def _animate(self) -> None:
         self._spin = (self._spin + 1) % 8
@@ -881,10 +909,52 @@ class Controller(QObject):
             self.open_settings(page="drive")
         elif which == "notes":
             self.open_notes()
+        elif which == "bookmarks":
+            self.open_bookmarks()
         elif which == "photos" and self.settings.photos_window:
             self.open_photos()
         else:
             self.open_folder(which)
+
+    def open_bookmarks(self) -> None:
+        from shiboken6 import isValid
+
+        if not self.settings.bookmarks_enabled:
+            self.open_settings(page="bookmarks")
+            return
+        if not self.settings.apple_id or auth.signed_out():
+            self.open_login()
+            return
+        old = self._dialogs.get("bookmarks")
+        from .organizer import Organizer
+        from .ui.bookmarks_window import BookmarksWindow
+
+        try:
+            if not _may_read_library(self):
+                raise PermissionError
+            if old is not None and isValid(old):
+                self._show_dialog("bookmarks", old)
+                return
+            win = BookmarksWindow(palette=self.c, organizer=Organizer(expected_account=self.settings.apple_id))
+        except (OSError, ValueError, sqlite3.Error):
+            self._close_bookmarks()
+            warn(None, t("Bookmarks"), t("Skyfold could not open your bookmarks. Check your account and try again."))
+            return
+
+        def gone(*_args) -> None:
+            if self._dialogs.get("bookmarks") is win:
+                self._dialogs.pop("bookmarks", None)
+
+        win.finished.connect(gone)
+        win.destroyed.connect(gone)
+        self._show_dialog("bookmarks", win)
+
+    def _close_bookmarks(self) -> None:
+        from shiboken6 import isValid
+
+        win = getattr(self, "_dialogs", {}).pop("bookmarks", None)
+        if win is not None and isValid(win):
+            win.clear()
 
     def _notes_source(self):
         """(Notes database, Notes folder) for the Notes window, or None when Notes isn't set up here."""
@@ -1133,6 +1203,7 @@ class Controller(QObject):
             self.req.applySettings.emit(self.settings.copy(), switching, switching)
             self.req.setApi.emit(api)
             self.flyout.set_account(apple_id)
+            Controller._sync_services(self)
             if getattr(self, "_find_my_after_login", False):
                 self._find_my_after_login = False
                 QTimer.singleShot(800, self.open_find_my)  # once the new session is in place
@@ -1212,7 +1283,12 @@ class Controller(QObject):
             tray_changed = new.tray_icon != self.settings.tray_icon
             language_changed = new.language != self.settings.language
             choice_changed = new.drive_folders != self.settings.drive_folders
+            if self.settings.notes_enabled and not new.notes_enabled:
+                self._close_notes()
+            if self.settings.bookmarks_enabled and not new.bookmarks_enabled:
+                Controller._close_bookmarks(self)
             self.settings = new
+            Controller._sync_services(self)
             saved_to_disk = Controller._save_or_retry(self)
             self.req.applySettings.emit(self.settings.copy(), dlg.reset_state, dlg.reset_drive)
             # The download limit at once, also during a long pass (the worker applies the rest after it):
@@ -1275,6 +1351,7 @@ class Controller(QObject):
             return
         _close_stale_settings(self)
         self.settings.disconnect_folders()
+        Controller._sync_services(self)
         Controller._save_or_retry(self)
         Controller._browser_link(self)
         self.notices.clear()
@@ -1289,6 +1366,7 @@ class Controller(QObject):
         the worker's thread, and closing a window from there froze or crashed Skyfold (1.0.27)."""
         if apple_id != self._notes_account:
             self._close_notes()
+            Controller._close_bookmarks(self)
             self._close_photos()
             Controller._close_activity(self)  # (works for test doubles of the controller too)
             if self._notes_account:  # another account (not the first sign-in): diagnostics stop
@@ -1455,6 +1533,7 @@ class Controller(QObject):
         if getattr(self, "_quitting", False):
             return  # (Quit again while the first one waits for the worker)
         self._quitting = True
+        Controller._close_bookmarks(self)
         self.worker._closing = True  # first: a cycle still finishing must not start new work
         from .ui.dialogs import stop_tasks
 

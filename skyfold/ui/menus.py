@@ -185,6 +185,7 @@ class Menu(QMenu):
 
         self._glass = Glass()
         self.tray = tray
+        self.panel_shortcuts: list[QAction] = []  # enabled services also reachable through Show
         self.compact = False
         self.click = placement.cursor  # where the tray icon was clicked: the pointer, at that moment
         self.placed_at: QPoint | None = None  # the click the tray menu last opened at
@@ -238,7 +239,7 @@ class Menu(QMenu):
         a large scale): every item stays in sight, none behind a scroll arrow."""
         room = placement.screen_at(self.click()).availableGeometry().height()
         spare = [a for a in self.actions() if a.property(OPTIONAL)]
-        for a in spare:
+        for a in spare + self.panel_shortcuts:
             a.setVisible(True)
         self._set_compact(False)
         if self.sizeHint().height() > room - 2 * placement.GAP:
@@ -249,6 +250,12 @@ class Menu(QMenu):
         if self.sizeHint().height() > room - 2 * placement.GAP:
             for a in spare:
                 a.setVisible(False)
+        # On very short work areas the new service shortcuts can add three more rows. Keep
+        # Show, Settings, Quit and the pending decision accessible, even with all services on.
+        for shortcut in self.panel_shortcuts:
+            if self.sizeHint().height() <= room - 2 * placement.GAP:
+                break
+            shortcut.setVisible(False)
 
     def _set_compact(self, compact: bool) -> None:
         if compact == self.compact:
