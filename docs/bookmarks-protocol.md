@@ -33,6 +33,8 @@ The owner then confirmed the renamed folder was visible in Safari on the Mac aft
 
 Two additional empty folders appeared in the same interval, one at the top and another under Favorites. Their source cannot be inferred from timing. No other existing record changed. The whole-zone single-change guard correctly stopped. Comparing the two versions of the known folder separately is useful **only for read diagnostics**. Never filter out other changes to pass a write preflight. Use a new verified snapshot as the next baseline.
 
+The next manual link creation added a single BookmarkLeaf at the top, with the page title and expected address. Both complete reads agreed. The intended destination folder stayed empty, and no previous record changed. A matching URL alone would have incorrectly confirmed delivery to that folder. The leaf included the TitleURLAndIdentityHash, ParentAndPosition, FeatureText, DateAdded and MinimumAPIVersion field groups. The raw parent and visible tree must agree before confirming a subsequent move.
+
 Use `check_new_top_folder` against the pre-creation snapshot to verify the raw parent as well as the displayed title and location. The export can also put an item with an absent parent at the top. Compare subsequent snapshots separately with `observe` to distinguish a rename on the same identity from another new item. Neither result grants permission to write to the observed folder.
 
 ## Boundaries of this run

@@ -135,6 +135,22 @@ def test_observe_first_link_by_parent_identity(case):
     assert "sample" not in str(error.value).lower()
 
 
+def test_top_level_link_with_expected_address_does_not_confirm_folder_delivery():
+    folder = _phone_folder()
+    link = dict(_sample(LINK), recordName="sample-leaf")
+    fields = link["fields"]
+    fields["ParentFolder"]["value"]["recordName"] = TOP
+    for name in list(fields):
+        if name.startswith(("ShowIconOnly", "ImageURL", "TopicTitle", "PreviewText", "HasUserDefinedPreviewText")):
+            del fields[name]
+    before, after = [folder], [folder, link]
+    result = observe(before, after)
+    assert result.kind == "created" and len(result.changed) == 18
+    assert dict(result.changed)["URL"] == "ENCRYPTED_BYTES/base64/UTF-8"
+    with pytest.raises(Halt, match="destination"):
+        check_new_link(before, after, folder["recordName"], "Sample text", "https://example.invalid/sample")
+
+
 def test_one_new_folder_is_not_necessarily_the_requested_folder():
     row = _sample(FOLDER)
     parent = row["fields"]["ParentFolder"]["value"]
