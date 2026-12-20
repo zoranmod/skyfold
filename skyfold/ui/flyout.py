@@ -586,8 +586,9 @@ class ServiceRow(QAbstractButton):
         self.update()
 
     def keyPressEvent(self, e) -> None:  # noqa: N802
-        if e.key() in (Qt.Key_Return, Qt.Key_Enter):
-            self.click()
+        if e.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space):
+            if not e.isAutoRepeat():
+                self.click()
             return
         super().keyPressEvent(e)
 

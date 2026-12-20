@@ -447,6 +447,9 @@ def test_service_row_opens_on_left_click_and_keys_only(qapp):  # noqa: F811
     QTest.keyClick(row, Qt.Key_Return)
     QTest.keyClick(row, Qt.Key_Space)
     assert hits == [1, 1, 1]
+    role.actionInterface().doAction(QAccessibleActionInterface.pressAction())
+    QTest.qWait(180)
+    assert hits == [1, 1, 1, 1]
     row.close()
 
 
