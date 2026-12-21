@@ -257,6 +257,7 @@ class DriveState:
 
 SKIPPED_REMOTE = "skipped_remote"  # iCloud items the PC never shows (JSON list of paths)
 PENDING_QUESTIONS = "pending_deletion_questions"
+SHARED_KEPT = "shared_kept"  # paths in download-only shares that stay on this PC only
 RECEIPT = "receipt:"  # receipt:<path> = version tag iCloud named when it confirmed an upload
 PENDING_MOVE = "move_pending"  # renames/moves in iCloud started and not known to be settled, by item id
 
@@ -334,6 +335,7 @@ class DriveSyncer:
         # iCloud Drive): sending changes there goes through the owner's part of iCloud, a newer way.
         self.shared_changes = False
         self._shared_told: set[str] = set()  # PC changes in shared folders already reported
+        self._kept_now: set[str] | None = None  # this pass's list for SHARED_KEPT
         # Called (from the Drive thread) as soon as a big deletion needs the user's OK, so the
         # question appears right away instead of after a long download.
         self.on_pending: Callable[[list[str], list[str]], None] | None = None
@@ -503,6 +505,8 @@ class DriveSyncer:
         raised, as "can't tell" is not "changed")."""
         try:
             st = p.stat()
+            if b is not None and b.pending:
+                return False  # its size and time are those of an edit iCloud never got (a cut-off upload)
             if b is None or (st.st_size, round(st.st_mtime, 2)) != (b.lsize, round(b.lmtime or 0, 2)):
                 return False
             return not b.hash or file_hash(p) == b.hash
@@ -842,6 +846,9 @@ class DriveSyncer:
 
         pending = self.state.get_meta(PENDING_MOVE)
         choice = DriveSelection(self.folders)
+        spelling = self._shared_spelling({}, base)
+        if changed:
+            changed = {_respell(choice.pc_path(p, True), True, spelling) for p in changed}
         scope = self._scope_folders(changed) if changed and not pending and not self._under_local_shell(changed) \
             else None  # (inside a folder kept only on this PC: iCloud has nothing to anchor a quick read)
         if scope is None:
@@ -905,6 +912,9 @@ class DriveSyncer:
             self.state.drop_many(outside)  # e.g. written by a pass that ran while the choice changed
             for p in outside:
                 del base[p]
+        spelling = self._shared_spelling(remote, everything_known)
+        if spelling:
+            local = {_respell(p, lo.is_dir, spelling): lo for p, lo in local.items()}
         local = self._local_as_synced(local, base, remote)
         now = time.time()
 
@@ -1160,6 +1170,7 @@ class DriveSyncer:
             return self.run(_prev=prev_before)
         self._partial = partial
         # A rename or move looks like "one deleted + one new": do it as a rename instead.
+        self._kept_now = None
         copies = self._moves(remote, local, base, downloads, uploads, mkdir_remote, mkdir_local, to_cloud, to_pc, res)
         if not self.shared_changes:
             self._keep_shared_on_pc(remote, base, uploads, mkdir_remote, to_cloud, res)
@@ -1203,10 +1214,14 @@ class DriveSyncer:
         to_pc = self._keep_unsynced_local(to_pc, base)
         to_cloud = self._keep_unsynced_remote(to_cloud, remote, base)
         original_cloud = to_cloud
-        if copies and to_cloud and self.delete_pc_to_cloud:
+        needs = {old: {new} for old, new in copies.items()}
+        if self.shared_changes and to_cloud and self.delete_pc_to_cloud:
+            for old, news in self._maybe_moved_out(to_cloud, uploads, remote, base, local).items():
+                needs.setdefault(old, set()).update(news)
+        if needs and to_cloud and self.delete_pc_to_cloud:
             # A move between shares is a copy followed by a delete. A refused or
             # interrupted copy must never cost the cloud source (possibly everyone's).
-            targets = set(copies.values())
+            targets = set().union(*needs.values())
             first = [p for p in uploads if p in targets]
             if first:
                 self._create_cloud_folders(mkdir_remote, remote, res)
@@ -1215,20 +1230,24 @@ class DriveSyncer:
                 uploads = [p for p in uploads if p not in targets]
             sent = set(res.up_files)
             held = set()
-            for old, new in copies.items():
-                if new in sent:
+            for old, news in needs.items():
+                if news <= sent:
                     continue
                 # A deletion of an ancestor would also remove the source file.
                 q = old
                 while q:
                     held.add(q)
                     q = _parent(q)
-                if not self.shared_changes and self._in_share(new, remote) and old in base:
+                new = copies.get(old)
+                if new and not self.shared_changes and self._in_share(new, remote) and old in base:
                     # The destination is download-only. Restore the personal copy as
                     # well as keeping the local file where the user moved it.
                     self.state.drop_one(old)
                     res.followup = True
             to_cloud = [p for p in to_cloud if p not in held]
+        if self._kept_now is not None and self._kept_now != self._shared_kept():
+            # Only now: until here such a file could still be one just moved into the share.
+            self.state.set_meta(SHARED_KEPT, json.dumps(sorted(self._kept_now)) if self._kept_now else None)
         if scope is None:
             # Persist only the obligation to ask, never an answer or an item version. Re-read
             # both sides after a restart before showing the current question to the user.
@@ -1338,12 +1357,33 @@ class DriveSyncer:
                 return False
             q = q.rsplit("/", 1)[0]
 
+    def _shared_spelling(self, remote: dict[str, DriveItem], known: dict[str, Base]) -> dict[str, str | None]:
+        """Shared folders whose letter case can't be changed from this PC: the top of a share always,
+        everything inside it while shared folders are only downloaded. Windows still opens the folder
+        under its old name, so TEAM is the synced Team, not a new folder of your own."""
+        out: dict[str, str | None] = {}
+        for p, r in {**self.cache, **remote}.items():
+            if p and p in known and r.is_dir and r.shared and (r.share_root or not self.shared_changes):
+                if out.setdefault(p.lower(), p) != p:
+                    out[p.lower()] = None  # several spellings in iCloud: never guess
+        return out
+
+    def _shared_kept(self) -> set[str]:
+        """Files and folders already known to stay on this PC only, in a download-only share."""
+        try:
+            found = json.loads(self.state.get_meta(SHARED_KEPT) or "[]")
+        except ValueError:
+            return set()
+        return {p for p in found if isinstance(p, str)} if isinstance(found, list) else set()
+
     def _keep_shared_on_pc(self, remote: dict[str, DriveItem], base: dict[str, Base], uploads: list[str],
                            mkdir_remote: list[str], to_cloud: list[str], res: DriveResult) -> None:
         """Changes on this PC inside someone else's shared folder are not sent: new and edited files
         stay on this PC, and what was deleted here comes back from iCloud (nothing in their folder
         is deleted for everyone)."""
         kept = {p for paths in (uploads, mkdir_remote, to_cloud) for p in paths if self._in_share(p, remote)}
+        here = kept.difference(to_cloud)
+        self._kept_now = here if res.full else self._shared_kept() | here
         if res.full:
             self._shared_told.intersection_update(kept)
         if not kept:
@@ -1729,6 +1769,28 @@ class DriveSyncer:
         downloads.append(r)
 
     # renames and moves -------------------------------------------------------------------
+    def _maybe_moved_out(self, to_cloud: list[str], uploads: list[str], remote: dict[str, DriveItem],
+                         base: dict[str, Base], local: dict[str, Local]) -> dict[str, set[str]]:
+        """A file deleted in someone else's share -> new files here that could be it, moved (same name
+        or same size: it may be edited, in use or without a stored fingerprint). A deletion there is
+        final for everyone, so it waits until those files are in iCloud."""
+        tops = {p for p in to_cloud if self._in_share(p, remote)}
+        new = [p for p in uploads if p not in base and p not in remote and p in local]
+        if not tops or not new:
+            return {}
+        by_name: dict[str, set[str]] = {}
+        by_size: dict[int, set[str]] = {}
+        for p in new:
+            by_name.setdefault(p.rsplit("/", 1)[-1].lower(), set()).add(p)
+            by_size.setdefault(local[p].size, set()).add(p)
+        out: dict[str, set[str]] = {}
+        for p, b in base.items():
+            if not b.is_dir and _at_or_below(p, tops):
+                found = by_name.get(p.rsplit("/", 1)[-1].lower(), set()) | by_size.get(b.lsize, set())
+                if found:
+                    out[p] = found
+        return out
+
     def _moves(self, remote: dict[str, DriveItem], local: dict[str, Local], base: dict[str, Base],
                downloads: list[DriveItem], uploads: list[str], mkdir_remote: list[str],
                mkdir_local: list[DriveItem], to_cloud: list[str], to_pc: list[str], res: DriveResult) -> dict[str, str]:
@@ -1736,6 +1798,9 @@ class DriveSyncer:
         files: same size and time) and rename/move instead of uploading or downloading again and
         deleting. Return the verified pairs that need a copy because a move isn't supported."""
         copies: dict[str, str] = {}
+        # A copy that has long stayed on this PC in a download-only share is not where a file deleted
+        # now went: pairing them would undo that deletion on every pass.
+        settled = set() if self.shared_changes else {p for p in self._shared_kept() if self._in_share(p, remote)}
 
         def under(paths, top):
             return [p for p in paths if p.startswith(top + "/")]
@@ -1751,7 +1816,7 @@ class DriveSyncer:
 
         # --- folders renamed/moved on the PC -> do the same in iCloud ---
         gone = [p for p in to_cloud if base.get(p) and base[p].is_dir]
-        new = [p for p in mkdir_remote if p not in remote]
+        new = [p for p in mkdir_remote if p not in remote and p not in settled]
         if gone and new:
             sig_old = {g: _signature({p[len(g) + 1:]: base[p].lsize for p in under(base, g) if not base[p].is_dir})
                        for g in gone}
@@ -1813,7 +1878,7 @@ class DriveSyncer:
         # --- single files renamed/moved on the PC ---
         gone = [p for p in to_cloud if base.get(p) and not base[p].is_dir and p in remote
                 and base[p].etag is not None and remote[p].etag == base[p].etag]
-        new = [p for p in uploads if p not in base and p not in remote and p in local]
+        new = [p for p in uploads if p not in base and p not in remote and p in local and p not in settled]
         if gone and new:
             key_old = {g: (base[g].lsize, round(base[g].lmtime or 0, 2)) for g in gone}
             key_new = {n: (local[n].size, round(local[n].mtime, 2)) for n in new}
@@ -2083,6 +2148,15 @@ class DriveSyncer:
             if partly and (hit is None or any(_overlaps(q, t) for q in partly for t in touched)):
                 # decided once iCloud lists it completely: nothing is done around it meanwhile
                 self.remote.incomplete |= touched | ({_parent(t) for t in touched} if hit is None else set())
+                continue
+            if hit is None and self.folders is not None and not all(
+                    in_scope(_parent(q), True, self.folders) for q in (old, at)):
+                # Its folder in iCloud isn't chosen any more, so it isn't listed: that is no deletion.
+                # The PC copy is a new file where it is now.
+                log.info("Drive: an interrupted move out of a folder no longer synced; the PC copy is kept")
+                with self.state.transaction():
+                    self.state.drop(at)
+                    self._journal_put(ident, None)
                 continue
             if hit is None:  # gone from iCloud: the PC copy (under its new name) follows that deletion
                 if not known_missing(self._abs(new)):
@@ -3170,6 +3244,18 @@ def _at_or_below(path: str, roots: set[str]) -> bool:
     return False
 
 
+def _respell(path: str, is_dir: bool, spelling: dict[str, str | None]) -> str:
+    """The path with its deepest known folder spelled as in `spelling` (lower case -> spelling)."""
+    if os.name == "nt" and spelling:
+        folder = path if is_dir else _parent(path)
+        while folder:
+            wanted = spelling.get(folder.lower())
+            if wanted:
+                return wanted + path[len(folder):]
+            folder = _parent(folder)
+    return path
+
+
 class DriveSelection:
     """Match exact cloud paths in time proportional to depth, independent of the number chosen."""
 
@@ -3196,14 +3282,7 @@ class DriveSelection:
 
     def pc_path(self, path: str, is_dir: bool) -> str:
         """Use the selected spelling only for the folder prefix, never for a file name."""
-        if os.name == "nt" and self._spelling:
-            folder = path if is_dir else _parent(path)
-            while folder:
-                wanted = self._spelling.get(folder.lower())
-                if wanted:
-                    return wanted + path[len(folder):]
-                folder = _parent(folder)
-        return path
+        return _respell(path, is_dir, self._spelling)
 
     def renamed_in_cloud(self, remote: dict[str, DriveItem]) -> set[str]:
         return {wanted for p, r in remote.items() if r.is_dir

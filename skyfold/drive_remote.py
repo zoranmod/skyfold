@@ -478,8 +478,9 @@ class ICloudDrive:
                     raise RuntimeError(Text("iCloud received a different size; it is tried again later"))
                 if before_register is not None:
                     before_register()
-                # Stop pressed while iCloud answered, or while this waited for its turn: not registered
-                with _before_send(d.session, (lambda: on_bytes(0)) if on_bytes else None):
+                # Stop pressed while iCloud answered, or while this waited for its turn: not registered.
+                # Once the old version is gone the new one is always named, or iCloud has neither.
+                with _before_send(d.session, (lambda: on_bytes(0)) if on_bytes and before_register is None else None):
                     result = d._update_contentws(parent.docwsid, info, document_id, named, parent.zone,
                                                  mtime=st.st_mtime, ctime=st.st_mtime)
                 etag = _check_registered(result, local.name)
@@ -658,16 +659,33 @@ class ICloudDrive:
                                  share_id=share, owner=owner)
                 try:
                     before_register()  # the old version goes (for everyone) only now
-                except Cancelled:
-                    # Stop prevented the switch. Undo just the confirmed add, using its
-                    # exact id, version and share. trash() would itself obey Stop here.
-                    try:
-                        self._change_shared("/deleteItems", temp, {"clientId": temp.drivewsid})
-                    except Exception as exc:  # best effort; preserve the original cancellation
-                        log.warning("Drive: could not remove a cancelled shared upload (%s)", type(exc).__name__)
+                except Exception as why:
+                    # Stop, or a plain refusal, prevented the switch. Undo just the confirmed add, using
+                    # its exact id, version and share. trash() would itself obey Stop here. After an
+                    # unclear answer it stays: it may be the only version left in the share.
+                    if isinstance(why, Cancelled) or _refused(why):
+                        try:
+                            self._change_shared("/deleteItems", temp, {"clientId": temp.drivewsid})
+                        except Exception as exc:  # best effort; preserve the original error
+                            log.warning("Drive: could not remove an unused shared upload (%s)", type(exc).__name__)
                     raise
-                etag = self._change_shared("/renameItems", temp, _shared_name(temp, final)) or etag
+                try:
+                    etag = self._change_shared("/renameItems", temp, _shared_name(temp, final)) or etag
+                except Exception as exc:  # noqa: BLE001 - the old version is gone: once more, never deleted
+                    log.info("Drive: naming a shared file failed (%s); trying once more", type(exc).__name__)
+                    etag = self._change_shared("/renameItems", temp, _shared_name(temp, final)) or etag
             return st.st_size, form.digest(), etag
+
+
+def _refused(exc: BaseException | None) -> bool:
+    """iCloud answered that it did not make the change (no permission, or another version there)."""
+    for _ in range(6):
+        if exc is None:
+            return False
+        if getattr(exc, "code", None) in (403, 409, 412):
+            return True
+        exc = exc.__cause__ or exc.__context__
+    return False
 
 
 SEND_BUFFER = 0  # fixed send buffer for upload connections in bytes; 0 = Windows sizes it (the setting)
