@@ -557,6 +557,10 @@ class Syncer:
         # Photos whose deletion in iCloud met a busy Apple server (503, 429, a dropped connection)
         # through all of a pass's tries: shown as a problem only when the next pass meets it again.
         self._busy_deletes: set[str] = set()
+        self._approved_waiting: set[str] = set()  # OK'd for iCloud, but iCloud was busy: not asked again
+        self._asked_deletes: set[str] = set()  # iCloud was asked to delete these (its reply may be lost)
+        self._restored_root = False
+        self._library_file: str | None = None
         self.settings = settings
         self.cb = cb or Callbacks()
         self.cancel_flag = threading.Event()  # this pass (cleared when the next one starts)
@@ -987,6 +991,12 @@ class Syncer:
                               "same drive letter, or an older copy). Syncing has stopped so nothing gets deleted "
                               "by mistake; choose the folder again in Settings."))
         self.state.set("library", library)
+        # The same library in another copy of the folder (a backup put back, a disk clone): what that copy
+        # lacks was not deleted by anyone. Such photos are asked about, however few they are.
+        st = os.lstat(owner_file)
+        self._library_file = f"{st.st_dev}:{st.st_ino}" if st.st_ino else None
+        before = self.state.get("library_file")
+        self._restored_root = bool(self._library_file and before and self._library_file != before)
 
     def _legacy_upload_holds(self, tracked: set[str]) -> list[list]:
         """The owner marker seals this inventory. Retry if any entry cannot be classified."""
@@ -1443,7 +1453,10 @@ class Syncer:
         confirmed: dict[tuple[str, str], str] = {}
         unknown: set[tuple[str, str]] = set()
         claimed: set[str] = set()
-        assets = self.remote.lookup(sorted({a for a, _ in maybe}))
+        try:
+            assets = self.remote.lookup(sorted({a for a, _ in maybe}))
+        except LookupIncomplete:
+            return {}, set(maybe)  # not known yet: these wait, the rest of the pass goes on
         for (aid, key), candidates in maybe.items():
             self._check_cancel()
             asset = assets.get(aid)
@@ -1533,6 +1546,11 @@ class Syncer:
         if self.state.get("photo_deletion_checks") != raw:
             self.state.set("photo_deletion_checks", raw)
 
+    def _know_library_file(self) -> None:
+        """(Only once the question about a restored folder is written down.)"""
+        if self._library_file and self.state.get("library_file") != self._library_file:
+            self.state.set("library_file", self._library_file)
+
     # main entry -----------------------------------------------------------
     def run(self, force_full: bool = False) -> Result:
         self.cancel_flag.clear()
@@ -1544,6 +1562,7 @@ class Syncer:
         self.cb.status(t("Checking for changes…"))
         self._held_set = None
         self._id_index = None
+        self._restored_root, self._library_file = False, None
         self._check_owner()
         recheck = self._load_deletion_checks()
         if recheck is None:
@@ -1554,7 +1573,14 @@ class Syncer:
             self._temps_cleaned = True
             self._clean_temps()
         local_deleted, moved = self.scan_local()
-        self._busy_deletes.intersection_update(local_deleted)
+        for ids in (self._busy_deletes, self._approved_waiting, self._asked_deletes):
+            ids.intersection_update(local_deleted)
+        if self._restored_root and local_deleted:
+            self._approved_waiting.clear()
+            self.approved.clear()
+            self.approved_side["cloud"].clear()
+            self.held_side["cloud"].update(local_deleted)
+            self.held.update(local_deleted)
         if moved:
             self.cb.activity("info", t("Followed {n} files moved inside the folder", n=moved))
         if getattr(self.settings, "photos_upload", False) and not self._upload_saw_missing and not self.held:
@@ -1588,6 +1614,7 @@ class Syncer:
                 or self.state.get(INFO_KEY) != "1")
         local_new = set(local_deleted) - self.held
         if not full and cursor == stored and not local_new and not self.held and not recheck:
+            self._know_library_file()
             self.state.set("last_sync", now_iso())  # checked, nothing changed: still a check
             return result
 
@@ -1660,6 +1687,8 @@ class Syncer:
         self._busy_deletes.intersection_update(to_cloud)
         for a in local_deleted:
             if a not in remote_assets and a not in uncertain:  # gone on both sides already
+                if a in self._asked_deletes:  # by our own request, whose reply never came
+                    self._drop_live_rest(rows_by_asset[a])
                 self._keep_on_pc(a, rows_by_asset[a])
         if to_cloud:
             if not self.settings.delete_pc_to_cloud:
@@ -1668,9 +1697,13 @@ class Syncer:
                         continue
                     self._forget_local_only(a, rows_by_asset[a])
                     self.cb.activity("local", t("Deleted on this PC only: {name}", name=remote_assets[a].filename))
-            elif self._needs_answer(to_cloud, "cloud", len(to_cloud) > threshold):
+            elif self._needs_answer(to_cloud, "cloud", len(to_cloud) + len(uncertain) > threshold):
                 pending.to_cloud = to_cloud
             else:
+                self._approved_waiting = set(to_cloud) & (
+                    self.approved | self.approved_side["cloud"] | self._approved_waiting)
+                # one photo iCloud keeps failing on must not hold up the others
+                to_cloud.sort(key=self._busy_deletes.__contains__)
                 for i, a in enumerate(to_cloud, 1):
                     self._check_cancel()
                     self.cb.progress(i, len(to_cloud), t("Deleting in iCloud…"))
@@ -1679,6 +1712,7 @@ class Syncer:
                     try:
                         if (i - 1) % 100 == 0 and (prepare := getattr(self.remote, "prepare_updates", None)):
                             prepare(to_cloud[i - 1:i + 99])
+                        self._asked_deletes.add(a)
                         self._delete_if_missing(a, rows_by_asset[a])
                     except (AuthRequired, RemoteUnavailable, Cancelled):
                         raise
@@ -1717,15 +1751,8 @@ class Syncer:
                             break
                         continue
                     self._busy_deletes.discard(a)
-                    # remove the leftover Live Photo video, if any (never a photo put back meanwhile)
-                    for r in rows_by_asset[a]:
-                        p = self._abs(r.rel_path)
-                        if (r.resource_key != "original" and not known_missing(p) and not self._changed_on_pc(r)
-                                and not self._protected(p, r.rel_path, f"{r.asset_id}#{r.resource_key}")):
-                            try:
-                                self._trash_inside(p)
-                            except OSError:
-                                pass
+                    self._approved_waiting.discard(a)
+                    self._drop_live_rest(rows_by_asset[a])
                     self._keep_on_pc(a, rows_by_asset[a])
                     remote_assets.pop(a, None)
                     result.deleted_cloud += 1
@@ -1746,11 +1773,13 @@ class Syncer:
                 except LookupIncomplete:
                     still = None
                 if still is None:
+                    # what iCloud's change feed itself reported as deleted needs no further answer
+                    sure = [] if full else [a for a in to_pc if a in gone]
                     log.info("Photos: %d photos missing from the listing couldn't be confirmed; decided next time",
-                             len(to_pc))
-                    uncertain.update(to_pc)
+                             len(to_pc) - len(sure))
+                    uncertain.update(set(to_pc) - set(sure))
                     result.deletions_waiting = True
-                    to_pc = []
+                    to_pc = sure
                 else:
                     if still:
                         log.info("Photos: %d photos missing from the listing are still in iCloud", len(still))
@@ -1830,6 +1859,7 @@ class Syncer:
         self.held_side = new_side
         self.held = held
         self._save_deletion_checks(uncertain)
+        self._know_library_file()
         if pending:
             pending.gen = self.question_gen
             pending.gen_side = {"to_cloud": self.side_gen["cloud"], "to_pc": self.side_gen["pc"]}
@@ -2281,6 +2311,19 @@ class Syncer:
         else:
             self.remote.delete(asset_id)
 
+    def _drop_live_rest(self, rows: list[FileRow]) -> None:
+        """Remove the leftover Live Photo video, if any (never a photo put back meanwhile)."""
+        if self._original_is_back(rows):
+            return
+        for r in rows:
+            p = self._abs(r.rel_path)
+            if (r.resource_key != "original" and not known_missing(p) and not self._changed_on_pc(r)
+                    and not self._protected(p, r.rel_path, f"{r.asset_id}#{r.resource_key}")):
+                try:
+                    self._trash_inside(p)
+                except OSError:
+                    pass
+
     def _original_is_back(self, rows: list[FileRow]) -> bool:
         rows = [r for r in rows if f"{r.asset_id}#{r.resource_key}" not in getattr(self, "_displaced", ())]
         """Asked right before a "deleted on this PC" decision is carried out: the photo was missing
@@ -2312,7 +2355,7 @@ class Syncer:
         them was asked about before (also if fewer are left now), until they were OK'd for that side."""
         if not over and not any(a in self.held_side[side] for a in ids):
             return False
-        ok = self.approved | self.approved_side[side]
+        ok = self.approved | self.approved_side[side] | (self._approved_waiting if side == "cloud" else set())
         return not set(ids) <= ok
 
     def reject_to_cloud(self, ids: list[str]) -> None:

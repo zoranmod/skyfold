@@ -2952,6 +2952,9 @@ class PhotosWindow(LibraryDialog):
             parts.append(t("1 item moved to the Recycle Bin") if len(done) == 1 else
                          t("{n} items moved to the Recycle Bin", n=len(done)))
         if failed:
+            # e.g. edited in place since the window read it: read again, so the next Delete sees the file as it is
+            self._fingerprint = object()  # (matches nothing; None would mean the window's first read)
+            QTimer.singleShot(0, self, lambda: self.reload(now=True))
             aid, why = failed[0]
             it = self.by_id.get(aid)
             parts.append(t("Couldn't delete {name}: {error}", name=it.name if it else aid, error=why)

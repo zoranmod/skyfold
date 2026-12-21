@@ -86,7 +86,6 @@ def test_refused_foreign_subfolder_selection_does_not_hide_owners_moves(photos_e
     assert renamed.exists() and "A" in first.assets
 
 
-@pytest.mark.xfail(strict=True, reason="known limitation: a restored backup of the same library is indistinguishable from it (same account, same library id); missing photos count as deleted, as in every version (deletion limit, iCloud's Recently Deleted)")
 @pytest.mark.parametrize("layout", ["fingerprint_only", "copied_library_id"])
 def test_restored_or_legacy_library_does_not_delete_newer_cloud_photo(photos_env, tmp_path, layout):
     s, remote, root, _ = photos_env
