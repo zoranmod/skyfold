@@ -393,27 +393,38 @@ def migrate_private_files() -> None:
             logging.getLogger("skyfold").info("Couldn't take over the earlier settings: %s", exc)
 
 
-def folders_overlap(left: Path, right: Path) -> bool:
-    """Compare both the selected names and their real Windows locations (including junctions)."""
+def folders_overlap(left: Path, right: Path, unknown: bool = True) -> bool:
+    """Compare both the selected names and their real Windows locations (including junctions).
+    unknown: the answer when a real location can't be looked at (a network folder that is away)."""
     if left == right or left in right.parents or right in left.parents:
         return True
     try:
         a, b = left.resolve(), right.resolve()
     except (ValueError, RuntimeError, OSError):
-        return True  # no safe comparison available
+        return unknown  # no safe comparison available
     return a == b or a in b.parents or b in a.parents
 
 
-def _root_error(path: str) -> str | None:
+def _reachable(p: Path) -> bool:
+    try:
+        p.resolve()
+    except (ValueError, RuntimeError, OSError):
+        return False
+    return True
+
+
+def _root_error(path: str, syncing: bool = False) -> str | None:
     if not path.strip():
         return t("Choose a folder.")
     p = Path(path)
     if not p.is_absolute():
         return t("Enter the full folder path.")
-    if folders_overlap(p, APP_DIR):
+    if not syncing and not _reachable(p):
+        return t("The folder {path} can't be reached right now.", path=path)
+    if folders_overlap(p, APP_DIR, unknown=not syncing):
         return t("This folder can't contain Skyfold itself ({app}). Choose another folder, or move Skyfold "
                  "somewhere else first.", app=str(APP_DIR))
-    if folders_overlap(p, PRIVATE_DIR):
+    if folders_overlap(p, PRIVATE_DIR, unknown=not syncing):
         return t("Skyfold uses this folder internally. Choose another folder.")
     return None
 
@@ -548,7 +559,7 @@ class Settings:
             v, d = raw[f.name], getattr(default, f.name)
             if f.name == "drive_folders":  # None (= everything) or a list of folder paths
                 if v is None or (isinstance(v, list) and all(
-                        isinstance(x, str) and not Path(x).anchor and "\\" not in x
+                        isinstance(x, str) and not Path(x).root and "\\" not in x  # ("N:A" is a fine name in iCloud)
                         and all(part not in ("", ".", "..") for part in x.split("/")) for x in v)):
                     clean[f.name] = v
                 else:
@@ -578,20 +589,22 @@ class Settings:
             clean["upload_buffer_mb"] = min(max(0, clean["upload_buffer_mb"]), 64)
         return cls(**clean)  # anything of the wrong type falls back to its default
 
-    def folder_error(self) -> str | None:
-        """Check the effective choices again at sync time. Links can change after setup."""
+    def folder_error(self, syncing: bool = False) -> str | None:
+        """Check the effective choices again at sync time. Links can change after setup.
+        syncing: a folder that can't be looked at now (a network drive that is away) is no conflict;
+        its own service reports it, and the others go on."""
         roots = [self.photos_dir]
         if self.drive_enabled:
             roots.append(self.drive_dir)
         if self.notes_enabled:
             roots.append(self.notes_dir)
         for path in roots:
-            error = _root_error(path)
+            error = _root_error(path, syncing)
             if error:
                 return error
-        if self.drive_enabled and folders_overlap(Path(self.photos_dir), Path(self.drive_dir)):
+        if self.drive_enabled and folders_overlap(Path(self.photos_dir), Path(self.drive_dir), not syncing):
             return t("The Drive folder and the photos folder must be separate.")
-        if self.notes_enabled and any(folders_overlap(Path(self.notes_dir), Path(p)) for p in roots[:-1]):
+        if self.notes_enabled and any(folders_overlap(Path(self.notes_dir), Path(p), not syncing) for p in roots[:-1]):
             return t("The notes folder must be separate from the other folders.")
         return None
 

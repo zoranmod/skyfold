@@ -225,6 +225,9 @@ def _when(ready, seconds: float, then, late) -> None:
     look()
 
 
+POOL_WAIT = 5  # seconds a background request (Find My, sign-in, the update) may still take at Quit
+
+
 def _exit_now() -> None:
     """Leave although the sync worker is still inside a request that doesn't end. Going through Qt's
     normal exit would tear its thread down while it runs (a crash); this ends the process like a
@@ -1544,6 +1547,7 @@ class Controller(QObject):
         if toasts is not None:
             toasts.close_all()
         self.tray.hide()
+        Controller._stop_update_download(self)
         Controller._hide_windows(self)  # nothing of Skyfold stays on screen while the worker finishes
         self.thread.quit()  # (its event loop ends once the slot running now returns)
         drive_running = getattr(self.worker, "drive_running", lambda: False)
@@ -1556,7 +1560,28 @@ class Controller(QObject):
             log.warning("Quit: the sync worker was still busy after %d s; closing without it", QUIT_WAIT)
             _exit_now()
 
-        _when(stopped, QUIT_WAIT, self.app.quit, stuck)
+        def leave() -> None:
+            # Qt waits at the very end for every background request, up to minutes on a dead
+            # connection: a hidden Skyfold that keeps a restart or an update from starting.
+            from PySide6.QtCore import QThreadPool
+
+            pool = QThreadPool.globalInstance()
+            _when(lambda: pool.activeThreadCount() == 0, POOL_WAIT, self.app.quit, abandon)
+
+        def abandon() -> None:
+            from . import updater
+
+            log.info("Quit: a background request was still running after %d s; closing without it", POOL_WAIT)
+            updater._discard_unclaimed()  # (os._exit skips atexit)
+            _exit_now()
+
+        _when(stopped, QUIT_WAIT, leave, stuck)
+
+    def _stop_update_download(self) -> None:
+        dlg = getattr(self, "_dialogs", {}).get("update")
+        cancel = getattr(dlg, "cancel_download", None)
+        if cancel is not None:
+            cancel()
 
     def _hide_windows(self) -> None:
         from shiboken6 import isValid

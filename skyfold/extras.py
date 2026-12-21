@@ -209,7 +209,9 @@ def devices(api: Any, refresh: bool = False) -> list[Device]:
                 id=str(dev_id),
                 name=str(data.get("name") or dev.name),
                 model=str(data.get("deviceDisplayName") or getattr(dev, "model_name", "")),
-                battery=battery if battery is not None and battery >= 0 else None,
+                # (0 with the status "Unknown": Apple has no reading, not an empty battery)
+                battery=battery if battery is not None and (battery > 0 or (
+                    battery == 0 and str(data.get("batteryStatus", "")).lower() != "unknown")) else None,
                 charging=str(data.get("batteryStatus", "")).lower() == "charging",
                 online=str(data.get("deviceStatus")) == "200",
                 lat=lat,

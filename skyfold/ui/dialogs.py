@@ -3999,6 +3999,10 @@ class UpdateDialog(OwnTitleBar, _Dialog):
     GLASS = True
     ready = Signal(object)  # the unpacked new version: the controller installs it and quits
 
+    def cancel_download(self) -> None:
+        """Quit: a download still running ends at its next block (its folder is removed)."""
+        self._cancel = True
+
     def apply_palette(self, palette: dict[str, str]) -> None:
         self.c = palette
         self.notes.style_notes(palette)

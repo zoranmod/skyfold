@@ -324,6 +324,7 @@ DE: dict[str, str] = {
     'Empty this list. Nothing else changes.': 'Leert diese Liste. Sonst ändert sich nichts.',
     'Enter the 6-digit code shown on your iPhone, iPad or Mac.': 'Gib den 6-stelligen Code ein, der auf deinem iPhone, iPad oder Mac angezeigt wird.',
     'Enter the code': 'Code eingeben',
+    "The folder {path} can't be reached right now.": "Der Ordner {path} ist gerade nicht erreichbar.",
     'Enter the full folder path.': 'Gib den vollständigen Ordnerpfad ein.',
     'Enter your Apple ID and password.': 'Gib deine Apple ID und dein Passwort ein.',
     'Error: {error}': 'Fehler: {error}',

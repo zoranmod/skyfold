@@ -344,6 +344,14 @@ def discard(new: Path) -> None:
                          name="Skyfold-update-cleanup", daemon=False).start()
 
 
+def _make_stage(app_dir: Path) -> Path:
+    """A new folder beside the app with the app folder's own access rights. (tempfile.mkdtemp allows
+    only you: files moved out of it would lock other Windows users out of a shared copy.)"""
+    stage = app_dir / f"{STAGE}-{uuid.uuid4().hex}"
+    stage.mkdir()
+    return stage
+
+
 @atexit.register
 def _discard_unclaimed() -> None:
     # Quit may stop Qt before it delivers the final download signal.
@@ -376,7 +384,7 @@ def download(rel: Release, app_dir: Path = APP_DIR, progress: Callable[[int, int
             raise UpdateError(t("the published checksum can't be read"))
         if verify is not None:  # built by Skyfold's own release workflow? (before anything is fetched)
             verify(expected, rel.version, get)
-        stage = Path(tempfile.mkdtemp(prefix=STAGE + "-", dir=app_dir))
+        stage = _make_stage(app_dir)
         identity = stage.stat()
         archive = stage / ZIP_NAME
         h = hashlib.sha256()
@@ -462,20 +470,34 @@ Start-Sleep -Milliseconds 500
 $exe = Join-Path $app 'Skyfold.exe'; $int = Join-Path $app '_internal'
 $oldExe = "$exe.old-$tag"; $oldInt = "$int.old-$tag"
 $moved = @()
+$restored = $true
+function Retry([scriptblock]$step) {
+  # A virus scanner or crash report can hold a file for a moment.
+  for ($i = 0; $i -lt 20; $i++) { try { & $step | Out-Null; return $true } catch { $script:why = $_.Exception.Message; Start-Sleep -Milliseconds 500 } }
+  return $false
+}
 function Restore() {
   # Put the previous version back. Whatever can't be put back is kept as .old-*, never deleted.
-  try {
-    if ($moved -contains 'exe') {
-      if ($moved -contains 'newExe' -and (Test-Path -LiteralPath $exe)) { [IO.File]::Move($exe, (Join-Path $new 'Skyfold.exe')) }
-      Rename-Item -LiteralPath $oldExe -NewName 'Skyfold.exe'
+  # _internal first: Skyfold.exe only follows once it is there, so the two are never of different versions.
+  if ($moved -contains 'int') {
+    $out = $true
+    if ($moved -contains 'newInt' -and (Test-Path -LiteralPath $int)) { $out = Retry { [IO.Directory]::Move($int, (Join-Path $new '_internal')) } }
+    $back = $out -and (Retry { Rename-Item -LiteralPath $oldInt -NewName '_internal' })
+    if (-not $back) {
+      Note ('Could not put the previous _internal back: ' + $script:why)
+      if ($out -and $moved -contains 'newInt') { Retry { [IO.Directory]::Move((Join-Path $new '_internal'), $int) } | Out-Null }
+      $script:restored = $false
+      return
     }
-  } catch { Note ('Could not put the previous Skyfold.exe back: ' + $_.Exception.Message) }
-  try {
-    if ($moved -contains 'int') {
-      if ($moved -contains 'newInt' -and (Test-Path -LiteralPath $int)) { [IO.Directory]::Move($int, (Join-Path $new '_internal')) }
-      Rename-Item -LiteralPath $oldInt -NewName '_internal'
+  }
+  if ($moved -contains 'exe') {
+    $out = $true
+    if ($moved -contains 'newExe' -and (Test-Path -LiteralPath $exe)) { $out = Retry { [IO.File]::Move($exe, (Join-Path $new 'Skyfold.exe')) } }
+    if (-not ($out -and (Retry { Rename-Item -LiteralPath $oldExe -NewName 'Skyfold.exe' }))) {
+      Note ('Could not put the previous Skyfold.exe back: ' + $script:why)
+      $script:restored = $false
     }
-  } catch { Note ('Could not put the previous _internal back: ' + $_.Exception.Message) }
+  }
 }
 $ok = $false
 try {
@@ -506,7 +528,7 @@ if ($ok -and -not $started) {
   Remove-Item -LiteralPath $oldExe -Force -ErrorAction SilentlyContinue
   Remove-Item -LiteralPath $oldInt -Recurse -Force -ErrorAction SilentlyContinue
 }
-Clear-Download
+if ($restored) { Clear-Download } else { Note 'The download is kept: the previous version could not be put back completely' }
 exit 0
 """
 
