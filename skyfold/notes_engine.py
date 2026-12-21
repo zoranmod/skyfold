@@ -22,6 +22,7 @@ import tempfile
 import re
 import sqlite3
 import threading
+import time
 import urllib.parse
 import uuid
 from collections.abc import MutableMapping
@@ -263,6 +264,7 @@ class ICloudNotes:
                 upgrade_heic(page, dict(_HEIC_FULL), fetch, made=made, dirs=dirs, media=media)
             if page.exists():
                 browser_images(page, made=made, dirs=dirs, media=media)
+                fetch_files(page, fetch, media)
         self._call(run)
 
 
@@ -1219,6 +1221,64 @@ def browser_images(page: Path, made: set | None = None, dirs: set | None = None,
     return count
 
 
+_FILE_LINK = re.compile(r"""<a\b[^>]*\sclass="attachment[^>]*>(.*?)</a>""", re.IGNORECASE | re.DOTALL)
+# What a downloaded file may be called. Anything else (programs, scripts, web pages) gets ".bin": the
+# name in a note never decides what Windows would run.
+_FILE_TYPES = {
+    "public.plain-text": ".txt", "public.rtf": ".rtf", "public.comma-separated-values-text": ".csv",
+    "public.zip-archive": ".zip", "public.vcard": ".vcf", "public.json": ".json", "public.xml": ".xml",
+    "org.openxmlformats.wordprocessingml.document": ".docx", "org.openxmlformats.spreadsheetml.sheet": ".xlsx",
+    "org.openxmlformats.presentationml.presentation": ".pptx", "com.microsoft.word.doc": ".doc",
+    "com.microsoft.excel.xls": ".xls", "com.microsoft.powerpoint.ppt": ".ppt",
+    "com.apple.iwork.pages.sffpages": ".pages", "com.apple.iwork.numbers.sffnumbers": ".numbers",
+    "com.apple.iwork.keynote.sffkey": ".key", "com.apple.ical.ics": ".ics", "org.idpf.epub-container": ".epub",
+}
+_FILE_SUFFIXES = {*_FILE_TYPES.values(), ".md", ".odt", ".ods", ".odp", ".gpx", ".kml", ".7z"}
+
+
+def fetch_files(page: Path, download, media: Path) -> int:
+    """Documents and other files in a note: pyicloud only links to their short-lived iCloud address. They
+    are downloaded into the note's own folder and the link leads there. One that can't be fetched keeps
+    its address (the export is then tried again, as for a picture)."""
+    text = page.read_text(encoding="utf-8", errors="replace")
+    count = 0
+
+    def swap(m: re.Match) -> str:
+        nonlocal count
+        whole = m.group(0)
+        tag = whole[:whole.index(">") + 1]
+        href = re.search(r'\shref="([^"]+)"', tag)
+        if not href or not _MISSING_ATTACHMENT.search(tag):
+            return whole
+        found = re.search(r'\sdata-uti="([^"]*)"', tag)
+        uti = html.unescape(found.group(1)).lower() if found else ""
+        if "pdf" in uti:  # shown as pages when it is there: that download is tried again as a whole
+            return whole
+        title = html.unescape(re.sub(r"<[^>]*>", "", m.group(1))).strip()
+        suffix = posixpath.splitext(title.lower())[1]
+        if suffix not in _FILE_SUFFIXES:
+            suffix = _FILE_TYPES.get(uti, ".bin")
+        try:
+            got = Path(download(html.unescape(href.group(1)), media))
+            new = _place_new_name(got, got.with_name(got.name + suffix))
+            if new is None:
+                got.unlink(missing_ok=True)
+                raise OSError("no free name for the file")
+        except (AuthRequired, RemoteUnavailable):
+            raise
+        except Exception as exc:  # noqa: BLE001 - the address stays: noticed and tried again
+            log.info("Note file not downloaded: %s", type(exc).__name__)
+            return whole
+        count += 1
+        rel = urllib.parse.quote(os.path.relpath(new, page.parent).replace("\\", "/"))
+        return tag.replace(href.group(0), f' href="{rel}"', 1) + whole[len(tag):]
+
+    text = _FILE_LINK.sub(swap, text)
+    if count:
+        page.write_text(text, encoding="utf-8")
+    return count
+
+
 OBJECT_TAG = re.compile(r'<object\b[^>]*?\sdata="([^"#]+)"[^>]*>.*?</object>', re.IGNORECASE | re.DOTALL)
 
 
@@ -1393,6 +1453,11 @@ def _is_our_index(p: Path) -> bool:
 STAGE_PREFIX = ".skyfold-tmp-note-"
 # pyicloud leaves an attachment's iCloud web address in the page when its download failed
 _MISSING_ATTACHMENT = re.compile(r"""(?i)\b(?:src|data|poster|href)\s*=\s*["']?https?://[^"'\s>]*icloud-content\.com""")
+
+
+# Names only Skyfold's own downloads and conversions get. Such a file that appeared during an export and
+# isn't in the published page is removed at once; any other name in that folder may be yours.
+_EXPORT_FILE = re.compile(r"icloud-asset-[0-9a-f]{32}|" + re.escape(STAGE_PREFIX))
 
 
 def _digest(p: Path) -> str:
@@ -1629,6 +1694,76 @@ class NotesSyncer:
                 out[p.relative_to(self.root).as_posix()] = [st.st_size, st.st_mtime_ns]
         return out
 
+    def _drop_fresh(self, nid: str, present, keep) -> _Assets:
+        """Files an export made that its page doesn't use (a failed attempt, or pictures not shown):
+        removed at once, not collected attempt after attempt. Returns what is still there."""
+        left: _Assets = {}
+        for rel, mark in self._asset_files(nid).items():
+            if rel in present or rel in keep:
+                continue
+            p = self.root / rel
+            if _EXPORT_FILE.match(p.name) and inside_root(self.root, p):
+                try:
+                    p.unlink()
+                    continue
+                except OSError:
+                    pass  # may still be open: written down by the caller
+            left[rel] = mark
+        folder = self._asset_folder(nid)
+        if folder is not None and not left and not present and not keep:
+            try:
+                folder.rmdir()
+            except OSError:
+                pass
+        return left
+
+    def _write_down(self, nid: str, files: _Assets, known: _Assets) -> None:
+        """Files of this note that couldn't be removed now: a lock, a deletion or the next successful
+        export takes them away."""
+        for rel, mark in files.items():
+            try:
+                mark.append(_digest(self.root / rel))
+            except OSError:
+                pass  # may still be open, keep its size and time for retry
+        if files:
+            self.state.set(f"assets:{nid}", json.dumps({**known, **files}))
+
+    def _tidy_exports(self) -> None:
+        """An export the app never finished (a crash, a power cut): its downloads belong to no page."""
+        for key, value in self.state.items("exporting:"):
+            nid = key.removeprefix("exporting:")
+            try:
+                present = json.loads(value)
+                if not isinstance(present, list):
+                    raise ValueError
+            except ValueError:
+                self.state.set(key, None)
+                continue
+            row = self.state.all().get(nid)
+            known = self._known_assets(nid, row[1] if row else None)
+            left = {rel: mark for rel, mark in self._drop_fresh(nid, set(present), known).items()
+                    if _EXPORT_FILE.match(Path(rel).name)}
+            self._write_down(nid, left, known)
+            self.state.set(key, None)
+
+    def _resting(self, nid: str) -> bool:
+        """A note that failed several times in a row is tried less and less often (at most an hour apart),
+        so its attachments aren't downloaded on every check. An edit in Notes is always tried at once."""
+        try:
+            _count, until = json.loads(self.state.get(f"rest:{nid}") or "null")
+            return time.time() < until <= time.time() + 3600
+        except (ValueError, TypeError):
+            return False
+
+    def _rest(self, nid: str, again: bool) -> None:
+        try:
+            count = json.loads(self.state.get(f"rest:{nid}") or "null")[0] if again else 0
+            count = min(int(count) + 1, 12)
+        except (ValueError, TypeError, IndexError):
+            count = 1
+        wait = 0 if count < 6 else min(3600, 300 * 2 ** (count - 6))
+        self.state.set(f"rest:{nid}", json.dumps([count, time.time() + wait]))
+
     def _retry_attachment_cleanup(self) -> None:
         """Pictures of a note that is gone or locked now, which couldn't go to the Recycle Bin then
         (open in a viewer, say): tried again on every check until they are gone or changed by you."""
@@ -1852,6 +1987,7 @@ class NotesSyncer:
         for key, value in self.state.items("style_tx:"):
             self._finish_restyle(key, json.loads(value))
         self._tidy_leftovers()
+        self._tidy_exports()
         self._retry_attachment_cleanup()
         if self.state.get("format") != FORMAT:  # nicer pages / sharper drawings: export all again
             for nid, row in self.state.all().items():
@@ -1886,6 +2022,9 @@ class NotesSyncer:
             # updated from 1.0.18 (no folder map yet): a folder renamed since (even one 1.0.18 already
             # polled) can only be seen by reading all notes once
             full = True
+        if stored == cursor and not full and retries and self.state.get("quality") not in (None, QUALITY):
+            self._refresh_for_quality()  # one note that keeps failing doesn't hold this up for the others
+            return self.run(full=True)
         if stored == cursor and not full and not retries:
             if self.state.get("orphan_sweep") != "1":  # one-time tidy-up, works offline from the database
                 self._remove_leftover_pages(res)
@@ -1981,6 +2120,9 @@ class NotesSyncer:
                 if n.id in failed:
                     self.state.set(f"failed:{n.id}", None)
                 continue  # unchanged
+            if n.id in retries and retries[n.id].modified == n.modified and self._resting(n.id):
+                held_exports += 1
+                continue
             if res.exported >= self.MAX_PER_RUN:
                 res.more = True  # the rest follows next run (the cursor isn't advanced)
                 continue
@@ -1992,6 +2134,7 @@ class NotesSyncer:
                 # A failed inventory cannot be treated as an empty directory. Otherwise a failed
                 # export could claim an existing user file and remove it on the next lock.
                 present = self._asset_files(n.id, required=True)
+                self.state.set(f"exporting:{n.id}", json.dumps(sorted(present)))
                 out_dir = (self.root / rel).parent
                 if not inside_root(self.root, out_dir):
                     raise SyncError(t("{name} leads outside the notes folder; left alone", name=out_dir))
@@ -2014,6 +2157,7 @@ class NotesSyncer:
                         # the note moves to another name: its old page is written down (with its
                         # fingerprint) until it has really been removed
                         self.state.set(f"obsolete:{old[1]}", self.state.get(f"page:{n.id}") or "")
+                        self.state.set(f"obsolete_note:{old[1]}", n.id)
                     entry = self._publish_page(self.root / staged_rel, self.root / rel, n, old, folder, attached)
                 finally:
                     (self.root / staged_rel).unlink(missing_ok=True)
@@ -2026,22 +2170,16 @@ class NotesSyncer:
                 self._withdraw_locked(n, old, folder, modified, res)
                 continue
             except Exception as exc:  # noqa: BLE001
-                # the pictures this attempt already downloaded belong to the note: written down, so a lock,
-                # a deletion or the next successful export takes them away again
-                fresh = {} if present is None else {r: v for r, v in self._asset_files(n.id).items() if r not in present}
-                if fresh:
-                    for asset, mark in fresh.items():
-                        try:
-                            mark.append(_digest(self.root / asset))
-                        except OSError:
-                            pass  # may still be open, keep its size and time for retry
-                    self.state.set(f"assets:{n.id}", json.dumps({**self._known_assets(n.id, old[1] if old else None),
-                                                                 **fresh}))
+                # what this attempt already downloaded belongs to no page: it goes again right away
+                if present is not None:
+                    self._write_down(n.id, self._drop_fresh(n.id, present, ()), before)
+                    self.state.set(f"exporting:{n.id}", None)
                 if isinstance(exc, (Cancelled, AuthRequired, RemoteUnavailable)):
                     raise
                 # Save the retry before advancing any token, including on first sync or
                 # after a folder rename with no change to the note itself.
                 self.state.set(f"failed:{n.id}", json.dumps([n.title, n.folder_id, modified]))
+                self._rest(n.id, n.id in retries and retries[n.id].modified == n.modified)
                 if failed.get(n.id) == (modified or "?") or (n.id in retries and retries[n.id].modified == n.modified):
                     held_exports += 1
                     continue
@@ -2049,6 +2187,11 @@ class NotesSyncer:
                 self.cb.activity("error", t("Couldn't export note ({name}): {error}", name=n.title or n.id, error=brief(exc)))
                 continue
             self._accept_page(n.id, entry, before)
+            self._write_down(n.id, {rel: mark for rel, mark in self._drop_fresh(n.id, present, entry["assets"]).items()
+                                    if _EXPORT_FILE.match(Path(rel).name)},
+                             self._known_assets(n.id, None))
+            self.state.set(f"exporting:{n.id}", None)
+            self.state.set(f"rest:{n.id}", None)
             if old and old[1] and old[1].lower() != rel.lower():
                 if known_missing(self.root / old[1]) or self._remove(old, res, count=False):
                     self.state.set(f"obsolete:{old[1]}", None)  # renamed or moved: the old file is gone
@@ -2093,7 +2236,9 @@ class NotesSyncer:
         if not res.more and not res.errors and (res.full or self.state.get("orphan_sweep") != "1"):
             self._remove_leftover_pages(res)
             self.state.set("orphan_sweep", "1")
-        if not quiet_retry or held_exports != len(notes):
+        elif self.state.items("obsolete:"):  # an old name whose page was in use: soon, not only once a day
+            self._remove_leftover_pages(res)
+        if not quiet_retry or held_exports != len(notes) or self._index_outdated():
             self.write_index()
         if not res.errors and not res.more and not res.held:
             self.state.finish_read(cursor, folders)
@@ -2111,6 +2256,11 @@ class NotesSyncer:
             report_many(self.cb, kind, text, str(self.root / INDEX),
                         len(events) if kind == "move" else sum(1 for e in events if e[0] != "moved") or 1)
         return res
+
+    def _index_outdated(self) -> bool:
+        return self.state.get("index_owned") == "1" and (
+            self.state.get("index_layout") != INDEX_LAYOUT or (self.state.get("index_theme") or "system") != self.theme
+            or (self.state.get("index_lang") or "en") != language())
 
     ACTIVITY_EACH = 8  # up to this many exported notes get an entry each in the panel
 
@@ -2133,9 +2283,11 @@ class NotesSyncer:
         fingerprint of the page; here it goes to the Recycle Bin if it is still exactly that page and
         no note uses the name. Nothing is ever recognised by its name or its look: a file that isn't
         on that list - any copy the user made - is theirs."""
-        tracked = {r[1].lower() for r in self.state.all().values() if r[1]}
+        rows = self.state.all()
+        tracked = {r[1].lower() for r in rows.values() if r[1]}
         for key, recorded in self.state.items("obsolete:"):
             rel = key[len("obsolete:"):]
+            owner = rows.get(self.state.get(f"obsolete_note:{rel}") or "")
             p = self.root / rel
             if not known_missing(p):
                 try:
@@ -2147,13 +2299,14 @@ class NotesSyncer:
                     continue
             try:
                 if rel.lower() not in tracked and recorded and not known_missing(p) and not _is_link(p)                         and inside_root(self.root, p) and _digest(p) == recorded:
-                    self._trash(p)
+                    self._drop(p, forever=bool(owner and owner[5]))  # (locked now: not into the Recycle Bin)
                     res.removed += 1
                     self.cb.activity("trash", t("Notes: removed {name}", name=rel))
             except OSError as exc:
                 log.warning("Could not remove leftover note page %s: %s", p, exc)
                 continue  # stays written down: tried again next time
             self.state.set(key, None)
+            self.state.set(f"obsolete_note:{rel}", None)
 
     def _polish(self, rel: str, n: NoteInfo) -> None:
         p = self.root / rel
