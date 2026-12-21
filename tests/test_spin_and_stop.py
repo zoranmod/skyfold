@@ -31,19 +31,25 @@ def test_the_ring_turns_at_a_steady_speed_without_jumping_back(qapp, monkeypatch
         f.close()
 
 
-def test_stop_is_the_red_button_with_a_white_stop_mark(qapp):  # noqa: F811
+def test_stop_uses_a_red_mark_and_quiet_tint_in_the_sync_button_slot(qapp):  # noqa: F811
     before = qapp.styleSheet()
-    for pal in (theme.LIGHT, theme.DARK, theme.OLED):
+    for pal in (theme.LIGHT, theme.DARK, theme.OLED, theme.STEALTH, theme.OLED_STEALTH):
         qapp.setStyleSheet(theme.stylesheet(pal))  # (as the app does)
         f = flyout.Flyout(pal)
         try:
             f.set_state("syncing", "")
             assert f.sync_btn.text() and f.sync_btn.icon_name == "stop"
             img = f.sync_btn.grab().toImage()
-            mid = QColor(img.pixelColor(img.width() // 5, img.height() // 2))
-            assert mid.red() > 150 and mid.red() > mid.green() + 80 and mid.red() > mid.blue() + 80, mid.name()
+            size = img.size()
+            fill = img.pixelColor(img.width() // 2, img.height() // 5)
+            assert fill.red() > fill.green() and fill.red() > fill.blue()
+            assert fill != QColor(pal["danger_fill"])
+            assert f.sync_btn.palette().buttonText().color() == QColor(pal["err"])
             f.set_state("idle", "")
             assert f.sync_btn.icon_name == "sync"
+            img = f.sync_btn.grab().toImage()
+            assert img.size() == size and img.pixelColor(img.width() // 2, img.height() // 5) != fill
+            assert f.sync_btn.palette().buttonText().color() == QColor(pal["accent_fg"])
         finally:
             f.close()
             qapp.setStyleSheet(before)

@@ -1696,6 +1696,9 @@ def main() -> int:
             return _tell_running()
     if "--quit" in sys.argv:
         return 0  # nothing running
+    from .ui import typography
+
+    typography.install(app)
     QLocalServer.removeServer(instance)
     server = QLocalServer()
     if hasattr(server, "setSocketOptions"):

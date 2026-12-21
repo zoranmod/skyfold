@@ -15,7 +15,6 @@ from __future__ import annotations
 import logging
 import os
 import subprocess
-import sys
 import threading
 import time
 from datetime import datetime
@@ -44,7 +43,7 @@ from .panel_parts import SoftCard
 from .pills import PILL_SHEET, ZoomPill, _tokens
 from .settings_parts import ElidedLabel
 from .icons import glyph
-from .theme import service_color
+from .theme import action_pair, contrast_colors, paint_selection_marker, selection_tint, service_color
 
 log = logging.getLogger(__name__)
 
@@ -62,8 +61,8 @@ RETRY_INDEX = 30.0  # seconds before pages that couldn't be read are tried again
 RETRY_NOTE = 5.0
 DOC_SIDE = D.COMPONENT["doc_side"]  # the note's padding left and right (the design: 26 above, 40 at the sides)
 DOC_LEFT = DOC_SIDE - 4  # (on the left, 4 px of it are the room to grab the line between list and note)
-ZOOM_BOTTOM, ZOOM_RIGHT = 14, 24  # the size bar over the note: from its foot, and from its right (the scroll bar)
-DOC_BOTTOM = 26 + 36  # under the note's last line: the design's 26, and the size bar's height
+ZOOM_BOTTOM, ZOOM_RIGHT = D.METRIC["glyph"], D.SPACE["xl"]
+DOC_BOTTOM = D.METRIC["caption"] + D.METRIC["tab"]
 HEAD_MARK = D.INK['table_marker']  # a table's head cells carry this background from the style sheet until polished
 MAX_TABLES = 200  # tables of one note drawn as cards (any further ones: text only)
 
@@ -72,39 +71,6 @@ def _blend(a: str, b: str, f: float) -> str:
     ca, cb = QColor(a), QColor(b)
     return QColor(round(ca.red() * (1 - f) + cb.red() * f), round(ca.green() * (1 - f) + cb.green() * f),
                   round(ca.blue() * (1 - f) + cb.blue() * f)).name()
-
-
-def high_contrast() -> bool:
-    try:
-        hints = QApplication.styleHints()  # kept in a variable: a temporary would be deleted too soon
-        acc = hints.accessibility()
-        return acc.contrastPreference() == Qt.ContrastPreference.HighContrast
-    except Exception:  # noqa: BLE001 - older Qt
-        return False
-
-
-def contrast_colors() -> dict[str, QColor] | None:
-    """The Windows contrast theme's own colours (window, text, highlight, highlighted text), or
-    None when no contrast theme is on. Read from Windows itself: Skyfold's palette replaces Qt's."""
-    if not high_contrast():
-        return None
-    pal = QApplication.style().standardPalette()
-    out = {"window": pal.color(QPalette.Base), "text": pal.color(QPalette.Text),
-           "high": pal.color(QPalette.Highlight), "high_text": pal.color(QPalette.HighlightedText)}
-    if sys.platform == "win32":
-        try:
-            import ctypes
-
-            get = ctypes.windll.user32.GetSysColor
-
-            def col(i: int) -> QColor:
-                v = get(i)
-                return QColor(v & 0xFF, (v >> 8) & 0xFF, (v >> 16) & 0xFF)
-
-            out = {"window": col(5), "text": col(8), "high": col(13), "high_text": col(14)}
-        except Exception:  # noqa: BLE001
-            pass
-    return out
 
 
 def _alpha(colour: str, a: float) -> QColor:
@@ -124,11 +90,11 @@ def _layers(c: dict[str, str]) -> dict[str, QColor]:
     if QColor(c["bg"]).lightness() < 128:
         return {"layer2": QColor(*D.LAYER['white_20']), "hover": QColor(*D.LAYER['white_18']),
                 "stroke": QColor(*D.LAYER['white_18']), "stroke2": QColor(*D.LAYER['white_31']),
-                "sel": _alpha(c["accent"], 0.16), "sel_hover": _alpha(c["accent"], 0.22),
+                "sel": selection_tint(c),
                 "text": QColor(c["text"]), "text2": QColor(c["muted"]), "text3": QColor(c["muted2"])}
     return {"layer2": QColor(*D.LAYER['white_235']), "hover": QColor(*D.LAYER['black_10']),
             "stroke": QColor(*D.LAYER['black_15']), "stroke2": QColor(*D.LAYER['black_28']),
-            "sel": _alpha(c["accent"], 0.10), "sel_hover": _alpha(c["accent"], 0.14),
+            "sel": selection_tint(c),
             "text": QColor(c["text"]), "text2": QColor(c["muted"]), "text3": QColor(c["muted2"])}
 
 
@@ -153,12 +119,24 @@ def _row_colors(c: dict[str, str]) -> dict:
     hc = contrast_colors()
     if hc is not None:
         return {"bg": hc["window"], "text": hc["text"], "muted": hc["text"], "sel": hc["high"],
-                "sel_hover": hc["high"], "hover": hc["high"], "on": hc["high_text"], "focus": hc["high_text"],
-                "layer2": hc["high"], "bar": hc["high_text"]}
+                "hover": hc["high"], "on": hc["high_text"], "focus": hc["high_text"], "bar": hc["high_text"]}
     k = _layers(c)
-    return {"bg": None, "text": k["text"], "muted": k["text3"], "sel": k["sel"], "sel_hover": k["sel_hover"],
-            "hover": k["hover"], "on": None, "focus": QColor(c["focus_ring"]), "layer2": k["layer2"],
-            "bar": QColor(c["accent"])}
+    return {"bg": None, "text": k["text"], "muted": k["text3"], "sel": k["sel"],
+            "hover": k["hover"], "on": None, "focus": QColor(c["focus_ring"]), "bar": QColor(c["accent_fg"])}
+
+
+def _row_layer(p, r, k, selected, hovered):
+    """Folders and notes share the Settings selection marker. A hover never hides the selection."""
+    p.setPen(Qt.NoPen)
+    for active, key in ((hovered, "hover"), (selected, "sel")):
+        if active:
+            p.setBrush(k[key])
+            p.drawRoundedRect(r, D.RADIUS["control"], D.RADIUS["control"])
+    if selected:
+        paint_selection_marker(p, r, k["bar"])
+    if (selected or hovered) and k["on"] is not None:
+        return k["on"], k["on"]
+    return k["text"], k["text"] if selected else k["muted"]
 
 
 def _long_when(iso: str) -> str:
@@ -194,7 +172,7 @@ CHECK_ON_IMG, CHECK_OFF_IMG = _box_img(True), _box_img(False)
 
 def _check_box(c: dict, on: bool, dpr: float, zoom: float = 1.0):
     """A checklist box as in the design: 18 px, corners of 5, a 1.5 px quiet border; when done,
-    filled with the accent and a tick. Drawn at the note's zoom (the text grows, the box too)."""
+    a quiet tint and a contrasting tick. Drawn at the note's zoom (the text grows, the box too)."""
     size, gap = BOX * zoom, BOX_GAP * zoom
     img = QImage(max(1, round((size + gap) * dpr)), max(1, round(size * dpr)), QImage.Format_ARGB32_Premultiplied)
     img.setDevicePixelRatio(dpr)
@@ -202,19 +180,22 @@ def _check_box(c: dict, on: bool, dpr: float, zoom: float = 1.0):
     p = QPainter(img)
     p.setRenderHint(QPainter.Antialiasing)
     p.scale(zoom, zoom)
-    box = QRectF(0.75, 0.75, BOX - 1.5, BOX - 1.5)
+    stroke = D.STROKE["outline"]
+    box = QRectF(stroke / 2, stroke / 2, BOX - stroke, BOX - stroke)
+    hc = contrast_colors()
     if on:
-        p.setPen(Qt.NoPen)
-        p.setBrush(QColor(c["btn"]))
-        p.drawRoundedRect(QRectF(0, 0, BOX, BOX), D.METRIC['compact_pad'], D.METRIC['compact_pad'])
+        fill, ink = (hc["high"], hc["high_text"]) if hc else action_pair(c, "primary")
+        p.setPen(QPen(QColor(ink), stroke))
+        p.setBrush(QColor(fill))
+        p.drawRoundedRect(box, D.QT["curves"]["check"], D.QT["curves"]["check"])
         tick = QPainterPath(QPointF(5.0, 9.4))
         tick.lineTo(QPointF(7.8, 12.1))
         tick.lineTo(QPointF(13.0, 6.3))
-        p.setPen(QPen(QColor(c["accent_text"]), D.STROKE["tick"], Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        p.setPen(QPen(QColor(ink), D.STROKE["tick"], Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
         p.setBrush(Qt.NoBrush)
         p.drawPath(tick)
     else:
-        p.setPen(QPen(QColor(c["muted2"]), D.STROKE["outline"]))
+        p.setPen(QPen(hc["text"] if hc else QColor(c["muted2"]), stroke))
         p.setBrush(Qt.NoBrush)
         p.drawRoundedRect(box, D.QT["curves"]["check"], D.QT["curves"]["check"])
     p.end()
@@ -366,7 +347,6 @@ class _NoteDelegate(QStyledItemDelegate):
         if row is None:
             return
         k = _row_colors(self.win.c)
-        text, muted, focus = k["text"], k["muted"], k["focus"]
         p.save()
         p.setRenderHint(QPainter.Antialiasing)
         if k["bg"] is not None:
@@ -374,14 +354,9 @@ class _NoteDelegate(QStyledItemDelegate):
         r = QRectF(opt.rect).adjusted(0, 0, 0, -NOTE_GAP)
         selected = bool(opt.state & QStyle.State_Selected)
         hovered = bool(opt.state & QStyle.State_MouseOver)
-        if selected or hovered:
-            p.setPen(Qt.NoPen)
-            p.setBrush((k["sel_hover"] if hovered else k["sel"]) if selected else k["hover"])
-            p.drawRoundedRect(r, D.RADIUS['control'], D.RADIUS['control'])
-        if (selected or hovered) and k["on"] is not None:
-            text = muted = k["on"]
+        text, muted = _row_layer(p, r, k, selected, hovered)
         if selected and self.win.notes.hasFocus() and getattr(self.win, "keyboard_used", False):
-            p.setPen(QPen(focus, D.STROKE["focus"]))
+            p.setPen(QPen(k["focus"], D.STROKE["focus"]))
             p.setBrush(Qt.NoBrush)
             p.drawRoundedRect(r.adjusted(1, 1, -1, -1), D.RADIUS['control'], D.RADIUS['control'])
         title_f, snip_f, date_f, h1, h2 = self.fonts(opt.font)
@@ -469,7 +444,6 @@ class _FolderDelegate(QStyledItemDelegate):
     def paint(self, p: QPainter, opt, idx) -> None:
         tree = self.win.folders
         k = _row_colors(self.win.c)
-        text, muted, hover, focus = k["text"], k["muted"], k["hover"], k["focus"]
         depth, parent = 0, idx.parent()
         while parent.isValid():
             depth, parent = depth + 1, parent.parent()
@@ -489,19 +463,9 @@ class _FolderDelegate(QStyledItemDelegate):
         hovered = bool(opt.state & QStyle.State_MouseOver)
         if hovered and _labelled(idx):
             hovered = tree.viewport().mapFromGlobal(QCursor.pos()).y() >= r.top()
-        lit = selected or hovered
-        if lit:
-            p.setPen(Qt.NoPen)
-            p.setBrush(k["layer2"] if selected else hover)
-            p.drawRoundedRect(r, D.RADIUS['control'], D.RADIUS['control'])
-        if selected:
-            p.setPen(Qt.NoPen)
-            p.setBrush(k["bar"])
-            p.drawRoundedRect(QRectF(r.left(), r.top() + 9, 3, r.height() - 18), D.METRIC['outline'], D.METRIC['outline'])
-        if lit and k["on"] is not None:
-            text = muted = k["on"]
+        text, muted = _row_layer(p, r, k, selected, hovered)
         if selected and tree.hasFocus() and getattr(self.win, "keyboard_used", False):
-            p.setPen(QPen(focus, D.STROKE["focus"]))
+            p.setPen(QPen(k["focus"], D.STROKE["focus"]))
             p.setBrush(Qt.NoBrush)
             p.drawRoundedRect(r.adjusted(1, 1, -1, -1), D.RADIUS['control'], D.RADIUS['control'])
         fm = opt.fontMetrics
@@ -522,7 +486,10 @@ class _FolderDelegate(QStyledItemDelegate):
             right -= CHEVRON
         icon = idx.data(Qt.DecorationRole)
         if icon is not None:
-            icon.paint(p, int(x), int(r.center().y() - 9), 18, 18)
+            size = D.METRIC["lead"]
+            if k["on"] is not None:
+                icon = glyph("folder" if idx.data(FOLDER_PATH) else "note", text.name(), size)
+            icon.paint(p, int(x), int(r.center().y() - size / 2), size, size)
             x += 28
         count = idx.data(FOLDER_COUNT)
         cw = 0
@@ -604,7 +571,7 @@ class _Reader(QTextBrowser):
                 cur.insertBlock(original)
                 cur.movePosition(QTextCursor.Start)
                 cur.setBlockFormat(QTextBlockFormat())
-            heading = QTextCharFormat()  # the design's title: 600, 26 px, Segoe UI Variable Display
+            heading = QTextCharFormat()  # the design's title: 600, 26 px, display face
             heading.setFontFamilies(DISPLAY)
             heading.setFontPointSize(font.pointSizeF() * D.PX["note_title"] / D.PX["body"])
             heading.setFontWeight(QFont.DemiBold)
@@ -1115,6 +1082,7 @@ class NotesWindow(LibraryDialog):
         self.search.setMinimumWidth(D.METRIC['column'])
         self.search.returnPressed.connect(lambda: self.notes.setFocus())
         self.search_field = SearchField(self.search, palette)
+        self.search.installEventFilter(self)
         self.status = _StatusLabel("", Qt.ElideRight)
         self.status.setObjectName("NoteStatus")
         self.status.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
@@ -1619,7 +1587,7 @@ class NotesWindow(LibraryDialog):
         self._resume_pos = None
         if self._resume_id == row.id:
             self._resume_id = None
-        font = QFont(QApplication.font())  # the design's body text: 14 px Segoe UI Variable
+        font = QFont(QApplication.font())  # the design's body text: 14 px UI text
         font.setFamilies(D.FONT["text"])
         font.setPointSizeF(D.PT['body'] * NotesWindow.zoom)
         self.reader.show_page(page, clean, keep_pictures=same_note, css=self._css(), font=font,
@@ -1757,6 +1725,7 @@ class NotesWindow(LibraryDialog):
 
         hl = "".join(f".hl{i + 1}{{background-color:{_blend(c['bg'], col, 0.35)}}}"
                      for i, col in enumerate(HIGHLIGHTS))
+        fill, ink = action_pair(c, "primary")
         return (f"body{{color:{text2}}} a{{color:{c['accent_fg']}}}"
                 f"p{{margin-top:0;margin-bottom:{px(D.METRIC['glyph'])}}}"
                 f"h1{{font-size:{pt(D.PX['title'])};font-weight:600;color:{c['text']};margin-top:{px(D.METRIC['lead'])};margin-bottom:{px(D.SPACE['s'])}}}"
@@ -1769,7 +1738,7 @@ class NotesWindow(LibraryDialog):
                 f"th{{background-color:{HEAD_MARK};font-weight:600}}"
                 f"blockquote{{color:{text3}}} .sf-file{{color:{text3}}}"
                 f".sf-box{{font-family:{D.stack('symbol')};font-size:large;color:{text3}}}"
-                f".sf-done{{background-color:{c['btn']};color:{c['accent_text']}}}" + hl)
+                f".sf-done{{background-color:{fill};color:{ink}}}" + hl)
 
     # --- links --------------------------------------------------------------------------------
     def _on_link(self, url: QUrl) -> None:
@@ -1815,6 +1784,11 @@ class NotesWindow(LibraryDialog):
     def _place_zoom(self) -> None:
         pill, r = self.zoom_pill, self.reader
         pill.adjustSize()
+        # In a narrow column even a short checklist or table runs under the controls.
+        # Keep the pill inside the reader but outside the scrolling text.
+        foot = pill.height() + ZOOM_BOTTOM + D.SPACE["s"] if r.width() < D.METRIC["dialog"] else 0
+        if r.viewportMargins().bottom() != foot:
+            r.setViewportMargins(0, 0, 0, foot)
         pill.move(max(0, r.width() - ZOOM_RIGHT - pill.width()), max(0, r.height() - ZOOM_BOTTOM - pill.height()))
         pill.shadow.follow()
         pill.raise_()
@@ -1868,6 +1842,10 @@ class NotesWindow(LibraryDialog):
     def eventFilter(self, obj, e) -> bool:  # noqa: N802
         if obj is getattr(self, "reader", None) and e.type() in (QEvent.Resize, QEvent.Show):
             self._place_zoom()
+        if obj is getattr(self, "search", None) and e.type() == QEvent.Resize:
+            label = t("Search notes")
+            fits = self.search.fontMetrics().horizontalAdvance(label) + D.SPACE["s"] <= self.search.width()
+            self.search.setPlaceholderText(label if fits else t("Search"))
         if e.type() in (QEvent.KeyPress, QEvent.MouseButtonPress) and obj in getattr(self, "_watched", ()):
             used = e.type() == QEvent.KeyPress
             if used != self.keyboard_used:
@@ -1918,13 +1896,14 @@ class NotesWindow(LibraryDialog):
                            # the design's search field: a lighter layer, a stronger hairline, 13.5 px
                            f"SoftCard#LibrarySearch {{ qproperty-fill:{_rgba(k['layer2'])};"
                            f" qproperty-stroke:{_rgba(k['stroke2'])}; }}"
-                           f"SoftCard#LibrarySearch QLineEdit {{ font-size:{D.PT['search']}pt; }}"
+                           f"SoftCard#LibrarySearch QLineEdit {{ font-size:{D.PT['search']}pt;"
+                           f" placeholder-text-color:{palette['muted']}; }}"
                            f"QSplitter#NoteColumns::handle {{ border-left:{D.METRIC['hairline']}px solid {_rgba(k['stroke'])};"
                            " background:transparent; }"
                            f"QLabel#NoteMeta {{ font-size:{D.PT['caption']}pt; color:{palette['muted2']}; }}"
                            f"QLabel#NoteStatus {{ font-size:{D.PT['caption']}pt; color:{palette['muted2']}; }}")
         pal = self.search.palette()
-        pal.setColor(QPalette.PlaceholderText, QColor(palette["muted2"]))
+        pal.setColor(QPalette.PlaceholderText, QColor(palette["muted"]))
         self.search.setPalette(pal)
         if self.glass and self.isVisible():
             self._material()

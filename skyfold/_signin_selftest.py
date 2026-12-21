@@ -24,6 +24,10 @@ def run(report: str) -> str:
             raise RuntimeError("Offline sign-in selftest forbids networking")
     sys.addaudithook(offline)
     app = QApplication.instance() or QApplication([])
+    from .ui import typography
+
+    if not typography.install(app):
+        raise RuntimeError("Packaged UI font check failed")
     app.setQuitOnLastWindowClosed(False)
     settings = Settings(apple_id="skyfold-ui@example.invalid", paused=True,
                         photos_dir_confirmed=True, notifications=False)

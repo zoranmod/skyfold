@@ -1062,6 +1062,18 @@ class SyncWorker(QObject):
                 return
         elif self.settings.bookmarks_enabled and self._bookmarks_problem:
             problems.append(self._bookmarks_problem)  # waiting for the next attempt isn't a success
+        # A paired PC publishes at the normal sync interval, independently of the
+        # six-hour Safari read. No Apple session or browser mutations in the sender.
+        if (self.settings.bookmarks_enabled and self.settings.drive_enabled
+                and self.api is not None and self.drive is not None and not self._halt()):
+            try:
+                from . import favorites_sender
+
+                account = str(getattr(self.api, "account_name", "") or self.settings.apple_id)
+                favorites_sender.publish(account, self._halt)
+            except Exception:
+                # A filesystem or parser error may include private paths.
+                problems.append(t("Could not send favorites. Check Safari Favorites in Bookmarks."))
         came_from("bookmarks", before)
         if self._halt():
             return  # (checked again right before Drive starts: Stop during the bookmarks)

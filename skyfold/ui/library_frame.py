@@ -93,6 +93,8 @@ class LibraryDialog(OwnTitleBar, _Dialog):
             # over the material, buttons and lists are light layers too (as in Settings)
             + (f"QPushButton, QComboBox {{ background:{g['control']}; border-color:{g['stroke2']}; }}"
                f"QPushButton:hover, QComboBox:hover {{ background:{g['hover']}; }}"
+               "QPushButton#Link, QPushButton#Link:hover, QPushButton#Link:pressed"
+               " { background:transparent; border:none; }"
                + action_style(c, "QPushButton#Primary", "primary")
                # (the keyboard focus after them, in its solid colours: see focus_rules)
                + focus_rules(c) if material else "") +

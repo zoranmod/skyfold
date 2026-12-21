@@ -176,11 +176,11 @@ def hold_ms(detail: str, button: bool = False) -> int:
 
 def _fonts() -> tuple[QFont, QFont]:
     title = QFont()
-    title.setFamilies(TOKENS["font"]["text"][:3])
+    title.setFamilies(D.FONT["text"])
     title.setPixelSize(TOKENS["type"]["label"]["size"])  # 13 semibold
     title.setWeight(QFont.DemiBold)
     detail = QFont()
-    detail.setFamilies(TOKENS["font"]["text"][:3])
+    detail.setFamilies(D.FONT["text"])
     detail.setPixelSize(TOKENS["type"]["caption"]["size"])  # 12
     return title, detail
 
@@ -404,12 +404,13 @@ class ToastCard(QWidget):
     def _paint_button(self, p: QPainter) -> None:
         b = self.button_rect().translated(self._dragged, 0)
         radius = TOKENS["radius"]["control"]
-        p.setPen(Qt.NoPen)
-        from .theme import action_pair
-
-        fill, text = action_pair(self.c, "primary", hot=self.hot)
+        fill, text, edge = D.action_colors(self.c, "primary", hot=self.hot,
+                                           down=self.hot and self._press is not None and not self._dragged)
+        stroke = D.STROKE["hairline"]
+        inset = stroke / 2
+        p.setPen(QPen(QColor(edge), stroke))
         p.setBrush(QColor(fill))
-        p.drawRoundedRect(b, radius, radius)
+        p.drawRoundedRect(b.adjusted(inset, inset, -inset, -inset), radius, radius)
         p.setPen(QColor(text))
         p.setFont(self._detail_font)
         p.drawText(b, Qt.AlignCenter, fit(self.actions[0][0], self._detail_font, MAX_DETAIL // 2))
@@ -476,6 +477,9 @@ class ToastCard(QWidget):
     def mousePressEvent(self, e) -> None:  # noqa: N802
         if e.button() == Qt.LeftButton and self.note_rect().contains(e.position()):
             self._press = e.globalPosition().toPoint()
+            if self.actions and self.button_rect().contains(e.position()):
+                self.hot = True
+                self.update()
         super().mousePressEvent(e)
 
     def mouseMoveEvent(self, e) -> None:  # noqa: N802
@@ -496,6 +500,7 @@ class ToastCard(QWidget):
     def mouseReleaseEvent(self, e) -> None:  # noqa: N802
         if e.button() == Qt.LeftButton and self._press is not None:
             dragged, self._press = self._dragged, None
+            self.update()
             if dragged >= SWIPE:
                 self.closeRequested.emit()  # swiped away
             elif dragged > 4:  # not far enough: back in place

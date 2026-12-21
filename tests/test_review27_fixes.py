@@ -5,6 +5,7 @@ from pathlib import Path
 from skyfold import engine as pe
 from tests.test_engine import env as photos_env  # noqa: F401
 from tests.test_notes import env as notes_env  # noqa: F401
+from tests.test_review27_codex_ui_probes import qapp  # noqa: F401
 
 
 def test_gone_only_for_a_path_that_is_really_missing(tmp_path, monkeypatch):
@@ -73,10 +74,24 @@ def test_selected_text_and_switch_knob_contrast_in_both_themes():
         assert _contrast(c["accent_text"], c["accent_hover"]) >= 3
 
 
-def test_switch_knob_uses_the_accent_text_colour():
-    import inspect
+def test_switch_knob_contrasts_with_the_quiet_track(qapp, monkeypatch):  # noqa: F811
+    from PySide6.QtCore import Qt
+    from skyfold.ui import dialogs, theme
 
-    from skyfold.ui import dialogs
-
-    src = inspect.getsource(dialogs.Toggle.paintEvent)
-    assert '"#ffffff"' not in src and 'c["accent_text"]' in src
+    monkeypatch.setattr(theme, "contrast_colors", lambda: None)
+    switch = dialogs.Toggle("", theme.DARK)
+    switch.resize(switch.sizeHint())
+    switch.setChecked(True)
+    left = switch.PAD + switch.SIZE["height"] / 2
+    right = switch.PAD + switch.SIZE["width"] - switch.SIZE["height"] / 2
+    for c in (theme.LIGHT, theme.DARK, theme.OLED, theme.STEALTH, theme.OLED_STEALTH):
+        switch.apply_palette(c)
+        for hot, down in ((False, False), (True, False), (True, True)):
+            switch.setAttribute(Qt.WA_UnderMouse, hot)
+            switch.setDown(down)
+            image = switch.grab().toImage()
+            ratio = image.devicePixelRatio()
+            fill = image.pixelColor(round(left * ratio), image.height() // 2).name()
+            knob = image.pixelColor(round(right * ratio), image.height() // 2).name()
+            assert (fill, knob) == theme.action_pair(c, "primary", hot=hot, down=down)
+            assert _contrast(knob, fill) >= 4.5

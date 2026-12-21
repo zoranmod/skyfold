@@ -212,10 +212,9 @@ class _PillButton(QPushButton):
         p.setRenderHint(QPainter.Antialiasing)  # (the focus ring too, on a pill with no layer under it)
         r = QRectF(self.rect())
         if self.danger and self.isEnabled():
-            from .theme import action_pair
-
-            fill, danger_ink = action_pair(u["palette"], "destructive", hot=self.underMouse(), down=self.isDown())
-            _round(p, r, QColor(fill), None, D.QT["curves"]["segment"])
+            fill, danger_ink, edge = D.action_colors(u["palette"], "destructive",
+                                                     hot=self.underMouse(), down=self.isDown())
+            _round(p, r, QColor(fill), QColor(edge), D.QT["curves"]["segment"])
         elif self.isChecked():  # the chosen view: the solid material, raised a little
             p.setRenderHint(QPainter.Antialiasing)
             p.setPen(Qt.NoPen)

@@ -418,6 +418,8 @@
   "logo": {
     "$comment": "D6/D15 final (round 3): bare glyph, each app its own gradient. Master SVGs in logos/<app>.svg (64 grid), mono in logos/<app>-mono.svg.",
     "style": "bare_gradient_glyph_per_app",
+    "tray_sizes": [16, 20, 24, 28, 32, 40, 48, 64],
+    "large_sizes": [128, 256],
     "gradient_stops": [
       0,
       0.55,
@@ -746,6 +748,11 @@
   },
   "$comment_icons_0_5_1": "D24: glyphs stand bare everywhere. The tile colours (themes.*.tile), radius.tile_small, size.menu.tile and size.note.tile/tile_radius stay only while apps move over; new code draws no tile behind an icon. Glyph sizes: 16 in menus, 20 in notes and headers.",
   "qt": {
+    "skyfold_ui_font": {
+      "family": "Inter",
+      "files": {"400": "Inter-Regular.ttf", "600": "Inter-SemiBold.ttf"},
+      "license": "Inter-OFL.txt"
+    },
     "$comment": "Qt reference implementation. Logical units, exact point sizes for Qt rich text, overlay channels in RGBA order. Use the common scales first.",
     "metrics": {
       "hairline": 1,
@@ -1067,7 +1074,10 @@
       "press_black": 24
     },
     "settings_height": {
-      "policy": "tallest",
+      "$comment": "Skyfold Qt Settings follows Skyshot Dev. Keep the header anchored and scroll the active page above this height.",
+      "policy": "active_tab",
+      "preferred_width": 700,
+      "max_height": 720,
       "work_inset": "s",
       "fallback": 900
     },

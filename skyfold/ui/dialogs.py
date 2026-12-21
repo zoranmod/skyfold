@@ -8,7 +8,8 @@ import logging
 import time
 from typing import Any
 
-from PySide6.QtCore import QObject, QPoint, QPointF, QRect, QRectF, QRunnable, QSize, Qt, QThreadPool, QTimer, Signal, Slot
+from PySide6.QtCore import (QEasingCurve, QObject, QPoint, QPointF, QRect, QRectF, QRunnable, QSize, Qt,
+                            QThreadPool, QTimer, QVariantAnimation, Signal, Slot)
 from PySide6.QtGui import (QColor, QFont,
                            QPainter, QPalette, QPen, QPixmap)
 from PySide6.QtWidgets import (
@@ -171,7 +172,7 @@ class _ReleaseNotes(QTextBrowser):
 
     def style_notes(self, palette: dict[str, str]) -> None:
         """Readable as in the 1.1 design: body text 14 px with air between the lines, headings 600
-        in Segoe UI Variable Display (an all-capitals heading is set in sentence case), links in the
+        in the display face (an all-capitals heading is set in sentence case), links in the
         accent; on the card under it (no frame or background of its own)."""
         from PySide6.QtGui import QTextBlockFormat, QTextCharFormat, QTextCursor
 
@@ -734,9 +735,11 @@ def warn(parent, title: str, text: str, *, heading: str = "", kind: str = "warni
 
 
 class Toggle(QCheckBox):
-    """Windows 11 style switch drawn by hand (QSS cannot draw the knob)."""
+    """A quiet action tint and a sliding knob. Position and label both signal the state."""
 
+    SIZE = D.SIZE["toggle"]
     PAD = D.SPACE['xs']  # room around the switch for the focus ring, so it is never clipped
+    GAP = D.SPACE["m"]
 
     def __init__(self, text: str, palette: dict[str, str], state: bool = False) -> None:
         super().__init__(text)
@@ -747,6 +750,25 @@ class Toggle(QCheckBox):
         self.ask_before_on = None
         self.setMinimumHeight(D.METRIC['list_row'])
         self.setAttribute(Qt.WA_Hover)
+        self._slide = QVariantAnimation(self)
+        self._slide.setDuration(TOKENS["motion"]["switch_ms"])
+        self._slide.setEasingCurve(QEasingCurve.OutCubic)
+        self._slide.valueChanged.connect(self.update)
+        self.toggled.connect(self._slide_to)
+
+    def _slide_to(self, on: bool) -> None:
+        from .glow import animations_on
+
+        start = self._slide.currentValue() if self._slide.state() == QVariantAnimation.Running else float(not on)
+        self._slide.stop()
+        if self.isVisible() and animations_on() and start != float(on):
+            self._slide.setStartValue(start)
+            self._slide.setEndValue(float(on))
+            self._slide.start()
+
+    def hideEvent(self, event) -> None:  # noqa: N802
+        self._slide.stop()
+        super().hideEvent(event)
 
     def nextCheckState(self) -> None:  # noqa: N802
         if not self.isChecked() and self.ask_before_on is not None and not self.ask_before_on():
@@ -755,51 +777,69 @@ class Toggle(QCheckBox):
 
     def apply_palette(self, palette: dict[str, str]) -> None:
         self.c = palette
+        self.update()
 
     def sizeHint(self) -> QSize:  # noqa: N802
         fm = self.fontMetrics()
-        if self.state:
-            words = max(fm.horizontalAdvance(t("On")), fm.horizontalAdvance(t("Off")))
-            return QSize(40 + 12 + 2 * self.PAD + words, max(30, fm.height() + 8))
-        return QSize(52 + 2 * self.PAD + fm.horizontalAdvance(self.text()), max(30, fm.height() + 8))
+        words = (max(fm.horizontalAdvance(t("On")), fm.horizontalAdvance(t("Off")))
+                 if self.state else fm.horizontalAdvance(self.text()))
+        return QSize(self.SIZE["width"] + self.GAP + 2 * self.PAD + words,
+                     max(D.METRIC["list_row"], fm.height() + 2 * self.PAD))
 
     def hitButton(self, pos) -> bool:  # noqa: N802
         return self.rect().contains(pos)
 
     def paintEvent(self, _e) -> None:  # noqa: N802
+        from .theme import action_pair, contrast_colors
+
         c = self.c
+        hc = contrast_colors()
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
+        if hc:
+            # A Windows foreground needs its own background, including beneath the label.
+            p.fillRect(self.rect(), hc["window"])
         if not self.isEnabled():
             p.setOpacity(0.4)
-        h, w = 20, 40
+        h, w = self.SIZE["height"], self.SIZE["width"]
         y = (self.height() - h) / 2
         on = self.isChecked()
-        hover = self.underMouse()
+        hover = self.isEnabled() and self.underMouse()
         x = self.width() - self.PAD - w if self.state else self.PAD
-        track = QRectF(x + 0.5, y + 0.5, w - 1, h - 1)
-        if on:
-            p.setPen(Qt.NoPen)
-            p.setBrush(QColor(c.get("btn_hover", c["accent_hover"]) if hover else c.get("btn", c["accent"])))
+        inset = D.STROKE["field"] / 2
+        track = QRectF(x, y, w, h).adjusted(inset, inset, -inset, -inset)
+        if hc:
+            ink = hc["high_text" if on else "text"]
+            p.setPen(QPen(hc["text"], D.STROKE["field"]))
+            p.setBrush(hc["high" if on else "window"])
+        elif on:
+            fill, ink = action_pair(c, "primary", hot=hover, down=self.isDown())
+            p.setPen(QPen(QColor(ink), D.STROKE["field"]))
+            p.setBrush(QColor(fill))
         else:
+            ink = c["muted"]
             p.setPen(QPen(QColor(c["text"] if hover else c["border_strong"]), D.STROKE["field"]))
             p.setBrush(Qt.NoBrush)
         p.drawRoundedRect(track, h / 2, h / 2)
-        knob = 14 if on else 12
-        cx = x + (w - h / 2 if on else h / 2)
+        progress = self._slide.currentValue() if self._slide.state() == QVariantAnimation.Running else float(on)
+        knob = self.SIZE["knob_off"] + (self.SIZE["knob_on"] - self.SIZE["knob_off"]) * progress
+        cx = x + h / 2 + (w - h) * progress
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor(c["accent_text"]) if on else QColor(c["muted"]))  # contrasts with the accent
+        p.setBrush(QColor(ink))
         p.drawEllipse(QPointF(cx, y + h / 2), knob / 2, knob / 2)
         if self.hasFocus():
-            p.setPen(QPen(QColor(c["accent"]), D.STROKE["focus"]))
+            p.setPen(QPen(hc["text"] if hc else QColor(c["focus_ring"]), D.STROKE["focus"]))
             p.setBrush(Qt.NoBrush)
-            p.drawRoundedRect(track.adjusted(-2.5, -2.5, 2.5, 2.5), h / 2 + 2, h / 2 + 2)
+            gap = D.STROKE["focus"] + inset
+            radius = h / 2 + D.STROKE["focus"]
+            p.drawRoundedRect(track.adjusted(-gap, -gap, gap, gap), radius, radius)
         if self.state:
-            p.setPen(QColor(c.get("muted2", c["muted"])))
-            p.drawText(QRectF(0, 0, x - 12, self.height()), Qt.AlignVCenter | Qt.AlignRight, t("On") if on else t("Off"))
+            p.setPen(hc["text"] if hc else QColor(c["muted2"]))
+            p.drawText(QRectF(0, 0, x - self.GAP, self.height()), Qt.AlignVCenter | Qt.AlignRight, t("On") if on else t("Off"))
             return
-        p.setPen(QColor(c["text"]))
-        p.drawText(QRectF(x + w + 12, 0, self.width() - x - w - 12, self.height()), Qt.AlignVCenter | Qt.AlignLeft, self.text())
+        p.setPen(hc["text"] if hc else QColor(c["text"]))
+        left = x + w + self.GAP
+        p.drawText(QRectF(left, 0, self.width() - left, self.height()), Qt.AlignVCenter | Qt.AlignLeft, self.text())
 
 
 def refresh_palette(palette: dict[str, str], skip: tuple = ()) -> None:
@@ -1264,10 +1304,10 @@ def _nav_color(c: dict[str, str], glyph_name: str) -> str:
 
 
 class SettingsDialog(_Dialog):
-    """The family's Settings (Skyshot's, D7 / D18): a glass window about 640 wide. The left column has
+    """The family's Settings (Skyshot's, D7 / D18): a glass window. The left column has
     the logo, "Skyfold" and "Settings", the tabs (General · Photos · iCloud Drive · Notes · Bookmarks ·
-    About) and the version; on the right the tab's title, then cards of rows, 42 high, label left and
-    control right. The window holds the tallest tab's height (up to the screen). A change applies at once
+    Sync · About) and the version; on the right the tab's title, then cards of rows, 42 high, label left and
+    control right. Its height follows the active tab. A change applies at once
     and a quiet "Saved" note confirms it: there is no Save or Cancel. Moved by its header, closed with
     its × or Esc; it does not close when it loses the focus."""
 
@@ -1279,7 +1319,7 @@ class SettingsDialog(_Dialog):
     checkUpdates = Signal()
     changed = Signal()  # a change was applied: result_settings() holds the settings now
 
-    PAGES = ("general", "photos", "drive", "notes", "bookmarks", "about")
+    PAGES = ("general", "photos", "drive", "notes", "bookmarks", "sync", "about")
 
     def __init__(self, settings: Settings, palette: dict[str, str], storage: dict | None = None,
                  get_api=None) -> None:
@@ -1298,14 +1338,20 @@ class SettingsDialog(_Dialog):
         self.reset_state = False
         self.reset_drive = False
         self._loading = False  # (controls being set from the settings: not a change of the user's)
-        self._held = 0  # the tallest the window has been since it opened: it never shrinks while open
         self.before = self.s.copy()  # the settings before the last change applied here
         from .glass import Glass, supported
 
         self.glass = self.glass and supported()
         self._glass = Glass()
         self.HEADER = size["header_height"]  # 52: the window is moved by it
-        self.setFixedWidth(size["width"])  # 640
+        self._preferred_width = D.QT["settings_height"]["preferred_width"]
+        self._work_connection = self._monitor_connection = None
+        self.setFixedWidth(self._screen_width())
+        self._glide = QVariantAnimation(self)
+        self._glide.setDuration(TOKENS["motion"]["tab_change_ms"])
+        self._glide.setEasingCurve(QEasingCurve.OutCubic)
+        self._glide.valueChanged.connect(self._set_height)
+        self._glide.finished.connect(self._settle)
 
         outer = QHBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -1350,6 +1396,7 @@ class SettingsDialog(_Dialog):
         self._build_drive()
         self._build_notes()
         self._build_bookmarks()
+        self._build_sync()
         self._build_about()
         # General is a second view of the same controls. All changes (including a cancelled
         # folder choice) go through the service page's validation and rollback, exactly once.
@@ -1393,14 +1440,13 @@ class SettingsDialog(_Dialog):
     def show_page(self, page: int | str) -> None:
         """Open on a tab, by its number or its name in PAGES ("drive", "notes"…)."""
         index = self.PAGES.index(page) if isinstance(page, str) else int(page)
-        self.nav.set_current(index)
-        self._tab_changed(self.nav.current)
+        self.nav.set_current(index)  # currentChanged calls _tab_changed once
 
     def _tab_changed(self, index: int) -> None:
         self._steady_columns()  # (before the tab shows: its cards are their width from the first frame)
         self.stack.setCurrentIndex(index)
         self.tab_title.setText(self.nav.tabs[index][0] if self.nav.tabs else "")
-        self._fit()
+        self._fit(animate=True)
 
     def tab_height(self, index: int | None = None, width: int | None = None) -> int:
         """The height a tab needs: its header and cards, never less than the column of tabs."""
@@ -1418,72 +1464,85 @@ class SettingsDialog(_Dialog):
         return max(need, self.nav.needed_height())
 
     def window_height(self, width: int | None = None) -> int:
-        """One height for every tab: the tallest tab's (up to the screen), so the window keeps its
-        size when the tab changes; a shorter tab leaves room under its last card."""
-        tallest = max((self.tab_height(i, width) for i in range(self.stack.count())), default=self.HEADER)
-        # (a line that wrapped more than measured made it taller once: it stays so on every tab)
-        return min(max(tallest, self._held if self.isVisible() else 0), self._limit())
+        """Measure the active cards. Dense pages scroll within the same compact frame."""
+        return min(self.tab_height(width=width), self._height_cap())
+
+    def _height_cap(self) -> int:
+        return min(self._limit(), D.QT["settings_height"]["max_height"])
+
+    def _screen_width(self) -> int:
+        screen = self.screen() or QApplication.primaryScreen()
+        if screen is None:
+            return self._preferred_width
+        return min(self._preferred_width, max(1, screen.availableGeometry().width() - 2 * self._inset()))
 
     def _limit(self) -> int:
-        """Up to the screen's work area the window is on, less the small margin _set_height keeps above
-        the taskbar and under the top: a tab that fits on the screen never scrolls (92% of the screen
-        left the tallest tab, General, a few pixels of scroll on a 1080p screen)."""
+        """The current screen's work area, less the inset above and below the window."""
         screen = self.screen() or QApplication.primaryScreen()
         if screen is None:
             return D.QT["settings_height"]["fallback"]
-        return screen.availableGeometry().height() - 2 * self._inset()
+        return max(1, screen.availableGeometry().height() - 2 * self._inset())
 
     @staticmethod
     def _inset() -> int:
         return D.SPACE[D.QT["settings_height"]["work_inset"]]
 
-    def _fit(self) -> None:
-        """Do not move the close button when the user changes tabs."""
-        self._set_height(self.window_height())
-        QTimer.singleShot(0, self, self._settle)
+    def _fit(self, *, animate: bool = False) -> None:
+        from .glow import animations_on
+
+        self._glide.stop()
+        target = self.window_height()
+        if animate and self.isVisible() and target != self.height() and animations_on():
+            # A rapid second click starts from the height already on screen.
+            start = self.height()
+            self._glide.blockSignals(True)
+            self._glide.setStartValue(start)
+            self._glide.setEndValue(target)
+            self._glide.blockSignals(False)
+            self._glide.start()
+        else:
+            self._set_height(target)
+            QTimer.singleShot(0, self, self._settle)
 
     def _set_height(self, h: int) -> None:
-        """The window's height; if its bottom would reach under the taskbar, it moves up just enough
-        (never above the top of the screen's work area)."""
+        """Keep the header fixed unless the new frame would leave the work area."""
         self.setFixedHeight(h)
-        if self.isVisible():
-            self._held = max(self._held, h)
         screen = self.screen() or QApplication.primaryScreen()
         if screen is None or not self.isVisible():
             return
-        avail = screen.availableGeometry()
+        inset = self._inset()
+        room = screen.availableGeometry().adjusted(inset, inset, -inset, -inset)
         frame = self.frameGeometry()
-        over = max(0, frame.bottom() - (avail.bottom() - self._inset()))
-        y = max(avail.top() + self._inset(), self.y() - over)
-        if y != self.y():
-            self.move(self.x(), y)
+        x = max(room.left(), self.x() - max(0, frame.right() - room.right()))
+        y = max(room.top(), self.y() - max(0, frame.bottom() - room.bottom()))
+        if (x, y) != (self.x(), self.y()):
+            self.move(x, y)
 
     def showEvent_place(self) -> None:
-        """Opened: within the screen's work area (its height may already be the tab's)."""
-        self._set_height(self.height())
+        """The destination monitor can differ from the one used during construction."""
+        if self.isVisible() and self._glide.state() != self._glide.State.Running:
+            self._screen_changed()
 
     def _settle(self) -> None:
-        """The tabs laid out at their real width: the window takes the tallest tab's height (lines wrap
-        at the page's real width), so no tab scrolls (up to the screen) and the size never changes."""
-        page = self.stack.currentWidget()
-        if not isinstance(page, QScrollArea) or page.widget() is None:
+        """Measure again after Qt has polished the visible page and wrapped its text."""
+        if not self.isVisible() or self._glide.state() == self._glide.State.Running:
             return
-        lay = page.widget().layout()
-        if lay is not None and lay.hasHeightForWidth():
-            target = self.window_height()
-            if abs(target - self.height()) > 1:
-                self._set_height(target)
-                QTimer.singleShot(0, self, self._unscroll)  # (once the page is laid out at the new height)
-                return
-        self._unscroll()
+        self._steady_columns()
+        target = self.window_height()
+        if target != self.height():
+            self._set_height(target)
+            QTimer.singleShot(0, self, self._unscroll)
+        else:
+            self._unscroll()
 
     def _unscroll(self) -> None:
-        """A line that still wrapped once more than measured: the window that much taller (up to the screen)."""
+        """Allow a wrapped line missed by the layout estimate if it still fits."""
+        if not self.isVisible() or self._glide.state() == self._glide.State.Running:
+            return
         page = self.stack.currentWidget()
         extra = page.verticalScrollBar().maximum() if isinstance(page, QScrollArea) else 0
-        if extra > 0 and self.height() < self._limit():
-            self._set_height(min(self._limit(), self.height() + extra))
-        self._steady_columns()
+        if extra > 0 and self.height() < self._height_cap():
+            self._set_height(min(self._height_cap(), self.height() + extra))
 
     def _gutter(self) -> int:
         """The scroll bar's room, kept free on every tab whether it scrolls or not."""
@@ -1491,7 +1550,7 @@ class SettingsDialog(_Dialog):
         return page.verticalScrollBar().sizeHint().width() if isinstance(page, QScrollArea) else 0
 
     def _body_width(self) -> int:
-        page = self.stack.width() if self.isVisible() else self.width() - self.nav.width()
+        page = self.width() - self.nav.width()
         return max(1, page - self._gutter())
 
     def _steady_columns(self) -> None:
@@ -1518,11 +1577,11 @@ class SettingsDialog(_Dialog):
             QDialog.showEvent(self, e)
             return
         if self.glass:  # the screen under the window, before it shows (the window is never in it)
-            self._glass.take(QRect(self.pos(), QSize(self.width(), self._limit())))
+            self._glass.take(QRect(self.pos(), QSize(self.width(), self._height_cap())))
         QDialog.showEvent(self, e)
-        if self.windowHandle() is not None and not getattr(self, "_watching_screen", False):
-            self._watching_screen = True  # another screen: its own height limit (and the window within it)
-            self.windowHandle().screenChanged.connect(lambda *_: self._screen_changed())
+        if self.windowHandle() is not None and self._monitor_connection is None:
+            self._monitor_connection = self.windowHandle().screenChanged.connect(self._screen_changed)
+            self._watch_work_area()
         QTimer.singleShot(0, self, self.showEvent_place)
         if self.glass:
             self._glass_style()
@@ -1537,13 +1596,31 @@ class SettingsDialog(_Dialog):
 
     def hideEvent(self, e) -> None:  # noqa: N802
         if not e.spontaneous():  # (minimized: kept for its return)
-            self._held = 0
+            self._glide.stop()
+            for connection in (self._monitor_connection, self._work_connection):
+                if connection is not None:
+                    self.disconnect(connection)
+            self._monitor_connection = self._work_connection = None
             self._glass.forget()
         super().hideEvent(e)
 
+    def _watch_work_area(self) -> None:
+        # A display scale or taskbar change need not change the QScreen.
+        if self._work_connection is not None:
+            self.disconnect(self._work_connection)
+            self._work_connection = None
+        screen = self.screen()
+        if screen is not None and self._monitor_connection is not None:
+            self._work_connection = screen.availableGeometryChanged.connect(self._resize_to_work_area)
+
     def _screen_changed(self) -> None:
-        """Moved to another screen: the height that screen allows (a shorter one never cuts it off)."""
-        self._held = min(self._held, self._limit())
+        self._watch_work_area()
+        self._resize_to_work_area()
+
+    def _resize_to_work_area(self) -> None:
+        """Reflow wrapped text when the work area narrows or widens."""
+        self.setFixedWidth(self._screen_width())
+        self._steady_columns()
         self._fit()
 
     def paintEvent(self, e) -> None:  # noqa: N802
@@ -1617,7 +1694,7 @@ class SettingsDialog(_Dialog):
         row.setObjectName("SetRow")
         row.setMinimumHeight(min_height)
         lay = QHBoxLayout(row)
-        lay.setContentsMargins(D.METRIC['glyph'], D.METRIC['inset'], D.SPACE['m'], D.METRIC['inset'])
+        lay.setContentsMargins(D.METRIC['glyph'], D.SPACE['xs'], D.SPACE['m'], D.SPACE['xs'])
         lay.setSpacing(CARD_GAP)
         group.addWidget(row)
         return row, lay
@@ -1690,9 +1767,9 @@ class SettingsDialog(_Dialog):
         lay.addLayout(col, 1)
         return row
 
-    def _link_card(self, group, icon: str, title: str, sub: str | None, action) -> QFrame:
+    def _link_card(self, group, icon: str, title: str, sub: str | None, action, *, path: bool = False) -> QFrame:
         """A row that does something when clicked, with a chevron on the right."""
-        from .settings_parts import ClickCard, IconLabel
+        from .settings_parts import ClickCard, ElidedLabel, IconLabel
 
         if group.count():
             line = QFrame()
@@ -1707,13 +1784,15 @@ class SettingsDialog(_Dialog):
         if sub:
             card.setAccessibleDescription(sub)
         row = QHBoxLayout(card)
-        row.setContentsMargins(D.METRIC['glyph'], D.METRIC['inset'], D.SPACE['m'], D.METRIC['inset'])
+        row.setContentsMargins(D.METRIC['glyph'], D.SPACE['xs'], D.SPACE['m'], D.SPACE['xs'])
         row.setSpacing(CARD_GAP)
         col = QVBoxLayout()
         col.setSpacing(D.METRIC['hairline'])
         col.addWidget(_label(title, "RowLabel", True))
         if sub:
-            col.addWidget(_label(sub, "RowSub", True))
+            detail = ElidedLabel(sub) if path else _label(sub, "RowSub", True)
+            detail.setObjectName("RowSub")
+            col.addWidget(detail)
         row.addLayout(col, 1)
         row.addWidget(IconLabel("chevron", self.c, 16), 0, Qt.AlignVCenter)
         card.clicked.connect(action)
@@ -1765,93 +1844,7 @@ class SettingsDialog(_Dialog):
     # pages ------------------------------------------------------------------------------
     def _build_general(self) -> None:
         lay = self._page(t("General"), "gear")
-        if self.storage.get("total"):  # the same storage bar as in the panel
-            from .flyout import StorageBar
-
-            card = SoftCard()
-            card.setObjectName("SetCard")
-            v = QVBoxLayout(card)
-            v.setContentsMargins(D.METRIC['lead'], D.METRIC['glyph'], D.METRIC['lead'], D.SPACE['l'])
-            bar = StorageBar(self.c, large=True)
-            bar.set(self.storage.get("used", 0), self.storage["total"], list(self.storage.get("parts", [])))
-            v.addWidget(bar)
-            lay.addWidget(card)
-
-        services = self._group(lay, t("Optional services"))
-        self.service_switches = {}
-        for key, name, detail in (
-                ("drive", t("iCloud Drive"), t("Sync files in both directions.")),
-                ("notes", t("Notes"), t("Read notes from iCloud on this PC.")),
-                ("bookmarks", t("Bookmarks"), t("Copy Safari bookmarks to this PC."))):
-            toggle = self._switch(getattr(self.s, key + "_enabled"))
-            self.service_switches[key] = toggle
-            self._setting(services, None, name, detail, toggle)
-        self._info(services, (t("Disabled services disappear from the panel and tray menu. Local files stay in place."),))
-
-        sync = self._group(lay, t("Syncing"))
-        self.poll = Combo()
-        for m in POLL_PRESETS:
-            self.poll.addItem(t("{n} min", n=m), m)
-        idx = min(range(len(POLL_PRESETS)), key=lambda i: abs(POLL_PRESETS[i] - self.s.poll_minutes))
-        self.poll.setCurrentIndex(idx)
-        self._setting(sync, "clock", t("Check iCloud every"),
-                      t("Each check reads only what changed."), self._wide(self.poll))
-        self.limit = Combo()
-        for mb in (0, 1, 2, 5, 10, 20, 50):
-            self.limit.addItem(t("No limit") if not mb else t("{n} MB/s", n=mb), mb)
-        self.limit.setCurrentIndex(max(0, self.limit.findData(self.s.speed_limit_mb)))
-        self._setting(sync, "speed", t("Download speed limit"),
-                      t("Keeps some of your connection free for calls."), self._wide(self.limit))
-        self.threshold = Spin(1, 10000, self.s.delete_threshold)
-        self._wide(self.threshold)
-        self._setting(sync, "shield", t("Ask before deleting more than"), t("Larger deletions wait for your OK."),
-                      self.threshold)
-        self.instant = self._switch(self.s.instant_local_deletes)
-        self._setting(sync, "trash", t("Send PC deletions right away"),
-                      t("Sent together after 15 quiet seconds, else with the next check."), self.instant)
-        self.upbuf = Combo()
-        self.upbuf.addItem(t("Automatic"), 0)
-        self.upbuf.addItem(t("Fixed 8 MB"), 8)
-        self.upbuf.setCurrentIndex(max(0, self.upbuf.findData(self.s.upload_buffer_mb)))
-        self._setting(sync, "upload", t("Upload send buffer"), t("Automatic is recommended."), self._wide(self.upbuf))
-
-        win = self._group(lay, t("Windows"))
-        self.autostart = self._switch(starts_with_windows(self.s.start_with_windows))
-        self._setting(win, "power", t("Start with Windows"),
-                      t("Turned on and off in Windows' Startup apps.") if store.packaged()
-                      else t("Skyfold waits quietly in the system tray."), self.autostart)
-        self.notif = Combo()
-        self.notif.addItem(t("Skyfold cards"), "skyfold")
-        self.notif.addItem(t("Windows notifications"), "windows")
-        self.notif.addItem(t("Important only"), "off")  # (sign-in, deletions to confirm, updates)
-        self.notif.setCurrentIndex(max(0, self.notif.findData(
-            self.s.notification_style if self.s.notifications else "off")))
-        self._setting(win, "bell", t("Notifications"),
-                      t("Skyfold cards show above the tray. Windows notifications stay in the "
-                        "Notification Center. Important only: sign-in, deletions to confirm, updates."),
-                      self._wide(self.notif))
-        self.tray_style = Combo()
-        self.tray_style.addItem(t("Blue, as the app"), "colour")
-        self.tray_style.addItem(t("White or black"), "mono")
-        self.tray_style.setCurrentIndex(max(0, self.tray_style.findData(self.s.tray_icon)))
-        self._setting(win, "palette", t("Tray icon"), t("White or black follows the taskbar."),
-                      self._wide(self.tray_style))
-        from .theme import THEMES
-
-        self.theme = Combo()
-        for code, name in THEMES.items():
-            self.theme.addItem(t(name), code)
-        self.theme.setCurrentIndex(list(THEMES).index(self.s.theme) if self.s.theme in THEMES else 0)
-        self._setting(win, "palette", t("Theme"), t("Follows Windows, or one look always."),
-                      self._wide(self.theme))
-        self.lang = Combo()
-        self.lang.addItem(t("Same as Windows"), "system")
-        for code, name in LANGUAGES.items():
-            self.lang.addItem(name, code)  # each language in its own words
-        self.lang.setCurrentIndex(max(0, self.lang.findData(self.s.language)))
-        self._setting(win, "globe", t("Language"), t("Skyfold restarts to show it."), self._wide(self.lang))
-
-        acc = self._group(lay, t("Account"))
+        acc = self._group(lay)
         account = "" if auth.signed_out() else self.s.apple_id or ""
         out = QPushButton(t("Sign out") if account else t("Sign in"))
         out.setAccessibleName(out.text())
@@ -1867,7 +1860,7 @@ class SettingsDialog(_Dialog):
         who = ElidedLabel(account or t("Not signed in"))  # (a long Apple ID never widens the tab)
         who.setObjectName("RowLabel")
         row = self._setting(acc, "cloud", who,
-                            t("Forgets this PC's sign-in to iCloud. Your files stay where they are.")
+                            t("Signing out keeps your files on this PC.")
                             if account else t("Sign in to iCloud"), out)
         from .. import avatar
         from .settings_parts import Avatar
@@ -1875,8 +1868,108 @@ class SettingsDialog(_Dialog):
         picture = avatar.path_for(account) if account else None
         row.layout().insertWidget(0, Avatar(account or "?", 32, str(picture) if picture and picture.exists() else None),
                                   0, Qt.AlignVCenter)
+
+        if self.storage.get("total"):  # the same storage bar as in the panel
+            from .flyout import StorageBar
+
+            _, v = self._row(acc)
+            v.setContentsMargins(D.METRIC["glyph"], D.SPACE["s"], D.METRIC["glyph"], D.SPACE["m"])
+            bar = StorageBar(self.c, large=True)
+            bar.set(self.storage.get("used", 0), self.storage["total"], list(self.storage.get("parts", [])))
+            v.addWidget(bar)
+
+        services = self._group(lay, t("Optional services"))
+        _, columns = self._row(services)
+        columns.setContentsMargins(D.SPACE["s"], D.SPACE["s"], D.SPACE["s"], D.SPACE["xs"])
+        self.service_switches = {}
+        for key, name, detail in (
+                ("drive", t("iCloud Drive"), t("Sync files in both directions.")),
+                ("notes", t("Notes"), t("Read notes from iCloud on this PC.")),
+                ("bookmarks", t("Bookmarks"), t("Copy Safari bookmarks to this PC."))):
+            toggle = self._switch(getattr(self.s, key + "_enabled"))
+            self.service_switches[key] = toggle
+            cell = QVBoxLayout()
+            cell.setSpacing(D.SPACE["xs"])
+            label = _label(name, "RowLabel", True)
+            label.setAlignment(Qt.AlignCenter)
+            label.setBuddy(toggle)
+            toggle.setAccessibleName(name)
+            toggle.setAccessibleDescription(detail)
+            label.setToolTip(detail)
+            toggle.setToolTip(detail)
+            cell.addWidget(label)
+            cell.addWidget(toggle, 0, Qt.AlignHCenter)
+            columns.addLayout(cell, 1)
+        self._info(services, (t("Disabled services disappear from the panel and tray. Files stay on this PC."),))
+
+        win = self._group(lay, t("Windows"))
+        self.autostart = self._switch(starts_with_windows(self.s.start_with_windows))
+        self._setting(win, "power", t("Start with Windows"),
+                      t("Turned on and off in Windows' Startup apps.") if store.packaged()
+                      else t("Skyfold waits quietly in the system tray."), self.autostart)
+        self.notif = Combo()
+        self.notif.addItem(t("Skyfold cards"), "skyfold")
+        self.notif.addItem(t("Windows notifications"), "windows")
+        self.notif.addItem(t("Important only"), "off")  # (sign-in, deletions to confirm, updates)
+        self.notif.setCurrentIndex(max(0, self.notif.findData(
+            self.s.notification_style if self.s.notifications else "off")))
+        self._setting(win, "bell", t("Notifications"),
+                      t("“Important only” includes sign-in, deletion requests and updates."),
+                      self._wide(self.notif))
+        self.tray_style = Combo()
+        self.tray_style.addItem(t("Blue, as the app"), "colour")
+        self.tray_style.addItem(t("White or black"), "mono")
+        self.tray_style.setCurrentIndex(max(0, self.tray_style.findData(self.s.tray_icon)))
+        self._setting(win, "palette", t("Tray icon"), t("White or black follows the taskbar."),
+                      self._wide(self.tray_style))
+        from .theme import THEMES
+
+        self.theme = Combo()
+        for code, name in THEMES.items():
+            self.theme.addItem(t(name), code)
+        self.theme.setCurrentIndex(list(THEMES).index(self.s.theme) if self.s.theme in THEMES else 0)
+        self._setting(win, "palette", t("Theme"), None, self._wide(self.theme))
+        self.lang = Combo()
+        self.lang.addItem(t("Same as Windows"), "system")
+        for code, name in LANGUAGES.items():
+            self.lang.addItem(name, code)  # each language in its own words
+        self.lang.setCurrentIndex(max(0, self.lang.findData(self.s.language)))
+        self._setting(win, "globe", t("Language"), t("Skyfold restarts to show it."), self._wide(self.lang))
+
         lay.addStretch(1)
 
+    def _build_sync(self) -> None:
+        lay = self._page(t("Sync"), "sync")
+        sync = self._group(lay, t("Schedule and speed"))
+        self.poll = Combo()
+        for m in POLL_PRESETS:
+            self.poll.addItem(t("{n} min", n=m), m)
+        idx = min(range(len(POLL_PRESETS)), key=lambda i: abs(POLL_PRESETS[i] - self.s.poll_minutes))
+        self.poll.setCurrentIndex(idx)
+        self._setting(sync, "clock", t("Check iCloud every"),
+                      t("Each check reads only what changed."), self._wide(self.poll))
+        self.limit = Combo()
+        for mb in (0, 1, 2, 5, 10, 20, 50):
+            self.limit.addItem(t("No limit") if not mb else t("{n} MB/s", n=mb), mb)
+        self.limit.setCurrentIndex(max(0, self.limit.findData(self.s.speed_limit_mb)))
+        self._setting(sync, "speed", t("Download speed limit"),
+                      t("Keeps some of your connection free for calls."), self._wide(self.limit))
+        self.upbuf = Combo()
+        self.upbuf.addItem(t("Automatic"), 0)
+        self.upbuf.addItem(t("Fixed 8 MB"), 8)
+        self.upbuf.setCurrentIndex(max(0, self.upbuf.findData(self.s.upload_buffer_mb)))
+        self._setting(sync, "upload", t("Upload send buffer"), t("Automatic is recommended."),
+                      self._wide(self.upbuf))
+
+        deletions = self._group(lay, t("Deleting"))
+        self.threshold = Spin(1, 10000, self.s.delete_threshold)
+        self._wide(self.threshold)
+        self._setting(deletions, "shield", t("Ask before deleting more than"),
+                      t("Larger deletions wait for your OK."), self.threshold)
+        self.instant = self._switch(self.s.instant_local_deletes)
+        self._setting(deletions, "trash", t("Send PC deletions right away"),
+                      t("Sent together after 15 quiet seconds, else with the next check."), self.instant)
+        lay.addStretch(1)
 
     def _build_photos(self) -> None:
         lay = self._page(t("Photos"), "photo")
@@ -1886,15 +1979,14 @@ class SettingsDialog(_Dialog):
         for key, label in FOLDER_STRUCTURES.items():
             self.structure.addItem(t(label), key)
         self.structure.setCurrentIndex(list(FOLDER_STRUCTURES).index(self.s.folder_structure))
-        self._setting(fold, "layout", t("Layout"), t("Folders for new photos, as 2025/11; existing ones stay."),
+        self._setting(fold, "layout", t("Layout"), t("Only affects new photos."),
                       self._wide(self.structure))
 
-        view = self._group(lay, t("Photos window"))
         self.photos_window = self._switch(self.s.photos_window)
-        self._setting(view, "window", t("Open the Photos window when I click Photos"),
-                      t("Off: a click on Photos opens the photos folder in File Explorer instead."), self.photos_window)
+        self._setting(fold, "window", t("Open the Photos window when I click Photos"),
+                      t("When off, the folder opens in File Explorer."), self.photos_window)
 
-        media = self._group(lay, t("Downloading"))
+        media = self._group(lay)
         self.videos = self._switch(self.s.include_videos)
         self._setting(media, "download", t("Download videos"), None, self.videos)
         self.live = self._switch(self.s.include_live_video)
@@ -1909,8 +2001,8 @@ class SettingsDialog(_Dialog):
         sending = self._group(lay, t("Uploading"))
         self.upload = self._switch(self.s.photos_upload)
         self.upload.ask_before_on = self._confirm_upload
-        self._setting(sending, "upload", t("Upload photos and videos I add to this folder to iCloud Photos"),
-                      t("Includes photos and videos that are already in this folder and its subfolders."),
+        self._setting(sending, "upload", t("Upload photos and videos to iCloud Photos"),
+                      t("Includes existing files here and in subfolders."),
                       self.upload)
 
         dele = self._group(lay, t("Deleting"))
@@ -1919,10 +2011,10 @@ class SettingsDialog(_Dialog):
                       t("The file goes to the Recycle Bin, where it can be restored."), self.del_pc)
         self.del_cloud = self._switch(self.s.delete_pc_to_cloud)
         self._setting(dele, "trash", t("Deleted on this PC → delete in iCloud too"),
-                      t("The photo goes to 'Recently Deleted' in iCloud Photos and can be restored for 30 days."),
+                      t("Recover for 30 days in iCloud Photos → Recently Deleted."),
                       self.del_cloud)
         self._link_card(dele, "download", t("Bring back photos I deleted only on this PC"),
-                        t("Downloads again the photos deleted on this PC while deleting in iCloud was off."),
+                        t("Downloads them again from iCloud Photos."),
                         self._restore_excluded)
         lay.addStretch(1)
 
@@ -1930,7 +2022,7 @@ class SettingsDialog(_Dialog):
         lay = self._page(t("iCloud Drive"), "folder")
         self.drive_on = self._service_head(
             lay, "folder", t("iCloud Drive"),
-            t("Keeps a folder on this PC and your iCloud Drive the same, in both directions."), self.s.drive_enabled)
+            t("Syncs this folder with iCloud Drive in both directions."), self.s.drive_enabled)
 
         # (the folder and which folders stay usable while Drive is off: a default folder that is refused
         # when turning Drive on - too small, unplugged, overlapping - is changed first, then Drive turned on)
@@ -1938,13 +2030,15 @@ class SettingsDialog(_Dialog):
         fold = self._group(lay, t("Drive folder"))
         self.drive_dir = self._folder_card(fold, self.s.drive_dir, t("Choose a folder for iCloud Drive"))
 
-        which = self._group(lay, t("Folders"))
-        self.folders_text = _label("", "SetTitle", True)
+        from .settings_parts import ElidedLabel
+
+        self.folders_text = ElidedLabel(mode=Qt.ElideRight)
+        self.folders_text.setObjectName("SetTitle")
         choose = QPushButton(t("Choose folders…"))
         choose.setCursor(Qt.PointingHandCursor)
         choose.clicked.connect(lambda: self._choose_folders() and self.drive_on.isChecked() and self._apply())
-        self._setting(which, "sliders", self.folders_text,
-                      t("Folders you leave out stay in iCloud untouched and aren't downloaded."), choose)
+        self._setting(fold, "sliders", self.folders_text,
+                      t("Excluded folders stay in iCloud."), choose)
         self._show_folders()
 
         dele = self._group(lay, t("Deleting"))
@@ -1954,22 +2048,22 @@ class SettingsDialog(_Dialog):
                       t("The file goes to the Recycle Bin, where it can be restored."), self.drive_del_pc)
         self.drive_del_cloud = self._switch(self.s.drive_delete_pc_to_cloud)
         self._setting(dele, "trash", t("Deleted on this PC → delete in iCloud too"),
-                      t("In your own Drive, you can restore files from Recently Deleted for 30 days."),
+                      t("In your own Drive, recover files for 30 days in Recently Deleted."),
                       self.drive_del_cloud)
 
         shared = self._group(lay, t("Shared with you"))
         self.drive_cards.append(shared.parentWidget())
         self.drive_shared = self._switch(self.s.drive_shared_changes)
-        self._setting(shared, "folder", t("Send changes in folders others share with you"),
-                      t("Off by default. Turn on to send changes to everyone in the folder. "
-                        "Files you delete there cannot be restored from your Recently Deleted."), self.drive_shared)
+        self._setting(shared, "folder", t("Send changes to everyone in shared folders"),
+                      t("Files you delete here cannot be restored from your Recently Deleted."),
+                      self.drive_shared)
 
         info = self._group(lay, t("Good to know"))
         self.drive_cards.append(info.parentWidget())
-        self._info(info, (t("Files are downloaded to this PC; there are no online-only placeholders."),
-                          t("When a file changed on both sides, both versions are kept; the PC one gets "
-                            "\"(PC conflict …)\" in its name."),
-                          t("Renamed or moved files and folders are renamed or moved on the other side too.")))
+        self._info(info, (
+            t("Files download in full. There are no online-only placeholders."),
+            t("If both copies change, both are kept. The PC copy gets “(PC conflict …)”."),
+            t("Moves and renames sync both ways.")))
         lay.addStretch(1)
         self.drive_on.toggled.connect(self._drive_enabled_changed)
         self._drive_enabled_changed(self.drive_on.isChecked())
@@ -2144,7 +2238,7 @@ class SettingsDialog(_Dialog):
         top = QWidget()
         row = QHBoxLayout(top)
         about.addWidget(top)
-        row.setContentsMargins(D.SPACE['l'], D.METRIC['glyph'], D.SPACE['l'], D.METRIC['glyph'])
+        row.setContentsMargins(D.SPACE["l"], D.SPACE["s"], D.SPACE["l"], D.SPACE["s"])
         row.setSpacing(D.SPACE['l'])
         row.addWidget(_logo(44))
         col = QVBoxLayout()
@@ -2171,20 +2265,16 @@ class SettingsDialog(_Dialog):
         from .. import config
 
         # the folder really in use: next to the app, or the private folder when that can't be written
-        def breakable(path) -> str:  # a long path wraps at its folders instead of widening the page
-            return str(path).replace("\\", "\\" + chr(0x200B))  # (a zero-width space after each "\")
-
-        # each folder a row of its own that opens it in File Explorer, the real path under its name
-        # (two wrapped lines before, right above rows that could be clicked; design review, finding 38)
-        self._link_card(where, "folder", t("Settings"), breakable(config.DATA_DIR),
-                        lambda: _open_folder(config.DATA_DIR))
-        self._link_card(where, "folder", t("Sign-in and sync database"), breakable(PRIVATE_DIR),
-                        lambda: _open_folder(PRIVATE_DIR))
+        # Keep long paths available in the tooltip and to screen readers without growing the tab.
+        self._link_card(where, "folder", t("Settings"), str(config.DATA_DIR),
+                        lambda: _open_folder(config.DATA_DIR), path=True)
+        self._link_card(where, "folder", t("Sign-in and sync database"), str(PRIVATE_DIR),
+                        lambda: _open_folder(PRIVATE_DIR), path=True)
         if APP_IN_CLOUD:
             self._info(where, [t("The app is in {service}, so the sign-in and database are kept only on this PC.",
                                  service=APP_IN_CLOUD)], icon="device")
 
-        links = self._group(lay, t("Help"))
+        links = self._group(lay)
         self._link_card(links, "globe", t("Source code and bug reports (GitHub)"), "github.com/zoranmod/skyfold",
                         lambda: _open_url("https://github.com/zoranmod/skyfold"))
         self._link_card(links, "file", t("License: GNU GPL v3"), "gnu.org/licenses/gpl-3.0",
@@ -2206,8 +2296,8 @@ class SettingsDialog(_Dialog):
         card = SoftCard()
         card.setObjectName("SetCard")
         outer = QVBoxLayout(card)
-        outer.setContentsMargins(D.SPACE['l'], D.METRIC['small_glyph'], D.SPACE['l'], D.METRIC['small_glyph'])
-        outer.setSpacing(D.METRIC['gutter'])
+        outer.setContentsMargins(D.SPACE["l"], D.SPACE["s"], D.SPACE["l"], D.SPACE["s"])
+        outer.setSpacing(D.SPACE["s"])
         top = QHBoxLayout()
         top.setSpacing(D.SPACE['l'])
         top.addWidget(IconLabel("sliders", self.c, 20), 0, Qt.AlignTop)
@@ -2215,10 +2305,9 @@ class SettingsDialog(_Dialog):
         col.setSpacing(D.METRIC['hairline'])
         state = _label("", "SetTitle", True)
         col.addWidget(state)
-        col.addWidget(_label(t("For a bug report about syncing: records for {n} minutes what kind of "
-                               "request Skyfold sent to Apple and how Apple answered, never names, file "
-                               "names, addresses or passwords. The file stays on this PC until you "
-                               "attach it to a report.", n=netdiag.MINUTES), "SetSub", True))
+        col.addWidget(_label(t("Records request types and responses for {n} minutes without names, "
+                               "file names, addresses or passwords. The log stays on this PC unless "
+                               "you share it.", n=netdiag.MINUTES), "SetSub", True))
         top.addLayout(col, 1)
         outer.addLayout(top)
         row = QHBoxLayout()
@@ -2227,6 +2316,7 @@ class SettingsDialog(_Dialog):
         toggle = QPushButton()
         show = QPushButton(t("Show the file"))
         remove = QPushButton(t("Delete"))
+        remove.setObjectName("Danger")
         for b in (toggle, show, remove):
             b.setCursor(Qt.PointingHandCursor)
             row.addWidget(b)
@@ -2238,6 +2328,9 @@ class SettingsDialog(_Dialog):
             import time as _time
 
             end = netdiag.until()
+            toggle.setObjectName("Danger" if end else "")
+            toggle.style().unpolish(toggle)
+            toggle.style().polish(toggle)
             if end:
                 state.setText(t("Recording until {time}.", time=_time.strftime("%H:%M", _time.localtime(end))))
                 toggle.setText(t("Stop recording"))
@@ -2573,9 +2666,8 @@ def _quiet_button(text: str) -> QPushButton:
     b = QPushButton(text)
     b.setObjectName("Link")
     b.setCursor(Qt.PointingHandCursor)
-    # (its own: over the glass a window's sheet gives every button a light layer; a link has none)
-    b.setStyleSheet("QPushButton#Link { background: transparent; border: none; }"
-                    f"QPushButton#Link:focus {{ border: {D.SPACE['xxs']}px solid palette(highlight); border-radius: {D.RADIUS['menu_item']}px; }}")
+    # A focus border would take space from the label. Match the glass link rule on solid themes too.
+    b.setStyleSheet("QPushButton#Link:focus { border: none; text-decoration: underline; }")
     return b
 
 
@@ -2933,8 +3025,13 @@ class DriveFoldersDialog(OwnTitleBar, _Dialog):
             else:  # "some" inside a folder that wasn't opened: keep the earlier choice there
                 out.extend(s for s in (self.initial or []) if s.startswith(path + "/"))
 
-        for it in tops:
-            visit(it)
+        try:
+            for it in tops:
+                visit(it)
+        finally:
+            # The recursive closure holds itself and the dialog. Break the cycle here
+            # so a later garbage collection on a Drive worker cannot destroy widgets.
+            del visit
         if partial_root:
             out.extend(unseen("", [it.data(0, self.PATH) for it in tops]))
         return list(dict.fromkeys(out))
@@ -3486,6 +3583,7 @@ class FolderSetupDialog(OwnTitleBar, _Dialog):
         scroll.setFocusPolicy(Qt.NoFocus)  # (no empty Tab stop)
         scroll.setFrameShape(QFrame.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self._steps_scroll = scroll
         self.steps = QStackedWidget()
         body = QWidget()
         body.setObjectName("Root")
@@ -3597,7 +3695,6 @@ class FolderSetupDialog(OwnTitleBar, _Dialog):
         btns.addWidget(self.ok)
         outer.addWidget(foot)
         self._show_step(0)
-        self._fit_height()
 
     def _show_step(self, n: int) -> None:
         self.steps.setCurrentIndex(n)
@@ -3608,6 +3705,11 @@ class FolderSetupDialog(OwnTitleBar, _Dialog):
         else:
             self.hero.set_text(t("Before you start"), t("Skyfold syncs both ways, deletions included."), 1)
             self.back.setText(t("Back"))
+        if self.agree.parentWidget() is self.back.parentWidget():
+            self.agree.setVisible(n == 1)
+        self._steps_scroll.verticalScrollBar().setValue(0)
+        if n == 1 and self.agree.parentWidget() is not self.back.parentWidget():
+            self._steps_scroll.ensureWidgetVisible(self.agree, 0, D.SPACE["s"])
         self._validate()
 
     def _back(self) -> None:
@@ -3624,15 +3726,32 @@ class FolderSetupDialog(OwnTitleBar, _Dialog):
             return
         self._accept()
 
-    def _fit_height(self) -> None:
-        from PySide6.QtGui import QGuiApplication
+    def _fit(self) -> None:
+        # Called by _own_title after the caption is in the layout. Ask for the height
+        # at the actual width, including wrapped hints in either language.
+        self.ensurePolished()
+        self._body.adjustSize()  # Activate both stacked page layouts before measuring wrapped text.
+        foot = self.back.parentWidget()
+        chrome = self.title_bar.height() + foot.sizeHint().height()
+        margins = self._body.layout().contentsMargins()
+        body = max(self._body.heightForWidth(self.width()),
+                   self.steps.sizeHint().height() + margins.top() + margins.bottom())
+        want = chrome + self.hero.heightForWidth(self.width()) + body
+        self.setFixedHeight(_fit_screen(0, want)[1])
 
-        screen = QGuiApplication.primaryScreen()
-        room = int(screen.availableGeometry().height() * 0.9) if screen else 800
-        self._body.adjustSize()
-        want = self.hero.sizeHint().height() + max(self.steps.widget(i).sizeHint().height()
-                                                    for i in range(self.steps.count())) + 26 + 62
-        self.setFixedHeight(_fit_screen(0, min(want, room))[1])
+        # On a short display keep consent beside Continue instead of below the fold.
+        # The warning stays at the top and can still be scrolled independently.
+        card = self.agree.parentWidget()
+        if card is foot:
+            return
+        available = self.height() - chrome - self.hero.heightForWidth(self.width())
+        need = foot.sizeHint().width() + self.agree.sizeHint().width() + D.SPACE["xl"]
+        if available < self.steps.widget(1).sizeHint().height() and need <= self.width():
+            card.hide()
+            foot.layout().insertWidget(1, self.agree, 0, Qt.AlignVCenter)
+            foot.layout().insertStretch(1, 1)
+            self.agree.setVisible(self.steps.currentIndex() == 1)
+            QWidget.setTabOrder(self.agree, self.ok)
 
     @classmethod
     def usual_size(cls, palette: dict[str, str]) -> QSize:
@@ -3642,7 +3761,7 @@ class FolderSetupDialog(OwnTitleBar, _Dialog):
         dlg = cls("", palette)
         dlg.msg.hide()
         dlg._had_msg = False
-        dlg._fit_height()
+        dlg._fit()
         size = dlg.size()
         shiboken6.delete(dlg)  # (never shown; not left among the app's windows)
         return size
@@ -3679,9 +3798,10 @@ class FolderSetupDialog(OwnTitleBar, _Dialog):
         self.msg.setVisible(bool(text))
         on_agreement = getattr(self, "steps", None) is not None and self.steps.currentIndex() == 1
         self.ok.setEnabled(error is None and (self.agree.isChecked() or not on_agreement))
-        if hasattr(self, "_body") and bool(text) != getattr(self, "_had_msg", False):
+        if bool(text) != getattr(self, "_had_msg", False):
             self._had_msg = bool(text)
-            self._fit_height()
+            if self.title_bar is not None:
+                self._fit()
         return error is None and self.agree.isChecked()
 
     def _accept(self) -> None:
@@ -4050,18 +4170,21 @@ class FindMyDialog(OwnTitleBar, _Dialog):
         outer.addWidget(body, 1)
         head = QHBoxLayout()
         head.setSpacing(D.SPACE['m'])
-        col = QVBoxLayout()
-        col.setSpacing(D.SPACE['xs'])
-        col.addWidget(_label(t("Find My"), "Title"))
-        col.addWidget(_label(t("The location opens in Google Maps in your browser. "
-                               "Lost device? Use iCloud.com for Lost Mode or erasing."), "Lead", True))
-        head.addLayout(col, 1)
+        head.addWidget(_label(t("Find My"), "Title"), 1)
+        lead = _label(t("The location opens in Google Maps in your browser. "
+                        "Lost device? Use iCloud.com for Lost Mode or erasing."), "Lead", True)
         self.refresh_btn = QPushButton(t("Refresh"))
         self.refresh_btn.setIconSize(QSize(D.METRIC['glyph'], D.METRIC['glyph']))
         self.refresh_btn.setCursor(Qt.PointingHandCursor)
         self.refresh_btn.clicked.connect(self.load)
         head.addWidget(self.refresh_btn, 0, Qt.AlignTop)
+        # Reserve all wrapped lines at the narrowest supported width. Otherwise Qt
+        # can squeeze this introduction instead of scrolling the devices.
+        lead.ensurePolished()
+        text_width = self.minimumWidth() - 2 * D.SPACE["xl"]
+        lead.setMinimumHeight(lead.heightForWidth(text_width))
         lay.addLayout(head)
+        lay.addWidget(lead)
         lay.addSpacing(D.SPACE['m'])
         self.info = _label(t("Locating your devices…"), "Muted", True)
         lay.addWidget(self.info)

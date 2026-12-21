@@ -222,12 +222,20 @@ def retire():
     """Revoke connections on service disable/sign-out. Never resume an old outbox."""
     path = location()
     _epoch().unlink(missing_ok=True)
+    from . import favorites_sender
+
+    try:
+        favorites_sender.revoke()
+    except OSError:
+        # The retired epoch already prevents an old pairing from sending.
+        pass
     if not path.is_file():
         return
     db = sqlite3.connect(path, timeout=2)
     try:
         with db:
             # This file belongs to the current Windows user. Skyfold has one active account.
+            db.execute("DROP TABLE IF EXISTS mobile_import")
             db.execute(_SCHEMA[-1])
             for table in ("rules", "actions", "parts", "profiles", "bindings", "versions"):
                 db.execute("DELETE FROM " + table)

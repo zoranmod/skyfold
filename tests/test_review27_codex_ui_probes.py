@@ -9,14 +9,15 @@ from types import SimpleNamespace
 @pytest.fixture(scope="session")
 def qapp():
     from PySide6.QtWidgets import QApplication
-    from PySide6.QtGui import QFontDatabase, QFont
+    from PySide6.QtGui import QFontDatabase
     app = QApplication.instance() or QApplication([])
     app.setStyle('Fusion')
     import os
     for f in ('SegUIVar.ttf', 'segoeui.ttf', 'segoeuib.ttf', 'seguisb.ttf'):
         if os.path.exists('C:/Windows/Fonts/' + f):
             QFontDatabase.addApplicationFont('C:/Windows/Fonts/' + f)
-    app.setFont(QFont('Segoe UI Variable Text', 10))
+    from skyfold.ui import typography
+    assert typography.install(app)
     yield app
 
 

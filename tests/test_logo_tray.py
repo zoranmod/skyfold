@@ -32,6 +32,11 @@ def _tray(state: str, size: int, light: bool, phase: int = 0) -> QImage:
     return icons.tray_icon(state, phase, light_taskbar=light).pixmap(size, size).toImage()
 
 
+def test_native_icon_frames_at_each_windows_scale(qapp):  # noqa: F811
+    for icon in (icons.app_icon(), icons.tray_icon("idle"), icons.tray_icon("syncing")):
+        assert {16, 20, 24, 28, 32} <= {s.width() for s in icon.availableSizes() if s.width() == s.height()}
+
+
 def test_the_glyph_is_the_family_master(qapp):  # noqa: F811
     path = icons.svg_path(icons.LOGO_PATH)
     r = path.boundingRect()
@@ -80,7 +85,7 @@ def test_stealth_greys_the_mark_on_a_dark_taskbar(qapp):  # noqa: F811
                                         ("offline", "offline"), ("error", "error"), ("auth", "error"),
                                         ("attention", "attention"), ("setup", "attention")])
 @pytest.mark.parametrize("light", [False, True])
-@pytest.mark.parametrize("size", [16, 20, 24, 32])
+@pytest.mark.parametrize("size", [16, 20, 24, 28, 32])
 def test_every_state_has_its_badge_in_the_taskbars_colours(qapp, state, kind, light, size):  # noqa: F811
     icons.LOGO_MONO = True  # (Stealth too: the badge keeps its colour)
     img = _tray(state, size, light)

@@ -348,6 +348,15 @@ async function testUndoPlaceAndBrowserSpelling() {
 
 async function testOrganizer() {
   testLocales();
+  const b = fixture();
+  b.put("parent", "pick", "A very long path shared by two distinct personal folders");
+  b.put("alpha", "parent", "Guitar / music");
+  b.put("beta", "parent", "Expenses");
+  const rows = bridge.choices([b.tree("root")], "copy");
+  const a = rows.find(row => row.id === "alpha"), z = rows.find(row => row.id === "beta");
+  assert.ok(a.label.startsWith("Guitar / music — "));
+  assert.ok(z.label.startsWith("Expenses — "));
+  assert.equal(a.name, "Favourites / Projects / " + b.nodes.get("parent").title + " / Guitar / music");
   await testUndoPlaceAndBrowserSpelling();
   await testConnector();
   await testBoundaries();

@@ -9,6 +9,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QGuiApplication, QImage, QPainter
 
 from skyfold.ui.icons import draw_logo
+from skyfold.ui.tokens import ICON_SIZES
 
 app = QGuiApplication(sys.argv)
 from PIL import Image  # noqa: E402
@@ -23,7 +24,7 @@ def render(size: int) -> Image.Image:
     return Image.frombuffer("RGBA", (size, size), bytes(img.constBits()), "raw", "RGBA", 0, 1).copy()
 
 
-ICO_SIZES = (256, 128, 64, 48, 40, 32, 24, 20, 16)
+ICO_SIZES = tuple(reversed(ICON_SIZES))
 frames = [render(s) for s in ICO_SIZES]
 frames[0].save("skyfold.ico", sizes=[(f.width, f.height) for f in frames], append_images=frames[1:])
 print("icon ok")

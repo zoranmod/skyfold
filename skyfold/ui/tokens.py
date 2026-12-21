@@ -42,6 +42,11 @@ PT = QT["type_pt"]
 FONT = {key: [face for face in faces if face not in ("system-ui", "sans-serif", "ui-monospace", "monospace")]
         for key, faces in _strip(TOKENS["font"]).items()}
 FONT["symbol"] = QT["symbol"]
+# Only Skyfold packages these faces. Leave the shared family stacks intact as fallbacks.
+UI_FONT = QT["skyfold_ui_font"]
+FONT_DIR = _FILE.with_name("fonts")
+for _role in ("text", "display"):
+    FONT[_role].insert(0, UI_FONT["family"])
 
 
 def stack(role: str, double: bool = False) -> str:
@@ -96,6 +101,8 @@ STEALTH["glass_tint"] = GLASS["stealth"]["tint"]  # (Dark's tint is a little blu
 # The logo (D6/D15): Skyfold's gradient (three stops, bottom left to top right) and the mono colour.
 LOGO_GRADIENT: list[tuple[float, str]] = list(zip(TOKENS["logo"]["gradient_stops"], TOKENS["logo"]["gradients"]["skyfold"]))
 LOGO_MONO_COLOUR: str = TOKENS["logo"]["mono"]
+TRAY_SIZES = tuple(TOKENS["logo"]["tray_sizes"])
+ICON_SIZES = TRAY_SIZES + tuple(TOKENS["logo"]["large_sizes"])
 
 # The tray icon's status badge (D10 B): colours by the taskbar's theme ("dark"/"light"), a shape per state.
 TRAY_STATE: dict = _strip(TOKENS["tray_state"])
@@ -105,3 +112,32 @@ SPACE: dict = _strip(TOKENS["space"])
 
 # The Theme setting's choices, in the family's order, with their English names.
 THEME_NAMES: dict[str, str] = {k: TOKENS["theme_names"]["labels"][k] for k in TOKENS["theme_names"]["order"]}
+
+
+def action_colors(c: dict, role: str, *, hot: bool = False, down: bool = False) -> tuple[str, str, str]:
+    """Background, label and outline for the app and the browser popup, independent of Qt."""
+    actions = QT["actions"]
+    tone, label = actions[role]
+    tile = TOKENS["hover_tile"]
+
+    def mix(base: str, target: str, amount: int) -> str:
+        a, b = bytes.fromhex(base[1:]), bytes.fromhex(target[1:])
+        return "#" + bytes(round(x + (y - x) * amount / 255) for x, y in zip(a, b)).hex()
+
+    if role == "secondary":
+        fill = c[tone]
+        if hot or down:
+            amount = actions["press_black" if down else "hover_white"]
+            target = bytes([0 if down else 255] * 3)
+            fill = mix(fill, "#" + target.hex(), amount)
+        return fill, c[label], c["border"]
+
+    light = c["bg"] == LIGHT["bg"]
+    ink = c["err" if role == "destructive" else "accent_fg"]
+    rest = tile["row"]["fill_alpha"]
+    if light:
+        rest = round(rest * tile["fill_scale_light"])
+    hover = tile["primary_hover_white_alpha"] if light else tile["in_use"]["fill_alpha"]
+    alpha = actions["press_black"] if down else hover if hot else rest
+    edge = tile["row" if hot or down else "in_use"]["edge_alpha"]
+    return mix(c["bg"], c[tone], alpha), ink, mix(c["bg"], ink, edge)

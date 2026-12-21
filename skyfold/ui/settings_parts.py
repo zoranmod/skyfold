@@ -4,7 +4,7 @@ shorten long folder paths in the middle, and setting cards you can click."""
 
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QEasingCurve, QEvent, QRectF, QSize, Qt, QVariantAnimation, Signal
 from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPalette
 from PySide6.QtWidgets import QLabel, QSizePolicy, QStyle, QStyledItemDelegate, QWidget
 
@@ -75,7 +75,7 @@ class Avatar(QWidget):
         f = QFont(self.font())
         f.setFamilies(D.FONT["display"])
         f.setPixelSize(int(self.height() * 0.4))
-        f.setWeight(QFont.Bold)
+        f.setWeight(QFont.DemiBold)
         p.setFont(f)
         p.setPen(QColor(D.INK['avatar_ink']))
         p.drawText(r, Qt.AlignCenter, self.letter)
@@ -231,8 +231,7 @@ __all__ = ["Avatar", "ClickCard", "ElidedLabel", "IconLabel", "NavDelegate", "pr
 
 class SettingsTabs(QWidget):
     """The left column of the family's Settings (Skyshot's, D7): the app's logo, its name and
-    "Settings", then the tabs (148 x 36, an icon and a word; the chosen one filled with the accent,
-    white text and icon), and the version at the bottom. A darker strip under all of it."""
+    "Settings", then the tabs (148 x 36, an icon and a word; the chosen one tinted with a short accent mark), and the version at the bottom. A darker strip under all of it."""
 
     currentChanged = Signal(int)
 
@@ -252,6 +251,14 @@ class SettingsTabs(QWidget):
         self.current = 0
         self.hover = -1
         self._keyboard = False  # the focus came with Tab: only then the ring shows (not after a click)
+        # The two arrows are half-turn symmetric. Turn once when entering Sync,
+        # never loop here (a running sync is indicated by the tray panel).
+        self._turn = QVariantAnimation(self)
+        self._turn.setDuration(TOKENS["motion"]["tab_change_ms"])
+        self._turn.setEasingCurve(QEasingCurve.InOutSine)
+        self._turn.setStartValue(0.0)
+        self._turn.setEndValue(-180.0)
+        self._turn.valueChanged.connect(self.update)
         self.setFixedWidth(self.side)
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.TabFocus)
@@ -287,12 +294,21 @@ class SettingsTabs(QWidget):
         return len(self.tabs)
 
     def set_current(self, index: int) -> None:
+        from .glow import animations_on
+
         index = max(0, min(index, len(self.tabs) - 1))
         if index != self.current:
             self.current = index
+            self._turn.stop()
+            if self.tabs[index][1] == "sync" and self.isVisible() and animations_on():
+                self._turn.start()
             self._announce()
             self.update()
             self.currentChanged.emit(index)
+
+    def hideEvent(self, event) -> None:  # noqa: N802
+        self._turn.stop()
+        super().hideEvent(event)
 
     def apply_palette(self, palette: dict[str, str]) -> None:
         self.c = palette
@@ -300,11 +316,18 @@ class SettingsTabs(QWidget):
 
     def tab_rect(self, i: int) -> QRectF:
         x = (self.side - self.tab_w) / 2
-        return QRectF(x, self.top + i * (self.tab_h + self.tab_gap), self.tab_w, self.tab_h)
+        # On exceptionally short work areas use the space between tabs before clipping About.
+        gap = self.tab_gap
+        if self.isVisible() and len(self.tabs) > 1:
+            spare = self.height() - self.top - len(self.tabs) * self.tab_h
+            gap = max(0, min(gap, spare // (len(self.tabs) - 1)))
+        return QRectF(x, self.top + i * (self.tab_h + gap), self.tab_w, self.tab_h)
 
     def needed_height(self) -> int:
         """The column's height: down to the last tab, then the version under it."""
-        return int(self.tab_rect(len(self.tabs) - 1).bottom()) + 56 if self.tabs else 120
+        if not self.tabs:
+            return 120
+        return self.top + len(self.tabs) * (self.tab_h + self.tab_gap) - self.tab_gap + 56
 
     def version_shown(self) -> bool:
         """The version is drawn only where it fits under the last tab."""
@@ -354,6 +377,7 @@ class SettingsTabs(QWidget):
 
     def paintEvent(self, _e) -> None:  # noqa: N802
         from .icons import draw_logo, glyph
+        from .theme import paint_selection_marker, selection_tint, service_color
         from .tokens import TOKENS
 
         c = self.c
@@ -368,11 +392,11 @@ class SettingsTabs(QWidget):
         draw_logo(p, self.logo)
         p.restore()
         name = QFont()
-        name.setFamilies(TOKENS["font"]["display"][:2])
+        name.setFamilies(D.FONT["display"])
         name.setPixelSize(round(TOKENS["type"]["subtitle"]["size"]))
         name.setWeight(QFont.DemiBold)
         small = QFont()
-        small.setFamilies(TOKENS["font"]["text"][:3])
+        small.setFamilies(D.FONT["text"])
         small.setPixelSize(TOKENS["type"]["caption"]["size"])
         body = QFont(small)
         body.setPixelSize(TOKENS["type"]["body"]["size"])
@@ -388,17 +412,14 @@ class SettingsTabs(QWidget):
             chosen = i == self.current
             if chosen:
                 p.setPen(Qt.NoPen)
-                p.setBrush(QColor(c["fill"]))
+                p.setBrush(selection_tint(c))
                 p.drawRoundedRect(r, radius, radius)
+                paint_selection_marker(p, r, QColor(c["accent_fg"]))
             elif i == self.hover:
                 p.setPen(Qt.NoPen)
                 p.setBrush(QColor(*D.LAYER['black_14']) if light else QColor(*D.LAYER['white_22']))
                 p.drawRoundedRect(r, radius, radius)
-            ink = QColor(c["fill_text"] if chosen else c["text"])
-            # a service's tab carries its colour, as in the tray menu and the panel (the chosen tab keeps
-            # its own contrast pair; design review, finding 33)
-            from .theme import service_color
-
+            ink = QColor(c["text"])
             rest = service_color(c, glyph_name) or c["muted"]
             size = D.METRIC["tab_glyph"]
             x = int(r.left() + D.SPACE["m"])
@@ -407,8 +428,17 @@ class SettingsTabs(QWidget):
                 pad = (D.SIZE["icon_button"] - size) / 2
                 slot = QRectF(x, y, size, size).adjusted(-pad, -pad, pad, pad)
                 paint_hover(p, slot, QColor(rest), light, "settings")
-            icon = glyph(glyph_name, ink.name() if chosen else rest, size)
-            icon.paint(p, x, y, size, size)
+            icon = glyph(glyph_name, (c["accent_fg"] if chosen else rest), size)
+            if chosen and self._turn.state() == QVariantAnimation.Running:
+                p.save()
+                p.setRenderHint(QPainter.SmoothPixmapTransform)
+                p.translate(x + size / 2, y + size / 2)
+                p.rotate(self._turn.currentValue())
+                p.translate(-size / 2, -size / 2)
+                icon.paint(p, 0, 0, size, size)
+                p.restore()
+            else:
+                icon.paint(p, x, y, size, size)
             p.setFont(body)
             p.setPen(ink)
             p.drawText(r.adjusted(40, 0, -6, 0), Qt.AlignLeft | Qt.AlignVCenter, label)
@@ -419,7 +449,7 @@ class SettingsTabs(QWidget):
             p.setBrush(Qt.NoBrush)
             p.drawRoundedRect(self.tab_rect(self.current).adjusted(-2, -2, 2, 2), radius + 2, radius + 2)
         mono = QFont()
-        mono.setFamilies(TOKENS["font"]["mono"][:3])
+        mono.setFamilies(D.FONT["mono"])
         mono.setPixelSize(round(TOKENS["type"]["mono"]["size"]))
         # the version only where it fits under the last tab (a short window drew it over the tab;
         # About says it too; design review, finding 15)

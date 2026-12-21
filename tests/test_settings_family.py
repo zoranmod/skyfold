@@ -97,11 +97,14 @@ def test_the_window_and_tabs_measure_as_the_tokens_say(qapp, dlg):  # noqa: F811
     from skyfold.ui.tokens import TOKENS
 
     size = TOKENS["size"]["settings"]
-    assert dlg.width() == size["width"] and dlg.nav.width() == size["sidebar_width"]
+    preferred = TOKENS["qt"]["settings_height"]["preferred_width"]
+    assert dlg.width() == min(preferred, dlg.screen().availableGeometry().width() - 2 * dlg._inset())
+    assert dlg.nav.width() == size["sidebar_width"]
     r = dlg.nav.tab_rect(0)
     assert (r.width(), r.height()) == tuple(size["tab"])
     assert dlg.nav.tab_rect(1).top() - r.bottom() == size["tab_gap"]
-    assert [name for name, _glyph in dlg.nav.tabs] == ["General", "Photos", "iCloud Drive", "Notes", "Bookmarks", "About"]
+    assert [name for name, _glyph in dlg.nav.tabs] == [
+        "General", "Photos", "iCloud Drive", "Notes", "Bookmarks", "Sync", "About"]
 
 
 def test_a_click_on_a_tab_shows_it(qapp, dlg):  # noqa: F811
@@ -171,8 +174,8 @@ def test_a_tall_tab_never_reaches_under_the_taskbar(qapp, dlg, monkeypatch):  # 
     assert dlg.frameGeometry().bottom() <= 1040 - 8 and dlg.y() >= 8
 
 
-def test_every_tab_has_the_same_window_size(qapp, dlg, monkeypatch):  # noqa: F811
-    """The window keeps one size: changing the tab never makes it grow or shrink."""
+def test_each_tab_fits_its_content_with_a_stable_header(qapp, dlg, monkeypatch):  # noqa: F811
+    """Reserve the scroll gutter and use only the active page when measuring height."""
     from PySide6.QtCore import QRect
 
     from skyfold.ui import glow
@@ -182,16 +185,81 @@ def test_every_tab_has_the_same_window_size(qapp, dlg, monkeypatch):  # noqa: F8
     monkeypatch.setattr(type(screen), "availableGeometry", lambda _s: QRect(0, 0, 1920, 1040))
     dlg.show()
     _settle(qapp)
-    sizes, columns = set(), {}
+    dlg.move(100, 100)
+    _settle(qapp)
+    origin = dlg.pos()
+    sizes, columns = {}, {}
     for name in dlg.PAGES:
         dlg.show_page(name)
         _settle(qapp)
-        sizes.add((dlg.width(), dlg.height()))
+        assert dlg.pos() == origin
+        assert dlg.width() == 700
+        assert dlg.height() <= 720
+        assert dlg.height() >= min(dlg.nav.needed_height(), dlg._height_cap())
+        assert not dlg._glide.state() == dlg._glide.State.Running
+        if dlg.height() < dlg._height_cap():
+            assert not dlg.stack.currentWidget().verticalScrollBar().maximum()
+        sizes[name] = dlg.height()
         body = dlg.stack.currentWidget().widget()
         first = body.layout().itemAt(0).widget()
         columns[name] = first.width()  # the lines wrap at the same width on every tab
-    assert len(sizes) == 1, sizes
+    assert sizes["notes"] < sizes["general"], sizes
     assert len(set(columns.values())) == 1, columns
+
+
+def test_rapid_tab_changes_start_at_visible_height_and_stop_on_close(qapp, dlg, monkeypatch):
+    from PySide6.QtCore import QRect
+    from skyfold.ui import glow
+
+    monkeypatch.setattr(glow, "animations_on", lambda: True)
+    monkeypatch.setattr(type(dlg.screen()), "availableGeometry", lambda _: QRect(0, 0, 1920, 1040))
+    dlg.show()
+    _settle(qapp)
+    tall = dlg.height()
+    dlg.show_page("notes")
+    animation = dlg._glide
+    assert animation.state() == animation.State.Running
+    animation.setCurrentTime(animation.duration() // 2)
+    midway = dlg.height()
+    assert dlg.window_height() < midway < tall
+    dlg.show_page("general")
+    assert animation.startValue() == midway
+    assert dlg.height() == midway
+    animation.setCurrentTime(animation.duration())
+    _settle(qapp)
+    assert dlg.height() == tall
+    dlg.show_page("notes")
+    dlg.hide()
+    assert animation.state() == animation.State.Stopped
+    dlg.show()
+    _settle(qapp)
+    assert dlg.height() < tall
+    assert not dlg.applied
+
+
+def test_work_area_can_shrink_and_grow_on_a_negative_monitor(qapp, dlg, monkeypatch):
+    from PySide6.QtCore import QRect
+    from skyfold.ui import glow
+
+    monkeypatch.setattr(glow, "animations_on", lambda: False)
+    work = QRect(-683, 0, 683, 350)
+    monkeypatch.setattr(type(dlg.screen()), "availableGeometry", lambda _: work)
+    dlg.show()
+    dlg.move(-290, 250)
+    dlg.screen().availableGeometryChanged.emit(work)
+    _settle(qapp)
+    assert work.contains(dlg.frameGeometry())
+    assert dlg.width() == work.width() - 2 * dlg._inset()
+    assert dlg.stack.currentWidget().verticalScrollBar().maximum() > 0
+    assert dlg.nav.tab_rect(dlg.PAGES.index("about")).bottom() <= dlg.nav.height()
+    work.setRect(0, 0, 1920, 1040)
+    dlg.screen().availableGeometryChanged.emit(work)
+    _settle(qapp)
+    assert (dlg.width(), dlg.height()) == (700, dlg.tab_height())
+    assert not dlg.stack.currentWidget().verticalScrollBar().maximum()
+    assert work.contains(dlg.frameGeometry())
+    dlg.hide()
+    assert dlg._work_connection is dlg._monitor_connection is None
 
 
 def test_a_short_screen_keeps_the_cards_one_width(qapp, dlg, monkeypatch):  # noqa: F811
@@ -257,3 +325,53 @@ def test_only_hovered_unselected_tab_paints_a_service_tile(dlg, monkeypatch):
     dlg.nav.hover = dlg.PAGES.index("photos")
     dlg.nav.grab()
     assert calls == [("settings", theme.service_color(theme.DARK, "photo"))]
+
+
+@pytest.mark.parametrize("language", ["en", "de"])
+def test_every_settings_page_fits_without_scrolling(qapp, monkeypatch, tmp_path, language):
+    """Include the account, storage, free space and chosen folders. Empty defaults hide rows."""
+    from PySide6.QtCore import QRect
+    from skyfold import avatar, config, i18n
+    from skyfold.ui import glow
+
+    previous = i18n.language(), qapp.styleSheet()
+    work = QRect(0, 0, 1280, 672)  # 1080p at 150%, with a taskbar
+    monkeypatch.setattr(type(qapp.primaryScreen()), "availableGeometry", lambda _: work)
+    monkeypatch.setattr(glow, "animations_on", lambda: False)
+    monkeypatch.setattr(dialogs.auth, "signed_out", lambda: False)
+    monkeypatch.setattr(avatar, "path_for", lambda _: None)
+    monkeypatch.setattr(dialogs, "_free_text", lambda _: "123 GB free")
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path / ("subfolder" * 12))
+    monkeypatch.setattr(dialogs, "APP_IN_CLOUD", None)
+    i18n.set_language(language)
+    qapp.setStyleSheet(theme.stylesheet(theme.DARK))
+    settings = Settings(apple_id="a" * 60 + "@example.invalid", drive_enabled=True,
+                        notes_enabled=True, bookmarks_enabled=True,
+                        drive_folders=["A" * 100, "B" * 100, "C" * 100])
+    gb = 1024 ** 3
+    storage = dict(total=200 * gb, used=25 * gb, parts=[("Photos", 25 * gb, "photos")])
+    try:
+        dialog = dialogs.SettingsDialog(settings, theme.DARK, storage=storage)
+        dialog.show()
+        try:
+            for name in dialog.PAGES:
+                dialog.show_page(name)
+                _settle(qapp)
+                page = dialog.stack.currentWidget()
+                assert page.verticalScrollBar().maximum() == 0, (name, dialog.tab_height())
+                assert page.horizontalScrollBar().maximum() == 0, name
+                assert page.viewport().rect().contains(page.widget().geometry()), name
+                assert dialog.height() <= work.height() - 2 * dialog._inset()
+                for control in (dialog.poll, dialog.limit, dialog.upbuf, dialog.threshold, dialog.instant):
+                    assert control.isVisible() == (name == "sync")
+                if name == "drive":
+                    assert dialog.folders_text.toolTip()
+                if name == "general":
+                    switches = list(dialog.service_switches.values())
+                    assert all(sw.isVisible() and sw.accessibleName() for sw in switches)
+                    assert len({sw.mapTo(page, sw.rect().center()).y() for sw in switches}) == 1
+        finally:
+            dialog.close()
+    finally:
+        i18n.set_language(previous[0])
+        qapp.setStyleSheet(previous[1])

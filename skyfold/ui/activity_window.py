@@ -13,16 +13,18 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from PySide6.QtCore import QRect, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter
-from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMessageBox,
-                               QPushButton, QStackedWidget, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget)
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
+from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMessageBox,
+                               QPushButton, QStackedWidget, QStyle, QStyledItemDelegate, QToolButton, QVBoxLayout, QWidget)
 
 from . import tokens as D
 from ..i18n import t
 from ..ui_text import count_text
 from .dialogs import Combo, ask, run_async
 from .library_frame import LibraryDialog, count_font
+from .menus import Menu
 from .panel_parts import SoftCard
+from .theme import contrast_colors, paint_selection_marker, selection_tint, service_color
 from . import tokens
 
 AREAS = ("photos", "drive", "notes", "bookmarks")
@@ -269,19 +271,21 @@ class _Rows(QStyledItemDelegate):
 
     def paint(self, p: QPainter, option, index) -> None:
         from .flyout import ACTIVITY_GLYPH, file_glyph, split_activity
-        from .theme import service_color
 
         c = self.owner.c
         kind, data = index.data(ROLE) or ("entry", None)
         r = option.rect
         p.save()
         p.setRenderHint(QPainter.Antialiasing)
+        hc = self.owner._contrast
+        if hc:
+            p.fillRect(r, hc["window"])
         if kind == "day":
             f = QFont(option.font)
             f.setPixelSize(D.PX['caption'])
             f.setWeight(QFont.DemiBold)
             p.setFont(f)
-            p.setPen(QColor(c["muted"]))
+            p.setPen(hc["text"] if hc else QColor(c["muted"]))
             p.drawText(r.adjusted(16, 10, -16, 0), Qt.AlignLeft | Qt.AlignVCenter, str(data))
             p.restore()
             return
@@ -293,30 +297,41 @@ class _Rows(QStyledItemDelegate):
         layer = QColor(c["text"])
         layer.setAlphaF(0.055)
         p.setPen(Qt.NoPen)
-        p.fillPath(card, layer)
+        if not hc:
+            p.fillPath(card, layer)
         selected = option.state & QStyle.State_Selected
         hot = option.state & QStyle.State_MouseOver
-        if selected or hot:
+        pad, inset = D.METRIC["glyph"], D.METRIC["marker"]
+        row = QRectF(r.adjusted(pad, inset, -pad, -inset))
+        text = hc["high_text" if selected or hot else "text"] if hc else QColor(c["text"])
+        secondary = text if hc or selected else QColor(c["muted"])
+        if hot:
             fill = QColor(c["text"])
-            fill.setAlphaF(0.08 if selected else 0.04)
-            p.setBrush(fill)
-            p.drawRoundedRect(QRectF(r.adjusted(14, 3, -14, -3)), D.RADIUS['control'], D.RADIUS['control'])
+            fill.setAlphaF(0.04)
+            p.setBrush(hc["high"] if hc else fill)
+            p.drawRoundedRect(row, D.RADIUS["control"], D.RADIUS["control"])
+        if selected:
+            p.setBrush(hc["high"] if hc else selection_tint(c))
+            p.drawRoundedRect(row, D.RADIUS["control"], D.RADIUS["control"])
+            paint_selection_marker(p, row, text if hc else QColor(c["accent_fg"]))
         if option.state & QStyle.State_HasFocus and self.owner.list.hasFocus():
-            p.setPen(QColor(c.get("accent", D.INK['lit'])))
+            p.setPen(QPen(text if hc else QColor(c["focus_ring"]), D.STROKE["focus"]))
             p.setBrush(Qt.NoBrush)
-            p.drawRoundedRect(QRectF(r.adjusted(14, 3, -14, -3)), D.RADIUS['control'], D.RADIUS['control'])
+            p.drawRoundedRect(row, D.RADIUS["control"], D.RADIUS["control"])
         title, detail = split_activity(e.text, e.kind)
         key = {"drive": "folder", "notes": "note", "bookmarks": "bookmark", "photos": "photo"}.get(e.area)
         colour = c.get("err_text", c["text"]) if e.kind == "error" else (
             (service_color(c, key) if key else None) or c["muted"])
         name = "error" if e.kind == "error" else (ACTIVITY_GLYPH.get(e.kind) or file_glyph(title, e.kind))
-        self.glyph(name, colour).paint(p, QRect(r.left() + 20, r.top() + (r.height() - 20) // 2, 20, 20))
+        size = D.METRIC["icon"]
+        icon = self.glyph(name, text.name() if hc else colour)
+        icon.paint(p, QRect(r.left() + size, r.top() + (r.height() - size) // 2, size, size))
         mono = count_font(option.font)
         time_w = QFontMetrics(mono).horizontalAdvance("00:00") + 8
         when = e.local_time()
         if starts and when:  # (the time once per pass, on its newest entry)
             p.setFont(mono)
-            p.setPen(QColor(c["muted"]))
+            p.setPen(secondary)
             p.drawText(QRect(r.right() - 16 - time_w, r.top(), time_w, r.height()),
                        Qt.AlignRight | Qt.AlignVCenter, when.strftime("%H:%M"))
         left = r.left() + 52
@@ -324,7 +339,7 @@ class _Rows(QStyledItemDelegate):
         f = QFont(option.font)
         f.setPixelSize(D.PX['body'])
         p.setFont(f)
-        p.setPen(QColor(c["text"]))
+        p.setPen(text)
         sub = detail or service_name(e.area)
         # two lines: the name over what happened; one line: in the middle of the row's height
         line = QRect(left, r.top() + 5, width, 20) if sub else QRect(left, r.top(), width, r.height())
@@ -333,7 +348,7 @@ class _Rows(QStyledItemDelegate):
         if sub:
             f.setPixelSize(D.PX['caption'])
             p.setFont(f)
-            p.setPen(QColor(c["muted"]))
+            p.setPen(secondary)
             p.drawText(QRect(left, r.top() + 24, width, 17), Qt.AlignLeft | Qt.AlignVCenter,
                        QFontMetrics(f).elidedText(sub, Qt.ElideMiddle, width))
         p.restore()
@@ -386,7 +401,7 @@ class ActivityDialog(LibraryDialog):
         body.setContentsMargins(D.SPACE['xl'], D.SPACE['m'], D.SPACE['xl'], D.METRIC['icon'])
         body.setSpacing(D.SPACE['m'])
 
-        scope = QHBoxLayout()
+        scope = self.filters = QGridLayout()
         scope.setSpacing(D.SPACE['s'])
         self.period = Combo()
         for key, text in (("today", t("Today")), ("week", t("Last 7 days")), ("all", t("Last 90 days"))):
@@ -398,9 +413,28 @@ class ActivityDialog(LibraryDialog):
         for key in AREAS:
             self.area.addItem(service_name(key), key)
         self.area.setAccessibleName(t("Service"))
-        scope.addWidget(self.period)
-        scope.addWidget(self.area)
-        scope.addStretch(1)
+        self.kind = Combo()
+        for key, text in (("", t("All changes")), ("down", t("Downloaded")), ("up", t("Uploaded")),
+                          ("deleted", t("Deleted")), ("problems", t("Problems")), ("other", t("Other changes"))):
+            self.kind.addItem(text, key)
+        self.kind.setAccessibleName(t("Kind of change"))
+        scope.addWidget(self.period, 0, 0)
+        scope.addWidget(self.area, 0, 1)
+        scope.addWidget(self.kind, 1, 0, 1, 2)
+        self._wrapped = True
+        scope.setColumnStretch(3, 1)
+        # Clearing applies to the entire history, never just the filtered list.
+        self.more = QToolButton()
+        self.more.setFixedSize(D.METRIC["field"], D.METRIC["field"])
+        self.more.setAccessibleName(t("More"))
+        self.more.setToolTip(t("More"))
+        self.more.setCursor(Qt.PointingHandCursor)
+        self.more.setPopupMode(QToolButton.InstantPopup)
+        self.more.setStyleSheet("QToolButton::menu-indicator { image: none; }")
+        self.history_menu = Menu(palette, self.more)
+        self.history_menu.add("trash", t("Clear all history…"), self._ask_clear, tone="danger")
+        self.more.setMenu(self.history_menu)
+        scope.addWidget(self.more, 0, 4)
         body.addLayout(scope)
 
         numbers = QHBoxLayout()
@@ -411,23 +445,7 @@ class ActivityDialog(LibraryDialog):
             numbers.addWidget(w, 1)
         body.addLayout(numbers)
 
-        tools = QHBoxLayout()
-        tools.setSpacing(D.SPACE['s'])
-        self.kind = Combo()
-        for key, text in (("", t("All changes")), ("down", t("Downloaded")), ("up", t("Uploaded")),
-                          ("deleted", t("Deleted")), ("problems", t("Problems")), ("other", t("Other changes"))):
-            self.kind.addItem(text, key)
-        self.kind.setAccessibleName(t("Kind of change"))
-        self.clear_btn = QPushButton(t("Clear all history…"))
-        self.clear_btn.setObjectName("ListLink")
-        self.clear_btn.setCursor(Qt.PointingHandCursor)
-        self.clear_btn.clicked.connect(self._ask_clear)
-        tools.addWidget(self.kind)
-        tools.addStretch(1)
-        tools.addWidget(self.clear_btn)
-        body.addLayout(tools)
-
-        self.pane = SoftCard(8)
+        self.pane = SoftCard(D.RADIUS["card"])
         self.pane.setObjectName("LibraryPane")
         pl = QVBoxLayout(self.pane)
         pl.setContentsMargins(D.METRIC['hairline'], D.METRIC['hairline'], D.METRIC['hairline'], D.METRIC['hairline'])
@@ -466,10 +484,29 @@ class ActivityDialog(LibraryDialog):
             box.currentIndexChanged.connect(self.reload)
         self.reload()
 
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        if not hasattr(self, "more"):
+            return
+        # Keep all three translated filter labels readable on small displays.
+        needed = sum(box.sizeHint().width() for box in (self.period, self.area, self.kind))
+        wrap = self.width() < needed + self.more.width() + 3 * self.filters.spacing() + 2 * D.SPACE["xl"]
+        if wrap != self._wrapped:
+            self._wrapped = wrap
+            self.filters.removeWidget(self.kind)
+            if wrap:
+                self.filters.addWidget(self.kind, 1, 0, 1, 2)
+            else:
+                self.filters.addWidget(self.kind, 0, 2)
+
     # palette -------------------------------------------------------------------------------------
     def apply_palette(self, palette: dict[str, str]) -> None:
         self.c = palette
+        self._contrast = contrast_colors()
         self.rows.clear()  # (glyphs in the new colours)
+        self.more.setIcon(self.rows.glyph("more", palette["muted"]))
+        self.more.setIconSize(QSize(D.METRIC["icon"], D.METRIC["icon"]))
+        self.history_menu.apply_palette(palette)
         c = palette
         self.setStyleSheet(
             self.frame_style() + "QListWidget { background:transparent; outline:none; }"

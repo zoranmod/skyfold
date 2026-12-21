@@ -19,15 +19,23 @@ def popup_tokens() -> str:
     """Use the app's design values at build time. The extension stays self-contained."""
     if __name__ == "__main__" and str(HERE.parent) not in sys.path:
         sys.path.insert(0, str(HERE.parent))
-    from skyfold.ui.tokens import DARK, HUES, LIGHT, TOKENS
+    from skyfold.ui.tokens import DARK, HUES, LIGHT, TOKENS, UI_FONT, action_colors
 
     def palette(theme, colours):
-        keys = ("bg", "group", "surface", "text", "muted", "border", "focus", "btn", "btn_hover",
-                "btn_pressed", "accent_text", "warn_text", "warn_bg", "err_text", "err_bg")
-        return "".join(f"--{k}:{colours[k]};" for k in keys) + f"--violet:{HUES[theme]['violet']};"
+        keys = ("bg", "group", "surface", "text", "muted", "border", "focus", "warn_text",
+                "warn_bg", "err_text", "err_bg")
+        values = {k: colours[k] for k in keys}
+        values["violet"] = HUES[theme]["violet"]
+        for role in ("primary", "destructive"):
+            for state in ("rest", "hover", "pressed"):
+                fill, ink, edge = action_colors(colours, role, hot=state == "hover", down=state == "pressed")
+                values[f"{role}-{state}"] = fill
+                values[f"{role}-edge-{state}"] = edge
+                values[f"{role}-ink"] = ink
+        return "".join(f"--{key}:{value};" for key, value in values.items())
 
     def family(name):
-        return ", ".join(f'"{f}"' if " " in f else f for f in TOKENS["font"][name])
+        return ", ".join(f'"{f}"' if " " in f else f for f in [UI_FONT["family"], *TOKENS["font"][name]])
 
     size, radius, typo = TOKENS["size"], TOKENS["radius"], TOKENS["type"]
     lengths = {
@@ -39,7 +47,10 @@ def popup_tokens() -> str:
     values = "".join(f"--{k}:{v}px;" for k, v in lengths.items())
     fonts = (f"--font:{family('text')};--display:{family('display')};"
              f"--strong:{typo['body_strong']['weight']};--stroke:{size['icon_stroke']};")
-    return (":root{" + values + fonts + palette("light", LIGHT) + "}\n"
+    faces = "".join(f'@font-face{{font-family:"{UI_FONT["family"]}";font-weight:{weight};'
+                    f'src:url("fonts/{file}") format("truetype");font-display:swap;}}'
+                    for weight, file in UI_FONT["files"].items())
+    return (faces + ":root{" + values + fonts + palette("light", LIGHT) + "}\n"
             "@media (prefers-color-scheme:dark){:root{" + palette("dark", DARK) + "}}\n")
 
 
@@ -50,6 +61,11 @@ def build(browser: str, manifest: str, drop: tuple = ()) -> Path:
         (folder / f).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(HERE / f, folder / f)
     (folder / "tokens.css").write_text(popup_tokens(), encoding="utf-8")
+    from skyfold.ui.tokens import FONT_DIR, UI_FONT
+
+    (folder / "fonts").mkdir(exist_ok=True)
+    for name in (*UI_FONT["files"].values(), UI_FONT["license"]):
+        shutil.copy2(FONT_DIR / name, folder / "fonts" / name)
     data = json.loads((HERE / manifest).read_text(encoding="utf-8"))
     for k in drop:  # e.g. the store gives the extension its own id: no development key
         data.pop(k, None)

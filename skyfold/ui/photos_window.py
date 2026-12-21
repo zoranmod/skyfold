@@ -37,7 +37,7 @@ from .library_frame import LibraryDialog, PaneCorners, SearchField, count_font
 from .panel_parts import SoftCard
 from .settings_parts import NavDelegate, pressable
 from . import tokens
-from .theme import service_color
+from .theme import action_pair, contrast_colors, paint_selection_marker, selection_tint, service_color
 from .photo_images import ImageLoader, fit_short_side
 from .pills import (ZoomPill, _alpha, _css_colour, _is_light, _Pill, _PillButton, _qc, _round, _shadow,  # noqa: F401
                     _tokens, _ui)
@@ -109,7 +109,7 @@ def _layer_button(p: QPainter, w: QWidget, r: QRectF, radius: float, checked: bo
     p.drawRoundedRect(r.translated(0, 1), radius, radius)
     _round(p, r, u["layer2"], u["stroke2"], radius)
     if checked:
-        _round(p, r, u["accent_soft"], _alpha(u["accent"], .55), radius)
+        _round(p, r, selection_tint(u["palette"]), QColor(u["palette"]["accent_fg"]), radius)
     if w.isEnabled() and (w.underMouse() or getattr(w, "isDown", lambda: False)()):
         _round(p, r, u["hover"], None, radius)
     if w.hasFocus() and getattr(w.window(), "keyboard_used", False):
@@ -704,7 +704,7 @@ class TileDelegate(QStyledItemDelegate):
         small = r.width() < 70
         f = QFont(p.font())
         f.setPixelSize(max(D.PX["tiny"], min(D.PX["label"], int(r.width() / 9))))
-        f.setBold(True)
+        f.setWeight(QFont.DemiBold)
         p.setFont(f)
         selected = option.state & QStyle.State_Selected
         if it.is_video and not win.selecting and not small:  # (the selection circle sits there)
@@ -731,16 +731,20 @@ class TileDelegate(QStyledItemDelegate):
         if win.selecting or selected:
             cr = QRectF(r.right() - 26, r.bottom() - 26, 20, 20)
             p.setPen(QPen(white, D.STROKE["focus"]))
-            p.setBrush(QColor(c["accent"]) if selected else QColor(*D.LAYER['black_60']))
+            # Opaque even over a busy thumbnail. A second inner rim stays visible on white photos.
+            p.setBrush(win._check_fill if selected else QColor(*D.LAYER['black_60']))
             p.setRenderHint(QPainter.Antialiasing)
             p.drawEllipse(cr)
             if selected:
+                p.setBrush(Qt.NoBrush)
+                p.setPen(QPen(win._check_ink, D.STROKE["outline"]))
+                gap = (D.STROKE["focus"] + D.STROKE["outline"]) / 2
+                p.drawEllipse(cr.adjusted(gap, gap, -gap, -gap))
                 path = QPainterPath()
                 path.moveTo(cr.left() + 5.5, cr.center().y())
                 path.lineTo(cr.left() + 9, cr.bottom() - 6)
                 path.lineTo(cr.right() - 5, cr.top() + 6)
-                p.setPen(QPen(QColor(c["accent_text"]), D.STROKE["focus"]))
-                p.setBrush(Qt.NoBrush)
+                p.setPen(QPen(win._check_ink, D.STROKE["focus"]))
                 p.drawPath(path)
         if option.state & QStyle.State_HasFocus and win.grid.hasFocus() and win.keyboard_used:
             p.setPen(QPen(QColor(c["focus_ring"]), D.STROKE["heavy"]))
@@ -1312,9 +1316,13 @@ class FilmStrip(QWidget):
                 return
 
 
+_SIDE_ICONS = {"library": "photo", "recent": "clock", "fav": "heart", "videos": "play",
+               "live": "photo", "shots": "device"}
+
+
 class SideDelegate(NavDelegate):
     """Sidebar rows as in the design: 34 px, the icon and the name, the count in mono on the right; the
-    chosen one a lighter layer with a 3 px accent bar; section titles 600 12 px in the quiet colour."""
+    chosen one on the Settings selection tint with an accent bar; section titles in the quiet colour."""
 
     def __init__(self, win: "PhotosWindow") -> None:
         super().__init__(win)
@@ -1330,39 +1338,44 @@ class SideDelegate(NavDelegate):
         p.save()
         p.setRenderHint(QPainter.Antialiasing)
         f = QFont(option.font)
+        hc = self.win._contrast
+        if hc:
+            p.fillRect(r, hc["window"])
         if key is None:  # a section title
             f.setWeight(QFont.DemiBold)
             f.setPixelSize(D.PX['caption'])
             p.setFont(f)
-            p.setPen(u["text3"])
+            p.setPen(hc["text"] if hc else u["text3"])
             p.drawText(r.adjusted(10, 0, -8, -6), Qt.AlignLeft | Qt.AlignBottom, index.data(Qt.DisplayRole))
             p.restore()
             return
         sel = option.state & QStyle.State_Selected
         hover = option.state & QStyle.State_MouseOver
-        if sel or hover:
-            _round(p, r, u["layer2"] if sel else u["hover"], None, D.RADIUS['control'])
+        text = hc["high_text" if sel or hover else "text"] if hc else u["text"]
+        if hover:
+            _round(p, r, hc["high"] if hc else u["hover"], None, D.RADIUS['control'])
         if sel:
-            p.setPen(Qt.NoPen)
-            p.setBrush(u["accent"])
-            p.drawRoundedRect(QRectF(r.left(), r.top() + 9, 3, r.height() - 18), D.METRIC['outline'], D.METRIC['outline'])
-        icon = index.data(Qt.DecorationRole)
+            _round(p, r, hc["high"] if hc else selection_tint(self.win.c), None, D.RADIUS['control'])
+            paint_selection_marker(p, r, text if hc else QColor(self.win.c["accent_fg"]))
+        icon = (glyph(_SIDE_ICONS.get(key, "folder"), text.name(), D.METRIC["lead"])
+                if hc else index.data(Qt.DecorationRole))
         if isinstance(icon, QIcon):
-            box = QRect(int(r.left()) + 10, int(r.center().y() - 9 + 0.5), 18, 18)
+            size = D.METRIC["lead"]
+            box = QRect(int(r.left()) + D.METRIC["gutter"], round(r.center().y() - size / 2), size, size)
             icon.paint(p, box, Qt.AlignCenter)
         count = index.data(Qt.UserRole + 1) or ""
         cf = count_font(f)
         p.setFont(cf)
         cw = QFontMetricsF(cf).horizontalAdvance(count)
-        p.setPen(u["text3"])
+        p.setPen(text if hc or sel else u["text3"])
         p.drawText(r.adjusted(0, 0, -10, 0), Qt.AlignRight | Qt.AlignVCenter, count)
         p.setFont(f)
-        p.setPen(u["text"])
+        p.setPen(text)
         text_box = r.adjusted(38, 0, -(cw + 18), 0)
         label = QFontMetricsF(f).elidedText(index.data(Qt.DisplayRole) or "", Qt.ElideRight, text_box.width())
         p.drawText(text_box, Qt.AlignLeft | Qt.AlignVCenter, label)
         if option.state & QStyle.State_HasFocus and self.win.side.hasFocus() and self.win.keyboard_used:
-            p.setPen(QPen(u["focus"], D.STROKE["focus"]))
+            p.setPen(QPen(text if hc else u["focus"], D.STROKE["focus"]))
             p.setBrush(Qt.NoBrush)
             p.drawRoundedRect(r.adjusted(1, 1, -1, -1), D.RADIUS['control'], D.RADIUS['control'])
         p.restore()
@@ -1615,14 +1628,14 @@ class PhotosWindow(LibraryDialog):
             sl.addWidget(b)
             if fn in (self.show_selected, self.copy_selected):
                 self._sel_extra.append(b)
+            if fn == self.select_all:
+                self.sel_all = b
             if fn == self.favorite_selected:
                 self.fav_btn = b  # says what it will do, as the menu does (design review, finding 5)
         self.del_btn = _PillButton(t("Delete"), danger=True)
         self.del_btn.clicked.connect(lambda: self.delete_items(self.chosen_items()))
         sl.addWidget(self.del_btn)
-        done = _PillButton(t("Done"))
-        done.clicked.connect(lambda: self.set_selecting(False))
-        sl.addWidget(done)
+        # The Select button in the header becomes Done for the entire selection.
         self.selbar.hide()
 
         self.toast = _Toast(self)
@@ -1780,6 +1793,9 @@ class PhotosWindow(LibraryDialog):
     def apply_palette(self, palette: dict[str, str]) -> None:
         c = self.c = palette
         u = self._ui = _tokens(c, self.glass)
+        hc = self._contrast = contrast_colors()
+        fill, ink = (hc["high"], hc["high_text"]) if hc else action_pair(c, "primary")
+        self._check_fill, self._check_ink = QColor(fill), QColor(ink)
         mono = f"font-family:{D.stack('mono')}"
         self.setStyleSheet(self.frame_style() +
             f"QListWidget#PhotoSide {{background:transparent;border:none;padding:{D.SPACE['xs']}px {D.SPACE['s']}px;outline:0}}"
@@ -1934,16 +1950,22 @@ class PhotosWindow(LibraryDialog):
             bar.setGeometry(W - bar.WIDTH, HEAD - 6, bar.WIDTH, max(0, H - HEAD + 2))
             bar.setVisible(self.inner.currentWidget() is area)
             bar.raise_()
-        roomy = W >= 700
+        roomy = W >= self.NARROW
         for btn in self._sel_extra:  # Show in Explorer and Copy stay in the right-click menu
             btn.setVisible(roomy)
+        self.sel_all.setVisible(True)
         self.sel_count.setVisible(True)
         for w in (self.pill, self.zoom_pill, self.selbar):
             w.layout().invalidate()  # (buttons just shown or hidden count at once)
             w.layout().activate()
             w.adjustSize()
-        if self.selbar.width() > W - 24:  # still too wide: the count goes, the buttons stay
-            self.sel_count.setVisible(False)
+        # Preserve the number being acted on, especially before Delete. Drop secondary
+        # commands first, measuring the translated labels, then the empty selection hint.
+        for group in (self._sel_extra, (self.sel_all if self.grid.selectionModel().hasSelection() else self.sel_count,)):
+            if self.selbar.width() <= W - D.SPACE['xl']:
+                break
+            for button in group:
+                button.hide()
             self.selbar.layout().invalidate()
             self.selbar.layout().activate()
             self.selbar.adjustSize()
@@ -2157,14 +2179,13 @@ class PhotosWindow(LibraryDialog):
             it = QListWidgetItem(text)
             it.setFlags(Qt.NoItemFlags)
             f = QFont(side.font())
-            f.setBold(True)
+            f.setWeight(QFont.DemiBold)
             f.setPixelSize(D.PX['caption'])
             it.setFont(f)
             it.setForeground(QColor(self.c["muted"]))
             side.addItem(it)
 
-        names = {"library": "photo", "recent": "clock", "fav": "heart", "videos": "play",
-                 "live": "photo", "shots": "device"}
+        names = _SIDE_ICONS
         icons = {name: glyph(name, self.c["muted"], D.METRIC['lead']) for name in set(names.values()) | {"folder"}}
         library_icon = glyph("photo", service_color(self.c, "photo"), D.METRIC['lead'])
 
@@ -3042,11 +3063,11 @@ class PhotosWindow(LibraryDialog):
         if it.albums:
             rows.append((t("Albums"), ", ".join(it.albums)))
         rows.append((t("Favourite"), t("Yes") if it.favorite else t("No")))
-        html = f"<div style='font-size:{D.PX['lead']}px;font-weight:700;margin-bottom:{D.METRIC['gutter']}px'>{_esc(it.name)}</div>"
+        html = f"<div style='font-size:{D.PX['lead']}px;font-weight:600;margin-bottom:{D.METRIC['gutter']}px'>{_esc(it.name)}</div>"
         for label, value in rows:
             html += (f"<div style='color:{muted};font-size:{D.PX['caption']}px;margin-top:{D.SPACE['s']}px'>{_esc(label)}</div>"
                      f"<div>{_esc(value)}</div>")
-        html += f"<div style='margin-top:{D.SPACE['l']}px;font-weight:700'>{_esc(t('On this PC'))}</div>"
+        html += f"<div style='margin-top:{D.SPACE['l']}px;font-weight:600'>{_esc(t('On this PC'))}</div>"
         for p in it.files:
             try:
                 size = _size(p.stat().st_size)

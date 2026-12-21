@@ -517,7 +517,7 @@ def test_settings_is_the_family_window_with_its_own_header(qapp=None):
     d = dialogs.SettingsDialog(Settings(), theme.DARK)
     try:
         assert d.windowFlags() & Qt.FramelessWindowHint and not isinstance(d, wc.OwnTitleBar)
-        assert d.width() == 640 and d.nav.width() == 172 and d._head.height() == 52
+        assert d.width() == d._screen_width() and d.nav.width() == 172 and d._head.height() == 52
         d.show()
         app.processEvents()
         assert d.tab_title.text() == "General"

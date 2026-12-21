@@ -3,7 +3,7 @@
 Design tokens (1.1 redesign, "Skyfold as part of Windows 11"): a window is one calm surface (Mica on
 Windows 11 where a window turns it on); content sits on quiet cards with a hairline stroke instead
 of boxes; one accent for actions, focus and the current place; pink, blue, amber and violet only
-mark the four services. Type: Segoe UI Variable, 12/14/16/20/28 px; spacing on a 4 px rhythm;
+mark the four services. Type: Inter, 12/14/16/20/28 px; spacing on a 4 px rhythm;
 corners 6 (controls), 8 (cards), 12 (windows); shadows only on what floats.
 """
 
@@ -11,12 +11,14 @@ from __future__ import annotations
 
 import atexit
 import shutil
+import sys
 import tempfile
 from pathlib import Path
 from tempfile import mkdtemp
 
-from PySide6.QtCore import QPointF, Qt
+from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPalette, QPen, QPixmap
+from PySide6.QtWidgets import QApplication
 
 from . import tokens as D
 from .tokens import DARK, HUES, LIGHT, OLED, OLED_STEALTH, STEALTH, THEME_NAMES
@@ -24,7 +26,7 @@ from .tokens import DARK, HUES, LIGHT, OLED, OLED_STEALTH, STEALTH, THEME_NAMES
 # The palettes (LIGHT, DARK, OLED, STEALTH, OLED_STEALTH) are the Sky family's tokens: skyfold/ui/sky-tokens.json,
 # read by tokens.py. Windows 11-like: the window a soft grey (light) or graphite (dark), cards and fields a
 # step apart with hairline strokes. Stealth is Skyfold without colour: near-black graphite, every icon and
-# service the same grey, the main button a light grey with dark text; only errors stay red (so they are
+# service the same grey, the main button a quiet grey with light text; only errors stay red (so they are
 # never missed), and the warning is a warm off-white. OLED Stealth: the same, on true black.
 
 ACCENT = LIGHT["accent"]
@@ -53,6 +55,64 @@ def monochrome(c: dict[str, str]) -> bool:
 def service_color(c: dict[str, str], glyph_name: str) -> str | None:
     """The colour of a service glyph (photo, folder, note, bookmark) on this palette; None for others."""
     return SERVICE_COLORS[theme_kind(c)].get(glyph_name)
+
+
+def selection_tint(c: dict[str, str]) -> QColor:
+    """Quiet persistent selection. Keep the normal text and a separate solid marker."""
+    tile = D.TOKENS["hover_tile"]
+    tint = QColor(c["fill"])
+    strength = tile["in_use"]["fill_alpha"]
+    if theme_kind(c) == "light":
+        strength = round(strength * tile["fill_scale_light"])
+    elif monochrome(c):
+        strength = tile["row"]["fill_alpha"]
+    tint.setAlpha(strength)
+    return tint
+
+
+def paint_selection_marker(p: QPainter, rect, ink: QColor) -> None:
+    """Give every selected row a shape cue even when the tint is hard to see."""
+    width, length = D.METRIC["marker"], min(rect.height(), D.METRIC["tab_glyph"])
+    p.save()
+    p.setRenderHint(QPainter.Antialiasing)
+    p.setPen(Qt.NoPen)
+    p.setBrush(ink)
+    p.drawRoundedRect(QRectF(rect.left(), QRectF(rect).center().y() - length / 2, width, length),
+                      width / 2, width / 2)
+    p.restore()
+
+
+def high_contrast() -> bool:
+    try:
+        hints = QApplication.styleHints()  # kept in a variable: a temporary would be deleted too soon
+        acc = hints.accessibility()
+        return acc.contrastPreference() == Qt.ContrastPreference.HighContrast
+    except Exception:  # noqa: BLE001 - older Qt
+        return False
+
+
+def contrast_colors() -> dict[str, QColor] | None:
+    """The Windows contrast theme's own colours (window, text, highlight, highlighted text), or
+    None when no contrast theme is on. Read from Windows itself: Skyfold's palette replaces Qt's."""
+    if not high_contrast():
+        return None
+    pal = QApplication.style().standardPalette()
+    out = {"window": pal.color(QPalette.Base), "text": pal.color(QPalette.Text),
+           "high": pal.color(QPalette.Highlight), "high_text": pal.color(QPalette.HighlightedText)}
+    if sys.platform == "win32":
+        try:
+            import ctypes
+
+            get = ctypes.windll.user32.GetSysColor
+
+            def col(i: int) -> QColor:
+                v = get(i)
+                return QColor(v & 0xFF, (v >> 8) & 0xFF, (v >> 16) & 0xFF)
+
+            out = {"window": col(5), "text": col(8), "high": col(13), "high_text": col(14)}
+        except Exception:  # noqa: BLE001
+            pass
+    return out
 
 
 def state_color(c: dict[str, str], state: str) -> str:
@@ -198,7 +258,7 @@ def focus_rules(c: dict[str, str]) -> str:
     ring, text, accent = c["focus_ring"], c["text"], c["accent"]
     return (
         f"QPushButton:focus, QToolButton#Bar:focus {{ border: {D.SPACE['xxs']}px solid {ring}; }}"
-        f"QPushButton#Primary:focus, QToolButton#Bar[primary=\"true\"]:focus, QToolButton#Bar[wide=\"true\"]:focus"
+        f"QPushButton#Primary:focus, QPushButton#Destructive:focus, QToolButton#Bar[primary=\"true\"]:focus, QToolButton#Bar[wide=\"true\"]:focus"
         f" {{ border: {D.SPACE['xxs']}px solid {text}; }}"
         # (text-only links have no frame in the app's sheet: none here either)
         "QPushButton#Link:focus, QPushButton#ListLink:focus { border: none; text-decoration: underline; }"
@@ -214,39 +274,40 @@ def use_app_theme(c: dict[str, str]) -> str:
 
 
 def action_pair(c: dict, role: str, *, hot: bool = False, down: bool = False) -> tuple[str, str]:
-    """Use the same opaque contrast pair on glass, solid backgrounds and painted controls."""
-    actions = D.QT["actions"]
-    background, foreground = actions[role]
-    fill = QColor(c[background])
-    if hot or down:
-        amount = actions["press_black" if down else "hover_white"]
-        target = 0 if down else 255
-        fill.setRgb(*(round(v + (target - v) * amount / 255) for v in fill.getRgb()[:3]))
-    return fill.name(), c[foreground]
+    """Pre-blend the tray tint on glass so the label stays readable over any wallpaper."""
+    return D.action_colors(c, role, hot=hot, down=down)[:2]
 
 
 def action_style(c: dict, selector: str, role: str) -> str:
     result = []
     for state in ("", ":hover", ":pressed"):
-        fill, text = action_pair(c, role, hot=state == ":hover", down=state == ":pressed")
-        result.append(f"{selector}{state} {{ background: {fill}; color: {text}; border-color: {fill}; }}")
+        fill, text, edge = D.action_colors(c, role, hot=state == ":hover", down=state == ":pressed")
+        result.append(f"{selector}{state} {{ background: {fill}; color: {text}; border-color: {edge}; }}")
+    # Window-local sheets override the application stylesheet, including disabled buttons.
+    result.append(f"{selector}:disabled {{ background: {c['track']}; border-color: {c['track']}; color: {c['disabled']}; }}")
     return "\n".join(result)
+
+
+def tray_action_style(c: dict) -> str:
+    return (action_style(c, 'QToolButton#Bar[primary="true"]', 'primary') + "\n"
+            + action_style(c, 'QToolButton#Bar[wide="true"]', 'destructive'))
 
 
 def stylesheet(c: dict[str, str]) -> str:
     """The style sheet for a palette. Pure: a window with its own theme (Notes) changes nothing else."""
     chev = chevron_file(c["muted"])
-    tick, dash = mark_file(c["accent_text"], "check"), mark_file(c["accent_text"], "part")
+    check_fill, check_ink = action_pair(c, "primary")
+    tick, dash = mark_file(check_ink, "check"), mark_file(check_ink, "part")
     return f"""
 QTreeView {{ background: {c['surface']}; border: {D.METRIC['hairline']}px solid {c['border']}; border-radius: {D.RADIUS['card']}px; padding: {D.SPACE['xs']}px; }}
 QTreeView {{ outline: 0; }}
 QTreeView::item {{ padding: {D.SPACE['xs']}px {D.SPACE['xxs']}px; border: none; }}
 QTreeView::item:hover, QTreeView::item:selected {{ background: {c['hover']}; color: {c['text']}; border-radius: {D.RADIUS['control']}px; }}
-QTreeView::branch:has-children:closed {{ image: url({branch_file(c['muted'], False)}); }}
-QTreeView::branch:has-children:open {{ image: url({branch_file(c['muted'], True)}); }}
+QTreeView::branch:has-children:closed {{ image: url("{branch_file(c['muted'], False)}"); }}
+QTreeView::branch:has-children:open {{ image: url("{branch_file(c['muted'], True)}"); }}
 QTreeView::indicator {{ width: {D.SPACE['l']}px; height: {D.SPACE['l']}px; border-radius: {D.RADIUS['menu_item']}px; border: {D.METRIC['outline']}px solid {c['border_strong']}; background: transparent; }}
-QTreeView::indicator:checked {{ background: {c['accent']}; border-color: {c['accent']}; image: url({tick}); }}
-QTreeView::indicator:indeterminate {{ background: {c['accent']}; border-color: {c['accent']}; image: url({dash}); }}
+QTreeView::indicator:checked {{ background: {check_fill}; border-color: {check_ink}; image: url("{tick}"); }}
+QTreeView::indicator:indeterminate {{ background: {check_fill}; border-color: {check_ink}; image: url("{dash}"); }}
 * {{ font-family:{D.stack('text')}; font-size: {D.PT['body']}pt; color: {c['text']}; }}
 QWidget#Root, QDialog {{ background: {c['bg']}; }}
 QWidget#Footer {{ background: {c['bg']}; border-top: {D.METRIC['hairline']}px solid {c['border']}; }}
@@ -276,14 +337,12 @@ QToolButton#Bar:focus {{ border: {D.SPACE['xxs']}px solid {c['focus_ring']}; }}
 QToolButton#Bar::menu-indicator {{ image: none; width: 0; }}
 QToolButton#Bar[primary="true"], QToolButton#Bar[wide="true"] {{ font-size: {D.PT['label']}pt; font-weight: 600;
     padding: 0 {D.SPACE['m']}px; min-width: {D.METRIC['filter']}px; max-width: {D.METRIC['filter']}px; }}
-{action_style(c, 'QToolButton#Bar[primary="true"]', 'primary')}
-{action_style(c, 'QToolButton#Bar[wide="true"]', 'destructive')}
+{tray_action_style(c)}
 QToolButton#Bar[wide="true"]:focus {{ border: {D.SPACE['xxs']}px solid {c['text']}; }}
 QToolButton#Bar[primary="true"]:focus {{ border: {D.SPACE['xxs']}px solid {c['text']}; }}
-QToolButton#Bar[primary="true"]:disabled {{ background: {c['track']}; border-color: {c['track']}; color: {c['disabled']}; }}
 QFrame#FileTile {{ background: transparent; border: none; }}
 QLabel#RowTitle {{ font-size: {D.PT['label']}pt; font-weight: 600; }}
-QLabel#ActTitle {{ font-size: {D.PT['body']}pt; font-weight: 500; }}
+QLabel#ActTitle {{ font-size: {D.PT['body']}pt; font-weight: 400; }}
 QLabel#ActWhen {{ font-family:{D.stack('mono')}; font-size: {D.PT['time']}pt; color: {c.get('muted2', c['muted'])}; }}
 QLabel#ListHead {{ font-size: {D.PT['caption']}pt; font-weight: 600; color: {c.get('muted2', c['muted'])}; }}
 QPushButton#ListLink {{ background: transparent; border: none; color: {c['accent_fg']}; font-size: {D.PT['secondary']}pt; font-weight: 600;
@@ -345,7 +404,6 @@ QPushButton:disabled {{ color: {c['disabled']}; background: {c['surface2']}; bor
 {action_style(c, 'QPushButton#Primary', 'primary')}
 QPushButton#Primary {{ font-weight: 600; }}
 QPushButton#Primary:focus {{ border: {D.SPACE['xxs']}px solid {c['text']}; }}
-QPushButton#Primary:disabled {{ background: {c['track']}; border-color: {c['track']}; color: {c['disabled']}; }}
 QPushButton#Danger {{ color: {c['err_text']}; }}
 QPushButton#Danger:hover {{ border-color: {c['err_border']}; background: {c['err_bg']}; }}
 QPushButton#Danger:disabled {{ color: {c['disabled']}; }}
@@ -362,6 +420,7 @@ QLabel#Hint:disabled, QLabel#Muted:disabled {{ color: {c['disabled']}; }}
 QLineEdit, QSpinBox, QComboBox {{ background: {c['surface']}; border: {D.METRIC['hairline']}px solid {c['border']};
     border-bottom-color: {c['border_strong']}; border-radius: {D.RADIUS['control']}px; padding: 0 {D.METRIC['gutter']}px; min-height: {D.SPACE['xxl']}px;
     selection-background-color: {c['accent']}; selection-color: {c['accent_text']}; }}
+QLineEdit {{ placeholder-text-color: {c['muted']}; }}
 QLineEdit:hover, QSpinBox:hover, QComboBox:hover {{ background: {c['surface2']}; }}
 QLineEdit:focus, QSpinBox:focus, QComboBox:focus, QComboBox:on {{ border-bottom: {D.SPACE['xxs']}px solid {c['accent']}; }}
 QLineEdit:disabled, QSpinBox:disabled, QComboBox:disabled {{ color: {c['disabled']}; background: {c['surface2']};

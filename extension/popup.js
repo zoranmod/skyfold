@@ -190,7 +190,11 @@ function initOrganizer() {
   else if (/Edg\//.test(ua)) products.value = "Edge";
   else if (/OPR\//.test(ua)) products.value = "Opera";
   el("folders").onchange = () => {
-    const all = el("folders").value === "@all";
+    const id = el("folders").value;
+    const all = id === "@all";
+    const path = el("folder-path");
+    path.textContent = folders.find(row => row.id === id)?.name || "";
+    path.hidden = !path.textContent;
     el("wide").hidden = !all;
     el("whole").required = all;
     el("whole").checked = false;
@@ -210,7 +214,7 @@ function initOrganizer() {
       folders = Organizer.choices(await b.bookmarks.getTree(), folderId);
       if (el("picker").hidden) return;
       const list = document.createDocumentFragment();
-      for (const row of folders) list.append(new Option(row.id === "@all" ? t("allFolders") : row.name, row.id));
+      for (const row of folders) list.append(new Option(row.id === "@all" ? t("allFolders") : row.label, row.id));
       picker.append(list);
       if (!folders.length) notice.textContent = t("chooseFolder");
       else el("connect").disabled = false;

@@ -64,6 +64,7 @@ try {
     --icon "$PSScriptRoot\skyfold.ico" --version-file $verFile --collect-submodules pyicloud --collect-data pyicloud `
     --collect-data fido2 --collect-data certifi --collect-data tzdata `
     --add-data "$PSScriptRoot\skyfold\ui\sky-tokens.json;skyfold\ui" `
+    --add-data "$PSScriptRoot\skyfold\ui\fonts;skyfold\ui\fonts" `
     @excludeArgs `
     --distpath $stage --workpath (Join-Path $work "build") --specpath $work "$PSScriptRoot\run.py"
     if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed. The previous build is unchanged." }

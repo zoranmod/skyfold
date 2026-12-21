@@ -16,7 +16,7 @@ from PySide6.QtCore import QAbstractTableModel, QModelIndex, QRect, QSignalBlock
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QKeySequence, QPainter, QPen, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFileDialog, QHBoxLayout, QHeaderView,
                                QLineEdit, QListWidget, QListWidgetItem, QPushButton, QSizePolicy,
-                               QSplitter, QStackedWidget, QStyle, QStyledItemDelegate, QStyleOptionViewItem,
+                               QScrollArea, QSplitter, QStackedWidget, QStyle, QStyledItemDelegate, QStyleOptionViewItem,
                                QTableView, QVBoxLayout, QWidget)
 from shiboken6 import isValid
 
@@ -337,11 +337,16 @@ class _Navigation(QStyledItemDelegate):
         view, key = pair
         count = len(win.profiles[key]["items"]) if key in win.profiles else win.totals.get(view)
         if count is None or option.rect.width() < D.METRIC["long_field"]:
-            return super().paint(painter, option, index)
+            super().paint(painter, option, index)
+            if option.state & QStyle.State_Selected:
+                theme.paint_selection_marker(painter, option.rect, QColor(win.c["accent_fg"]))
+            return
         opt = QStyleOptionViewItem(option)
         self.initStyleOption(opt, index)
         text, opt.text = opt.text, ""
         opt.widget.style().drawControl(QStyle.CE_ItemViewItem, opt, painter, opt.widget)
+        if opt.state & QStyle.State_Selected:
+            theme.paint_selection_marker(painter, opt.rect, QColor(win.c["accent_fg"]))
         painter.save()
         rect = opt.rect.adjusted(D.METRIC["tab"] + D.SPACE["xs"], 0, -D.SPACE["m"], 0)
         _draw_line(painter, rect, str(count), win.c["muted"], D.PT["caption"], align=Qt.AlignRight)
@@ -372,14 +377,17 @@ class _Title(QStyledItemDelegate):
         painter.save()
         painter.setClipRect(opt.rect)
         painter.setRenderHint(QPainter.Antialiasing)
+        if opt.state & QStyle.State_Selected:
+            theme.paint_selection_marker(painter, opt.rect, QColor(c["accent_fg"]))
         if check:
             on = opt.checkState == Qt.Checked
-            painter.setPen(QPen(QColor(c["accent"] if on else c["muted"]), D.METRIC["fine"]))
-            painter.setBrush(QColor(c["accent"]) if on else Qt.NoBrush)
+            fill, ink = self.window.check_colors
+            painter.setPen(QPen(QColor(ink if on else c["muted"]), D.METRIC["fine"]))
+            painter.setBrush(QColor(fill) if on else Qt.NoBrush)
             r = D.RADIUS["checkbox"]
             painter.drawRoundedRect(hit, r, r)
             if on:
-                glyph("check", c["accent_text"], D.METRIC["glyph"]).paint(painter, hit)
+                glyph("check", ink, D.METRIC["glyph"]).paint(painter, hit)
             rect.setLeft(hit.right() + D.SPACE["s"])
         elif index.model().mode == "compare" or index.model().rows[index.row()].waiting:
             rect.setLeft(rect.left() + D.METRIC["glyph"] + D.SPACE["s"])
@@ -506,6 +514,7 @@ class BookmarksWindow(LibraryDialog):
         self._icons = {}
         self._show_matches = False
         self.view = "all"
+        self._view_chosen = False
         self.profile = None
         self._pending = None
         self._context = None
@@ -555,6 +564,8 @@ class BookmarksWindow(LibraryDialog):
         self._build_browser()
         self._build_editor()
         self._build_review()
+        self._build_favorites()
+        self._build_mobile()
         bar = self.make_title_bar(t("Bookmarks"))
         frame.insertWidget(0, bar)
         bar.setFixedHeight(D.METRIC["caption_hit"])
@@ -715,6 +726,370 @@ class BookmarksWindow(LibraryDialog):
         self.summary.dataChanged.connect(self._restore_selection)
         lay.addLayout(_line(self.pick_restore, None, self.back, self.accept_change))
 
+    @staticmethod
+    def _transfer_body(outer):
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.NoFrame)
+        body = QWidget()
+        lay = QVBoxLayout(body)
+        lay.setContentsMargins(0, 0, D.SPACE["s"], 0)
+        lay.setSpacing(D.SPACE["s"])
+        scroll.setWidget(body)
+        outer.addWidget(scroll, 1)
+        # setWidget enables a solid fill over the library material. The page shares its pane.
+        body.setAutoFillBackground(False)
+        scroll.viewport().setAutoFillBackground(False)
+        return scroll, lay
+
+    def _build_mobile(self):
+        self.mobile_page, outer = self._page()
+        self.mobile_scroll, lay = self._transfer_body(outer)
+        lay.addWidget(_label(t("Safari on iPhone & iPad"), "HeroBig", True))
+        lay.addWidget(_label(t("Preview · Transfer one new link via iCloud Drive. No Mac required."), "Lead", True))
+        self.mobile_form = QWidget()
+        form = QVBoxLayout(self.mobile_form)
+        form.setContentsMargins(0, 0, 0, 0)
+        form.setSpacing(D.SPACE["s"])
+        form.addWidget(_label(t("Choose a bookmarks bar. Enable full iCloud Drive sync and Bookmarks, "
+                                "then use Sync now in the tray panel."), wrap=True))
+        self.mobile_browser = _combo(t("Browser on this PC"))
+        self.mobile_browser.addItems(["Edge", "Chrome"])
+        self.mobile_profile = QLineEdit("Default")
+        self.mobile_profile.setAccessibleName(t("Profile folder"))
+        form.addWidget(_label(t("Browser and profile folder (Default, Profile 1, …)"), wrap=True))
+        form.addLayout(_line(self.mobile_browser, self.mobile_profile))
+        lay.addWidget(self.mobile_form)
+        self.mobile_message = _label("", "Lead", True)
+        lay.addWidget(self.mobile_message)
+        self.mobile_search = QLineEdit()
+        self.mobile_search.setPlaceholderText(t("Filter new links by name or address"))
+        self.mobile_search.setAccessibleName(self.mobile_search.placeholderText())
+        lay.addWidget(self.mobile_search)
+        self.mobile_list = QListWidget()
+        self.mobile_list.setObjectName("MobileLinks")
+        self.mobile_list.setAccessibleName(t("New links"))
+        self.mobile_list.setMinimumHeight(D.METRIC["field"] * 3)
+        self.mobile_list.setTextElideMode(Qt.ElideRight)
+        self.mobile_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.mobile_list.currentItemChanged.connect(self._mobile_choice)
+        self.mobile_search.textChanged.connect(self._mobile_filter)
+        lay.addWidget(self.mobile_list)
+        self.mobile_detail = _label("", "RowLabel", True)
+        self.mobile_detail.setTextInteractionFlags(Qt.TextSelectableByMouse | Qt.TextSelectableByKeyboard)
+        lay.addWidget(self.mobile_detail)
+        self.mobile_note = _label("", "Lead", True)
+        lay.addWidget(self.mobile_note)
+        self.mobile_devices = []
+        for name in ("iPhone", "iPad"):
+            button = _button(t("Checked on {device}", device=name), self._mobile_confirm)
+            button.setCheckable(True)
+            button.setObjectName("DeviceCheck")
+            self.mobile_devices.append(button)
+        lay.addLayout(_line(*self.mobile_devices, None))
+        lay.addStretch()
+        # Keep disclosure outside the scroll area, next to the only action that writes a file.
+        self.mobile_warning = _label(t("This saves one unencrypted HTML file to your synced Drive folder. "
+                                       "Anyone with access can read the link. Import only once, then delete the file."),
+                                     "Lead", True)
+        outer.addWidget(self.mobile_warning)
+        self.mobile_again = _button(t("Start over"), self._mobile_reset)
+        self.mobile_go = _button(t("Compare"), self._mobile_go, "Primary")
+        self.mobile_back = _button(t("Back"), self._back)
+        outer.addLayout(_line(self.mobile_back, None, self.mobile_again, self.mobile_go))
+        self._mobile_clear()
+
+    def _mobile_clear(self):
+        self._transfer = {}
+        self.mobile_list.clear()
+        self.mobile_search.clear()
+        self.mobile_message.clear()
+        self.mobile_detail.clear()
+        self.mobile_detail.hide()
+        self.mobile_message.hide()
+        self.mobile_note.clear()
+        self.mobile_note.hide()
+        self.mobile_warning.hide()
+        self.mobile_profile.setText("Default")
+        self.mobile_browser.setCurrentIndex(0)
+        for control in self.mobile_devices:
+            control.setChecked(False)
+            control.hide()
+        for widget in (self.mobile_list, self.mobile_search, self.mobile_form, self.mobile_again, self.mobile_go):
+            widget.hide()
+
+    def _mobile_open(self):
+        if getattr(self, "_narrow", False):
+            self.split.setSizes([0, self.width()])
+        self._page_show(self.mobile_page)
+        self._mobile_clear()
+        self._request("mobile_import", ("status",), self._mobile_result)
+
+    def _mobile_filter(self):
+        self.mobile_list.clear()
+        query = self.mobile_search.text().casefold().strip()
+        count = 0
+        for i, item in enumerate(self._transfer.get("items", ())):
+            if query and query not in item["title"].casefold() and query not in item["url"].casefold():
+                continue
+            count += 1
+            if count <= 100:
+                line = QListWidgetItem(item["title"] + "   ·   " + item["url"])
+                line.setToolTip(plain_tip(item["url"]))
+                line.setData(Qt.UserRole, i)
+                self.mobile_list.addItem(line)
+        self.mobile_message.setText(t("New links: {count}. Select one. Filter to see results beyond the first 100.",
+                                      count=count) if count > 100 else t("New links: {count}", count=count))
+        self.mobile_list.setCurrentRow(-1)
+        self._mobile_choice()
+
+    def _mobile_choice(self, *_):
+        if self._transfer.get("state") != "review":
+            return
+        current = self.mobile_list.currentItem()
+        self.mobile_go.setEnabled(current is not None)
+        self.mobile_detail.clear()
+        if current is not None:
+            data = self._transfer["items"][current.data(Qt.UserRole)]
+            self.mobile_detail.setText(data["title"] + "\n" + data["url"])
+        self.mobile_detail.setVisible(current is not None)
+
+    def _device_icons(self):
+        for button in self.mobile_devices:
+            button.setIcon(glyph("check" if button.isChecked() else "device",
+                                 self.c["accent_fg"] if button.isChecked() else self.c["muted"]))
+
+    def _mobile_confirm(self):
+        self._device_icons()
+        ready = all(b.isChecked() for b in self.mobile_devices)
+        self.mobile_go.setText(t("Finish") if ready else t("Check iCloud copy"))
+
+    def _mobile_reset(self):
+        if self._transfer.get("state") == "pending":
+            if self._transfer["present"] and self._transfer["observed"] != "foreign":
+                return
+            if not self._transfer.get("warned"):
+                self._transfer["warned"] = True
+                self.mobile_again.setText(t("Stop tracking"))
+                self.mobile_message.setText(t("Stop tracking this file? No bookmarks will be removed. "
+                                              "Check both devices before sending the same link again."))
+                return
+            self._request("mobile_import", ("forget", "", "", self._transfer["file"]), self._mobile_result)
+        else:
+            self._mobile_result(dict(state="off"))
+
+    def _mobile_go(self):
+        stage = self._transfer.get("state")
+        if stage == "pending":
+            if all(b.isChecked() for b in self.mobile_devices):
+                args = ("finish", "", "", self._transfer["file"])
+            else:
+                args = ("status",)
+        elif stage == "review":
+            current = self.mobile_list.currentItem()
+            if current is None:
+                return
+            choice = {k: self._transfer[k] for k in ("drive", "profile")}
+            choice["item"] = self._transfer["items"][current.data(Qt.UserRole)]
+            args = ("send", self.mobile_browser.currentText(), self.mobile_profile.text().strip(), choice)
+        elif stage == "error":
+            args = ("status",)
+        else:
+            args = ("preview", self.mobile_browser.currentText(), self.mobile_profile.text().strip())
+        self._request("mobile_import", args, self._mobile_result)
+
+    def _mobile_result(self, result):
+        self.status.clear()
+        browser, profile = self.mobile_browser.currentIndex(), self.mobile_profile.text()
+        self._mobile_clear()
+        self._transfer = data = result or dict(state="error")
+        stage = data["state"]
+        self.mobile_browser.setCurrentIndex(browser)
+        self.mobile_profile.setText(profile)
+        self.mobile_go.show()
+        self.mobile_go.setEnabled(True)
+        self.mobile_go.setText(t("Compare"))
+        self.mobile_again.setText(t("Start over"))
+        if stage == "pending":
+            self.mobile_detail.setText(data["file"] + "\n" + data["title"] + "\n" + data["url"])
+            self.mobile_message.setText({
+                "match": t("One matching link in the iCloud copy. Verify the title and address on both devices."),
+                "waiting": t("Waiting for a matching Safari copy. Do not import twice."),
+                "different": t("The address has a different title in Safari. Check both devices."),
+                "foreign": t("Cannot verify the file. Do not import it or delete it."),
+                "duplicate": t("This address appears more than once in Safari. Do not import again."),
+            }[data["observed"]])
+            if data["observed"] == "foreign":
+                self.mobile_again.show()
+                self.mobile_again.setText(t("Stop tracking…"))
+            elif data["present"] and data["observed"] != "waiting":
+                self.mobile_note.setText(t("Already in Safari. Do not import. Delete this HTML file in Files, "
+                                            "then use Sync now in Skyfold."))
+            elif data["present"]:
+                self.mobile_note.setText(t("If not yet imported, wait for the file in iCloud Drive. On ONE device, "
+                                            "go to Settings → Apps → Safari → Import → Choose File. Import once. "
+                                            "Delete the unencrypted HTML file in Files afterwards."))
+            else:
+                self.mobile_note.setText(t("The file is no longer on this PC. Use Sync now in the tray panel, "
+                                            "then check the iCloud copy. Check each device for exactly one link."))
+                self.mobile_again.show()
+                self.mobile_again.setText(t("Stop tracking…"))
+                if data["observed"] == "match":
+                    for b in self.mobile_devices:
+                        b.show()
+            self._mobile_confirm()
+        elif stage == "review" and data["items"]:
+            self.mobile_search.show()
+            self.mobile_list.show()
+            self.mobile_again.show()
+            self.mobile_warning.show()
+            self.mobile_go.setText(t("Save to iCloud Drive"))
+            self._mobile_filter()
+            self.mobile_search.setFocus()
+        else:
+            self.mobile_form.show()
+            self.mobile_message.setText({
+                "review": t("No new unique addresses. Existing and repeated links were skipped."),
+                "stale": t("Use Sync now, wait for Safari bookmarks to finish, then compare again within 15 minutes."),
+                "finished": t("You confirmed this link on iPhone and iPad."),
+                "error": t("Check the profile and full Drive sync. Stop Mac pairing first. "
+                           "If a file was created, check its status before trying again."),
+            }.get(stage, ""))
+            if stage == "error":
+                self.mobile_go.setText(t("Check status"))
+        for label in (self.mobile_detail, self.mobile_note, self.mobile_message):
+            label.setVisible(bool(label.text()))
+        self.mobile_scroll.verticalScrollBar().setValue(0)
+
+    def _build_favorites(self):
+        self.favorites_page, outer = self._page()
+        self.pair_scroll, lay = self._transfer_body(outer)
+        self.pair_help = _button(t("How to pair"), self._toggle_pair_help, "Link")
+        self.pair_help.setCheckable(True)
+        lay.addLayout(_line(_label(t("Safari Favorites"), "HeroBig", True), None, self.pair_help))
+        lay.addWidget(_label(t("Preview · Encrypted via iCloud Drive. Approve additions on your Mac."), "Lead", True))
+        self.pair_steps = _label(t("Enable full iCloud Drive sync. On your Mac, run the Skyfold Favorites "
+                                   "companion with --pair to get a private code."), wrap=True)
+        self.pair_steps.hide()
+        lay.addWidget(self.pair_steps)
+        self.favorites_info = _label("", "Lead", True)
+        lay.addWidget(self.favorites_info)
+        self.pair_form = QWidget()
+        form = QVBoxLayout(self.pair_form)
+        form.setContentsMargins(0, 0, 0, 0)
+        form.setSpacing(D.SPACE["s"])
+        self.pc_browser = _combo(t("Browser on this PC"))
+        self.pc_browser.addItems(["Edge", "Chrome"])
+        self.pc_profile = QLineEdit("Default")
+        self.pc_profile.setAccessibleName(t("Profile folder"))
+        form.addWidget(_label(t("Browser and profile folder (Default, Profile 1, …)"), wrap=True))
+        form.addLayout(_line(self.pc_browser, self.pc_profile))
+        self.pair_code = QLineEdit()
+        self.pair_code.setEchoMode(QLineEdit.Password)
+        self.pair_code.setAccessibleName(t("Private pairing code"))
+        self.pair_code.setPlaceholderText(t("Private pairing code"))
+        form.addWidget(self.pair_code)
+        self.pair_error = _label("", "ErrorText", True)
+        lay.addWidget(self.pair_form)
+        lay.addStretch()
+        self.pair_start = _button(t("Pair Mac"), lambda: self._favorites("connect"), "Primary")
+        self.pair_stop = _button(t("Stop sending"), lambda: self._favorites("disconnect"), "Destructive")
+        self.pair_back = _button(t("Back"), self._back)
+        self.pair_error.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        self.pair_error.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        footer = _line(self.pair_back, self.pair_error, self.pair_stop, self.pair_start)
+        footer.insertStretch(1)
+        outer.addLayout(footer)
+        self.pair_code.textChanged.connect(self._pair_ready)
+        self.pc_profile.textChanged.connect(self._pair_ready)
+        self._pair_ready()
+
+    def _toggle_pair_help(self):
+        show = self.pair_help.isChecked()
+        self.pair_steps.setVisible(show)
+        self.pair_help.setText(t("Hide instructions") if show else t("How to pair"))
+        self.pair_scroll.verticalScrollBar().setValue(0)
+
+    def _reveal_pair_field(self):
+        if self.closed or not self.pair_form.isVisible():
+            return
+        field = self.focusWidget()
+        if field in (self.pc_profile, self.pc_browser, self.pair_code):
+            target = self.pair_form if self.pair_form.height() <= self.pair_scroll.viewport().height() else field
+            self.pair_scroll.ensureWidgetVisible(target, 0, 0)
+
+    def _pair_ready(self):
+        import re
+
+        from ..favorites_wire import pairing_key
+
+        profile = self.pc_profile.text().strip()
+        code = self.pair_code.text().strip()
+        profile_error = code_error = ""
+        if not re.fullmatch(r"Default|Profile [1-9][0-9]*", profile):
+            profile_error = t("Use Default or a folder name such as Profile 1.")
+        if code:
+            try:
+                pairing_key(code)
+            except ValueError:
+                code_error = (t("One character is missing from the pairing code.") if len(code) == 42
+                              else t("Paste the complete 43-character code from your Mac."))
+        message = profile_error or code_error
+        self.pc_profile.setAccessibleDescription(profile_error)
+        self.pair_code.setAccessibleDescription(code_error)
+        if self.pair_error.text() != message:
+            self.pair_error.setText(message)
+            QTimer.singleShot(0, self, self._reveal_pair_field)
+        self.pair_error.setVisible(bool(message) and not self.pair_form.isHidden())
+        self.pair_start.setEnabled(bool(code and not message))
+
+    def _favorites(self, operation):
+        if operation == "status":
+            if getattr(self, "_narrow", False):
+                self.split.setSizes([0, self.width()])
+            self._page_show(self.favorites_page)
+            self.pair_help.setChecked(False)
+            self._toggle_pair_help()
+            self.pair_help.hide()
+            self.pair_form.hide()
+            self.pair_error.hide()
+            self.pair_start.hide()
+            self.pair_stop.hide()
+            self.favorites_info.clear()
+        args = (operation,)
+        if operation == "connect":
+            args += (self.pc_browser.currentText(), self.pc_profile.text().strip(), self.pair_code.text().strip())
+            self.pair_code.clear()
+
+        def finished(state):
+            self.status.clear()
+            if state is None:
+                self.favorites_info.setText(t("Check the profile, pairing code and iCloud Drive. "
+                                              "Return to Safari Favorites to check the connection."))
+                self.pair_back.setFocus()
+                self.pair_scroll.verticalScrollBar().setValue(0)
+                return
+            paired = state["enabled"]
+            self.pair_help.setVisible(not paired)
+            if paired:
+                self.pair_help.setChecked(False)
+                self._toggle_pair_help()
+            self.pair_form.setVisible(not paired)
+            self._pair_ready()
+            self.pair_start.setVisible(not paired)
+            self.pair_stop.setVisible(paired)
+            if paired:
+                self.favorites_info.setText(t("{profile} · Last PC copy contains {count} links. "
+                                              "After approval, check Favorites on your iPhone or iPad. "
+                                              "Stopping leaves the encrypted copy in Drive.",
+                                              profile=state["profile"], count=state["count"]))
+                self.pair_back.setFocus()
+            else:
+                self.favorites_info.setText(t("Off. Skyfold will send only this profile’s bookmarks bar when it changes."))
+                self.pc_browser.setFocus()
+                QTimer.singleShot(0, self, self._reveal_pair_field)
+        self._request("favorites", args, finished)
+
     def _search_changed(self):
         if self.model.picks:
             self.model.toggle_all()
@@ -739,6 +1114,10 @@ class BookmarksWindow(LibraryDialog):
         yield "history", None, "shield", t("History & undo")
         for key, profile in self.profiles.items():
             yield "profile", key, "cloud" if key == "safari" else "globe", _name(profile)
+        if hasattr(self.api, "mobile_import"):
+            yield "mobile", None, "device", t("iPhone & iPad")
+        if hasattr(self.api, "favorites"):
+            yield "favorites", None, "sync", t("Safari Favorites")
 
     def _profile_icon(self, key):
         browser = self.profiles[key]["browser"]
@@ -772,6 +1151,9 @@ class BookmarksWindow(LibraryDialog):
 
     def _navigation(self):
         self.totals["all"] = sum(len(p["items"]) for p in self.profiles.values())
+        selected = (("favorites", None) if self.pages.currentWidget() == self.favorites_page
+                    else ("mobile", None) if self.pages.currentWidget() == self.mobile_page
+                    else (self.view, self.profile))
         with QSignalBlocker(self.nav):
             self.nav.clear()
             violet = theme.service_color(self.c, "bookmark") or self.c["accent_fg"]
@@ -790,18 +1172,36 @@ class BookmarksWindow(LibraryDialog):
                 item.setData(Qt.UserRole, (view, key))
                 item.setToolTip(plain_tip(_place(self.profiles[key]) if key else title))
                 self.nav.addItem(item)
-                if (view, key) == (self.view, self.profile):
+                if (view, key) == selected:
                     self.nav.setCurrentItem(item)
 
     def _navigate(self, item, *_):
-        if not item or not item.data(Qt.UserRole):
+        if not self.nav.isEnabled() or not item or not item.data(Qt.UserRole):
             return
-        self.view, self.profile = item.data(Qt.UserRole)
-        self.search.clear()
-        self.status.setText("")
-        self._filters(reset=True)
-        self._populate()
-        if self.width() < D.WINDOW["activity"][0]:
+        view, profile = item.data(Qt.UserRole)
+        # Both transfer pages are destinations, not modal decisions. Leaving
+        # one must discard its private fields, never forget a pending receipt.
+        returning = self.pages.currentWidget() != self.home
+        if returning:
+            self._drop_detail()
+        if view == "mobile":
+            self._mobile_open()
+            return
+        if view == "favorites":
+            self._favorites("status")
+            return
+        self._view_chosen = True
+        if returning:
+            self._page_show(self.home)
+        if (view, profile) != (self.view, self.profile):
+            self.view, self.profile = view, profile
+            self.search.clear()
+            self.status.setText("")
+            self._filters(reset=True)
+            self._populate()
+        if returning and self._data is None:
+            self.refresh()
+        if getattr(self, "_narrow", False):
             self.split.setSizes([0, self.width()])
             # Never leave keyboard focus in the hidden sidebar.
             target = self.table if self.table.isVisible() else self.search
@@ -1095,22 +1495,38 @@ class BookmarksWindow(LibraryDialog):
             self.undo.setText(t("Cancel change") if row and row.item["status"] == "queued" else t("Undo"))
             self.undo.setEnabled(bool(row and (row.item["undoable"] or row.item["status"] == "queued")))
 
+    def _sync_navigation(self):
+        # Only an editor, a confirmation or an unfinished request needs a lock.
+        browse = self.pages.currentWidget() in (self.home, self.favorites_page, self.mobile_page)
+        self.menu.setVisible(browse)
+        self.menu.setEnabled(not self._writing)
+        self.nav.setEnabled(browse and not self._writing)
+
     def _page_show(self, page):
         self._generation += 1
         self.search_field.setVisible(page == self.home)
-        self.menu.setVisible(page == self.home)
-        self.nav.setEnabled(page == self.home)
         self.pages.setCurrentWidget(page)
+        self._sync_navigation()
         self.status.setText("")
 
     def _back(self):
         if self._writing:
             return
+        pairing = self.pages.currentWidget() in (self.favorites_page, self.mobile_page)
         self._page_show(self.home)
+        if pairing:
+            self._navigation()
         self._drop_detail()
         self.table.setFocus()
+        if pairing and self._data is None:
+            self.refresh()
 
     def _drop_detail(self):
+        self._mobile_clear()
+        self.pair_code.clear()
+        self.pc_profile.setText("Default")
+        self.pc_browser.setCurrentIndex(0)
+        self.favorites_info.clear()
         self._pending = self._target = self._original = None
         self._addresses = set()
         self.destination.setToolTip("")
@@ -1508,10 +1924,11 @@ class BookmarksWindow(LibraryDialog):
     def _request(self, method, args, finished):
         if self.closed or self._writing:
             return
+        keep_nav_focus = args == ("status",) and self.nav.hasFocus() and self.split.sizes()[0] > 0
         self._generation += 1
         self._writing = True
         self.pages.setEnabled(False)
-        self.nav.setEnabled(False)
+        self._sync_navigation()
         self.status.setText(t("Working…"))
         api, profiles = self.api, self.profiles
 
@@ -1534,13 +1951,17 @@ class BookmarksWindow(LibraryDialog):
             self._writing = False
             self._write_task = None
             self.pages.setEnabled(True)
-            self.nav.setEnabled(self.pages.currentWidget() == self.home)
+            self._sync_navigation()
             if result[0]:
                 finished(result[1])
+            elif method in ("favorites", "mobile_import"):
+                finished(None)
             else:
                 self._back()
                 self.refresh(t("Could not apply this change. Refresh and check the browser before retrying.")
                              if method != "export" else t("Export failed. Choose a new HTML file."))
+            if keep_nav_focus and self.split.sizes()[0]:
+                self.nav.setFocus(Qt.OtherFocusReason)
         self._write_task = run_async(worker, done, lambda _: done((False, None)))
 
     def _poll(self):
@@ -1596,7 +2017,7 @@ class BookmarksWindow(LibraryDialog):
                         rebuild = first or _contents(self._data) != _contents(data)
                         self._data = data
                         self.profiles = _profiles(data)
-                        if first:
+                        if first and not self._view_chosen:
                             self.view = "compare" if len(self.profiles) > 1 else "all"
                         if self.profile not in self.profiles:
                             self.profile = None
@@ -1633,6 +2054,9 @@ class BookmarksWindow(LibraryDialog):
         self.bookmark_icon = glyph("bookmark", theme.service_color(c, "bookmark") or c["accent_fg"])
         self.menu.setIcon(glyph("layout", c["text"]))
         self.reload.setIcon(glyph("sync", c["text"]))
+        self.check_colors = theme.action_pair(c, "primary")
+        tint = theme.selection_tint(c)
+        selection = f"rgba{tint.getRgb()}"
         self.setStyleSheet(self.frame_style() + (
             ("" if self.glass else f"SoftCard#LibraryPane {{ qproperty-fill:{c['bg']}; }}")
             + theme.action_style(c, "QPushButton#Destructive", "destructive")
@@ -1641,24 +2065,35 @@ class BookmarksWindow(LibraryDialog):
             f"QPushButton#ToggleNavigation:focus {{ border:{D.METRIC['hairline']}px solid {c['focus_ring']}; }}"
             f"QPushButton#BookmarkTab {{ background:transparent; color:{c['muted']}; border:none;"
             f" border-radius:0; padding:0 {D.SPACE['xs']}px; border-bottom:{D.METRIC['marker']}px solid transparent; }}"
-            f"QPushButton#BookmarkTab:checked {{ color:{c['text']};border-bottom-color:{c['accent']}; }}"
+            f"QPushButton#BookmarkTab:checked {{ color:{c['text']};border-bottom-color:{c['accent_fg']}; }}"
             f"QPushButton#BookmarkTab:hover {{ color:{c['accent_fg']}; }}"
             f"QPushButton#BookmarkTab:focus {{ border:{D.METRIC['hairline']}px solid {c['focus_ring']}; }}"
+            f"QPushButton#DeviceCheck:checked {{ background:{selection};color:{c['text']};"
+            f" border:{D.METRIC['hairline']}px solid {c['accent_fg']}; }}"
+            f"QPushButton#DeviceCheck:focus {{ border:{D.STROKE['focus']}px solid {c['focus_ring']}; }}"
+            f"QListWidget#MobileLinks::item {{ padding:{D.SPACE['s']}px;"
+            f" border-left:{D.METRIC['marker']}px solid transparent; }}"
+            f"QListWidget#MobileLinks::item:hover {{ background:{c['hover']}; }}"
+            f"QListWidget#MobileLinks::item:selected {{ background:{selection};color:{c['text']};"
+            f" border-left:{D.METRIC['marker']}px solid {c['accent_fg']}; }}"
             f"QListWidget#OrganizerNav::item {{ padding:{D.SPACE['s']}px;"
             f" border-radius:{D.RADIUS['control']}px; border:none; }}"
             f"QListWidget#OrganizerNav::item:hover,QTableView::item:hover {{ background:{c['hover']}; }}"
-            f"QTableView::item:selected {{ background:{c['surface2']};color:{c['text']}; }}"
-            f"QListWidget#OrganizerNav::item:selected,QTableView::item:selected:focus {{"
-            f" background:{c['accent_soft']};color:{c['text']}; }}"
+            f"QListWidget#OrganizerNav::item:selected {{"
+            f" background:{selection};color:{c['text']}; }}"
+            f"QListWidget#OrganizerNav::item {{ border-left:{D.METRIC['marker']}px solid transparent; }}"
+            f"QPushButton#Destructive:focus {{ border:{D.STROKE['focus']}px solid {c['focus_ring']}; }}"
             f"QListWidget#OrganizerNav::item:selected:focus,QTableView::item:selected:focus {{"
             f" border:{D.METRIC['hairline']}px solid {c['focus_ring']}; }}"
-            f"QTableView {{ border:none;background:transparent;font-size:{D.PT['label']}pt; }}"
+            f"QTableView {{ border:none;background:transparent;selection-background-color:{selection};font-size:{D.PT['label']}pt; }}"
+            f"QTableView::item:selected {{ background:transparent;color:{c['text']}; }}"
             f"QTableView::item {{ padding:{D.SPACE['s']}px;"
             f" border-bottom:{D.METRIC['hairline']}px solid {c['border']}; }}"
             f"QHeaderView,QHeaderView::section {{ background:transparent; border:none; }}"
             f"QHeaderView::section {{ color:{c['muted']};font-size:{D.PT['caption']}pt;"
             f" font-weight:600;padding:{D.SPACE['s']}px; }}"
         ))
+        self._device_icons()
         self._navigation()
         self._profile_icons()
         if self.glass and self.isVisible():
@@ -1672,7 +2107,8 @@ class BookmarksWindow(LibraryDialog):
         self.search_field.setFixedWidth(max(D.METRIC["action"], width))
         self.search_field.move((self.width() - self.search_field.width()) // 2,
                                (self.title_bar.height() - self.search_field.height()) // 2)
-        narrow = self.width() < D.WINDOW["activity"][0]
+        # Leave the comparison enough room for both source and destination names.
+        narrow = self.width() < D.WINDOW["activity"][0] + D.WINDOW["notes_split"][0]
         if narrow and not getattr(self, "_narrow", False):
             self._restore_sidebar = bool(self.split.sizes()[0])
             self.split.setSizes([0, self.width()])
@@ -1697,7 +2133,7 @@ class BookmarksWindow(LibraryDialog):
 
     def showEvent(self, event):  # noqa: N802
         super().showEvent(event)
-        if self.width() < D.WINDOW["activity"][0]:
+        if getattr(self, "_narrow", False):
             self.split.setSizes([0, self.width()])
 
     def keyPressEvent(self, event):  # noqa: N802

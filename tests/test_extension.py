@@ -26,6 +26,11 @@ def test_popup_packaged_with_local_theme_and_accessible_status(tmp_path, monkeyp
     with zipfile.ZipFile(path) as archive:
         page = archive.read("popup.html").decode()
         css = archive.read("tokens.css").decode()
+        from skyfold.ui.tokens import UI_FONT
+        for weight, face in UI_FONT["files"].items():
+            assert f"font-weight:{weight}" in css and f"fonts/{face}" in css
+            assert archive.read("fonts/" + face) == (ROOT / "skyfold/ui/fonts" / face).read_bytes()
+        assert "Open Font License" in archive.read("fonts/" + UI_FONT["license"]).decode()
         assert 'href="tokens.css"' in page and 'src="popup.js"' in page
         assert 'role="status"' in page and 'aria-describedby="source warning"' in page
         assert page.index('id="warning"') < page.index('id="sync"')

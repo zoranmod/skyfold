@@ -30,7 +30,9 @@ for f in ("SegUIVar.ttf", "segoeui.ttf", "segoeuib.ttf", "seguisb.ttf", "seguisy
     if p.exists():
         QFontDatabase.addApplicationFont(str(p))
 
-from skyfold.ui import backdrop  # noqa: E402
+from skyfold.ui import backdrop, typography  # noqa: E402
+
+typography.install(app)
 
 # Windows 11's see-through look: every window is drawn see-through (as on a real screen with
 # transparency effects on) and laid over a painted, blurred wallpaper of our own, with the title bar
@@ -280,8 +282,6 @@ def drive_folders() -> None:
     d = dialogs.DriveFoldersDialog(["Documents", "Projects", "Scans"], c, lambda: None, sizes)
     d.tree.clear()
     d.add_children(None, [DriveItem(p, "d" + p, "d" + p, "z", "e", True) for p in sorted(sizes)])
-    d.info.setText(i18n.t("3 of 5 folders chosen"))
-    d.ok.setEnabled(True)
     save(d, "drive-folders.png")
 
 

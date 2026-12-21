@@ -5,10 +5,16 @@ All notable changes to Skyfold are listed here. The format follows [Keep a Chang
 ## [Unreleased]
 
 ### Added
+- **iPhone & iPad (experimental).** Review one new Edge or Chrome link and save an HTML file to iCloud Drive. Import it once in Safari, then check both devices. This requires full Drive sync. The file is unencrypted. See [instructions and limitations](docs/favorites.md#iphone-and-ipad).
+- **Safari Favorites (experimental).** An optional encrypted handoff of the Edge or Chrome bookmarks bar to a separate [Mac companion](docs/favorites.md). Compare ordered Favorites and assist with one new link at a time. Safari changes still require an action on the Mac.
 - **Bookmarks window (preview).** Compare profiles, search by site or folder, inspect duplicates and export selected links. With the matching 1.1.0 extension and portable app, connect one folder or all supported personal folders. Review browser changes, undo individual edits and recover missing addresses from saved versions. Smart Sync optionally copies new links in one direction. It checks Safari record identity, holds back returning addresses and checks pending automatic copies again when a browser reconnects. Safari stays read-only.
 - **Optional services.** General settings now also control iCloud Drive, Notes and Bookmarks. The panel and tray menu show enabled services only.
 
 ### Fixed
+- **Drive folder chooser.** Reading the selection no longer keeps a closed dialog alive until a background thread collects it, which could crash Qt.
+- **Small screens and German text.** The panel keeps both deletion counts visible. Photos keeps the selection count, Notes reserves room for zoom, and Activity fits more rows. Setup, Find My and keyboard focus handle wrapped text. Search hints have stronger contrast.
+- **Bookmarks.** Compare makes room for both profiles. You can go directly from Safari Favorites or iPhone & iPad to another section, including Duplicates. Pairing explains invalid entries. The browser extension shows the chosen folder first and the full path underneath.
+- **Icons.** Skyfold draws its own 28-pixel icon at 175% scaling for sharper arrows and status indicators.
 - **A busy iCloud no longer shows as a failed photo deletion.** When Apple's server is busy (503, 429) or the connection drops, Skyfold tries again at once and once more at the next sync. A red line appears only when it still fails then, and a deletion iCloud did but didn't confirm is not reported as a failure.
 - **Tray panel on small screens.** At 1366×768 with 150 % or 200 % scaling, the Photos, iCloud Drive and Notes rows drew over one another. The panel now scrolls above its buttons. The tray menu keeps Quit in sight on the smallest screens.
 - **Deletion questions on small screens.** When both questions don't fit, Skyfold asks them one at a time (1 of 2, 2 of 2), with *Decide later* always visible. After an answer the window says which one was sent.
@@ -29,6 +35,9 @@ All notable changes to Skyfold are listed here. The format follows [Keep a Chang
 - **Updates.** Skyfold reports an incomplete release and checks the package before unpacking. Cancelling an update removes the temporary copy for that attempt. A failed local build keeps the previous settings in place.
 
 ### Changed
+- **Typography.** Skyfold and the browser extension now include Inter Regular and SemiBold. Times and technical values retain their monospaced font. No system-wide font installation is needed.
+- **Settings** opens wider and adjusts its height to the active tab. General groups account and storage together and puts the service switches side by side. Look under **Sync** for the interval, speed limit, upload buffer and deletion safeguards. Short screens can still scroll. Transitions follow Windows animation settings.
+- **Selection.** A soft tint and a short marker identify the current Settings tab and selected rows in Bookmarks, Photos, Notes and Activity. Buttons, switches and the browser popup use the same subdued colours as Sync now and Stop. The Sync tab icon turns once when selected. Switches and the icon follow Windows animation settings.
 - **Problems are explained.** Click a problem in the tray panel (or its *Details* button) to see what Skyfold was doing, why it most likely happened (for example Apple's server was busy, or the disk is full) and whether you need to do anything.
 - **Uploading photos asks first.** *Settings → Photos → Uploading* says that photos and videos already in the folder and its subfolders are sent too, and turning it on shows the folder and asks, with *Cancel* as the default.
 - **Notifications:** *Off* is now called *Important only*, because sign-in, deletions waiting for your OK and updates still show.

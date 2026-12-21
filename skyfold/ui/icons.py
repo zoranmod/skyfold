@@ -108,7 +108,7 @@ def draw_logo(p: QPainter, size: float) -> None:
 
 def app_icon() -> QIcon:
     icon = QIcon()
-    for size in (16, 20, 24, 32, 40, 48, 64, 128, 256):
+    for size in D.ICON_SIZES:
         pm = QPixmap(size, size)
         pm.fill(Qt.transparent)
         p = QPainter(pm)
@@ -223,7 +223,7 @@ def tray_icon(state: str, phase: int = 0, light_taskbar: bool | None = None) -> 
     kind = TRAY_BADGE.get(state)
     colours = TRAY_STATE["light" if light else "dark"]
     icon = QIcon()
-    for size in (16, 20, 24, 32, 40, 48, 64):
+    for size in D.TRAY_SIZES:
         pm = QPixmap(size, size)
         pm.fill(Qt.transparent)
         p = QPainter(pm)

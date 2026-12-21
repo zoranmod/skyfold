@@ -479,9 +479,8 @@ def test_glass_button_text_reaches_4_5_to_1(qapp, monkeypatch, name):  # noqa: F
     try:
         assert f.glass
         sheet = f.styleSheet()
-        # Filled controls now stay opaque even on glass. Check the rendered stylesheet
-        # for every state, so wallpaper and tint cannot lower the ratio.
-        for prop, text_key in (("primary", "fill_text"), ("wide", "fill_text_on_danger")):
+        # Pre-blended tints stay opaque on glass. Both the icon and label use the coloured ink.
+        for prop, text_key in (("primary", "accent_fg"), ("wide", "err")):
             for state in ("", ":hover", ":pressed"):
                 selector = f'QToolButton#Bar[{prop}="true"]{state}'
                 m = re.search(re.escape(selector) + r" \{ background: (#[\da-f]+); color: (#[\da-f]+);", sheet)

@@ -69,7 +69,8 @@ const Organizer = (() => {
       if (!n || n.url != null || n.type === "separator" || n.unmodifiable || mirror(n, savedId)) return;
       const parts = depth ? [...path, n.title || "…"] : path;
       if (depth > 1 && !n.folderType && text(n.title, 256) && id(n.id)) {
-        options.push({ id: n.id, stamp: stamp(n), name: parts.join(" / ") });
+        options.push({ id: n.id, stamp: stamp(n), name: parts.join(" / "),
+                       label: parts.at(-1) + " — " + path.join(" / ") });
       }
       for (const child of n.children || []) visit(child, parts, depth + 1);
     }

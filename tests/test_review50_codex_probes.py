@@ -224,7 +224,7 @@ def test_recycling_deselected_drive_copies_keeps_unuploaded_work(qapp, drive_env
     assert draft.exists() and draft.read_bytes() == b"only copy"
 
 
-def test_settings_longest_page_fits_with_the_application_stylesheet(qapp, monkeypatch):
+def test_settings_pages_use_the_available_height_before_scrolling(qapp, monkeypatch):
     screen = QGuiApplication.primaryScreen()
     monkeypatch.setattr(type(screen), "availableGeometry", lambda _: QRect(0, 0, 1920, 1040))
     from skyfold.ui import glow
@@ -236,12 +236,18 @@ def test_settings_longest_page_fits_with_the_application_stylesheet(qapp, monkey
     try:
         dlg.show()
         for i in range(dlg.stack.count()):
-            if dlg.PAGES[i] == "general":
-                continue  # (1.1: General holds the Sync group again, as in the design, and may scroll)
             dlg.show_page(i)  # (the window glides to the tab's own height)
             qapp.processEvents()
             page = dlg.stack.currentWidget()
-            assert page.verticalScrollBar().maximum() == 0, (i, dlg.size(), page.verticalScrollBar().maximum())
+            bar = page.verticalScrollBar()
+            assert page.horizontalScrollBar().maximum() == 0
+            if bar.maximum():
+                assert dlg.height() == dlg._height_cap(), (i, dlg.size(), bar.maximum())
+                bar.setValue(bar.maximum())
+                qapp.processEvents()
+                assert page.widget().geometry().bottom() <= page.viewport().rect().bottom()
+            else:
+                assert page.widget().height() <= page.viewport().height()
     finally:
         dlg.close()
         qapp.setStyleSheet(previous)

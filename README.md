@@ -30,13 +30,13 @@
 
 - **Made for Windows 11.** The tray panel, the tray menu and the notifications are see-through glass, Settings applies every change at once (no Save button), and there are Light, Dark and a nearly black OLED theme, plus Stealth and OLED Stealth (no colour at all: everything in greys, only errors in red). Skyfold's own small notifications appear in the corner of the screen, and the bell keeps them, also after a restart.
 - **iCloud Photos.** Skyfold downloads photos, videos and Live Photo videos to a folder you choose. Keep them together, by year or by year and month. **For downloaded photos, deletions sync both ways by default.** Delete on your iPhone and the PC copy goes to the Recycle Bin. Delete on your PC and the photo goes to Recently Deleted in iCloud. You can turn off either direction in **Settings → Photos**.
-- **Upload from the PC (optional).** Turn on *Upload photos and videos I add to this folder to iCloud Photos* (**Settings → Photos → Uploading**; Skyfold shows the folder and asks first) and photos and videos in the photos folder that Skyfold didn't download go up to iCloud Photos and appear on your iPhone, **including ones already there when you turn it on**. A file is sent once it has stayed unchanged for two minutes. Sending is **one-way**: the file stays an ordinary file on the PC, deleting it on the PC or on the iPhone doesn't delete it on the other side, and Skyfold doesn't download it back as a second copy. Album folders, hidden files and cloud placeholders are never sent.
+- **Upload from the PC (optional).** Turn on *Upload photos and videos to iCloud Photos* (**Settings → Photos → Uploading**; Skyfold shows the folder and asks first) and photos and videos in the photos folder that Skyfold didn't download go up to iCloud Photos and appear on your iPhone, **including ones already there when you turn it on**. A file is sent once it has stayed unchanged for two minutes. Sending is **one-way**: the file stays an ordinary file on the PC, deleting it on the PC or on the iPhone doesn't delete it on the other side, and Skyfold doesn't download it back as a second copy. Album folders, hidden files and cloud placeholders are never sent.
 - **One photos folder per Apple ID.** If you sign in with another Apple ID, Skyfold asks you to choose a photos folder for it; a folder that belongs to another Apple ID isn't synced. Downloaded photos sync deletions both ways; photos you send are one-way. Skyfold follows renamed and moved photos by their Windows file id; an editor that replaces the file plus a rename before the next check can still look like a deletion.
 - **A Photos window, as on an iPad.** Click *Photos* in the tray panel: your synced photos and videos edge to edge, with *Years*, *Months* and *All Photos*, and Recently added, Favourites, Videos, Live Photos, Screenshots and your albums in the sidebar. A viewer with a film strip and the photo's details, smooth scrolling, `Ctrl` + wheel to make the photos larger or smaller, and the mouse's Back and Forward buttons. **A heart here is a heart on your iPhone**. *Delete* asks first and tells you whether the deletion will also go to iCloud. It reads the files already on your PC, so it works offline. Prefer File Explorer? Switch it off in **Settings → Photos**, and a click on *Photos* opens the photos folder instead.
 - **Albums as folders.** Every album you made in Photos also appears under `Albums\`, as hard links that take **no extra disk space** (on a drive without hard links, such as a FAT or exFAT USB drive, they are full copies).
 - **iCloud Drive, two-way.** Sync your whole Drive or just the folders you choose. Changes include new files, edits, moves, renames and deletions. If a file changed on both sides, Skyfold keeps both copies. Folders others share with you are download-only by default.
 - **Apple Notes, read and searched on the PC.** Click *Notes* in the tray panel for a Notes window with your folders, your notes and the note itself, with its checklists, tables, pictures and scans. Search finds words in the text of your notes too, with or without accents, and you can zoom the text, sort the list and fill the screen. Every unlocked note is also saved as a web page in the same folders as in Notes, plus a `Notes.html` library you can open in any browser. One-way (iCloud → PC) and read-only.
-- **Bookmarks.** Read your Safari bookmarks on the PC, compare browser profiles and review changes. Safari is read-only. The optional organizer requires portable Skyfold and the matching extension.
+- **Bookmarks.** Read your Safari bookmarks on the PC, compare browser profiles and review changes. Skyfold's iCloud access to Safari is read-only. The optional browser organizer uses portable Skyfold and the matching extension.
 - **Find My.** See your devices, their battery levels and last-seen times, open a map or **Play sound**. Apple may ask you to sign in again to use Find My.
 - **iCloud storage** at a glance in the tray panel.
 - **Activity at a glance.** The tray panel's recent activity shows each sync pass together, and each service's card says when it was last checked. *All activity* opens the last 90 days: what was downloaded, uploaded and deleted, by service and by day, with the totals.
@@ -108,6 +108,10 @@ This preview needs the extension from this branch (1.1.0) and the matching porta
 
 **Smart Sync** is optional and directional. It copies new unique addresses into the chosen destination folder (Other Bookmarks for the whole profile). Existing differences, duplicates, batches over 25 new links, edits and deletions need review. Skyfold checks Safari edits and returning addresses against its saved snapshot and rechecks queued copies against the latest local export when the browser reconnects. After upgrading from an older cache, the first complete export establishes a new baseline for automatic copies. Review differences manually. Safari remains read-only.
 
+**iPhone & iPad (experimental).** For one new Edge or Chrome bookmark, open **Bookmarks → iPhone & iPad**. No extension or Mac is required for this route. Review one link, save the unencrypted import file to your synced iCloud Drive folder, then import it on **one device only**. Check both devices afterwards. [Read the steps and limits first](docs/favorites.md#iphone-and-ipad). This does not enable automatic writes to Safari.
+
+**Safari Favorites (development preview).** A separate opt-in [Mac companion](docs/favorites.md) compares the Edge or Chrome bookmarks bar with the actual Safari Favorites folder. Skyfold sends encrypted snapshots through full iCloud Drive sync. This requires a matching initial tree, a Mac with Safari’s bookmark editor open and a manual drag for a single new link. It does not provide unattended or two-way Safari sync.
+
 **Backups** offers up to ten previous versions of each connected browser selection. Review missing addresses before restoring them. Existing links stay in place. If a folder is gone, check the proposed destination. **Disconnect folder**, switching off Bookmarks, changing Apple accounts or signing out clears local organizer history when cleanup succeeds. Export important links to a new HTML file first. See the [extension privacy policy](extension/PRIVACY.md).
 
 ## Why not iCloud for Windows?
@@ -147,6 +151,8 @@ Apple's app does things Skyfold doesn't: passwords/keychain, two-way bookmark sy
 4. Choose where your photos should go and accept the no-warranty notice.
 5. Sign in with your Apple ID and enter the 6-digit code from your iPhone, iPad or Mac (or the SMS code).
 6. Optional. Turn on **iCloud Drive**, **Notes** or **Bookmarks** in Settings.
+
+In **Settings → Sync** you can set how often Skyfold checks iCloud, limit download speed, choose the upload buffer and set when deletions need confirmation or are sent to iCloud.
 
 To start Skyfold with Windows, turn on **Settings → General → Start with Windows**. If you move the program folder, turn the switch on again for the new location.
 
@@ -282,6 +288,8 @@ Skyfold is free and will stay free. If it's useful to you, a ⭐ on GitHub, a bu
 Skyfold is not affiliated with, endorsed by or sponsored by Apple Inc. Apple, iCloud, iPhone, iPad, Mac, Find My and Apple Notes are trademarks of Apple Inc., registered in the U.S. and other countries.
 
 ## License
+
+Skyfold and its browser extension include [Inter](https://rsms.me/inter/) Regular and SemiBold under the [SIL Open Font License 1.1](skyfold/ui/fonts/Inter-OFL.txt). The app loads these files privately. It does not install fonts in Windows.
 
 [GNU GPL v3](LICENSE). You may use, study, change and share Skyfold. If you share a changed version, it must stay open source under the same license.
 

@@ -281,7 +281,7 @@ def test_settings_field_enter_starts_nothing(ui, tmp_path):
     d.show(); d.activateWindow(); app.processEvents()
     # Select Syncing with a real mouse click, then Enter in its unchanged number field (1.1: folders
     # are shown on cards and changed with Change…, so the fields left are numbers like this one).
-    rect=d.nav.tab_rect(d.PAGES.index("general")).toRect()
+    rect=d.nav.tab_rect(d.PAGES.index("sync")).toRect()
     QTest.mouseClick(d.nav, Qt.LeftButton, pos=rect.center())
     QTest.mouseClick(d.threshold, Qt.LeftButton)
     assert app.focusWidget() is d.threshold

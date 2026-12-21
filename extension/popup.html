@@ -27,12 +27,17 @@
   .err { color: var(--err_text); background: var(--err_bg); }
   .note { align-items: flex-start; background: var(--warn_bg); color: var(--warn_text); }
   .note svg { color: inherit; }
-  button { display: block; width: 100%; min-height: var(--control); border: none; border-radius: var(--round);
+  button { display: block; width: 100%; min-height: var(--control); border-radius: var(--round);
            padding: var(--s); font: inherit; font-weight: var(--strong); cursor: pointer;
-           background: var(--btn); color: var(--accent_text); }
-  button:enabled:hover { background: var(--btn_hover); }
-  button:enabled:active { background: var(--btn_pressed); }
-  button:disabled { color: var(--muted); background: var(--surface); cursor: wait; }
+           border: calc(var(--xxs) / 2) solid var(--primary-edge-rest);
+           background: var(--primary-rest); color: var(--primary-ink); }
+  button:enabled:hover { background: var(--primary-hover); border-color: var(--primary-edge-hover); }
+  button:enabled:active { background: var(--primary-pressed); border-color: var(--primary-edge-pressed); }
+  #disconnect:enabled { color: var(--destructive-ink); background: var(--destructive-rest);
+                        border-color: var(--destructive-edge-rest); }
+  #disconnect:enabled:hover { background: var(--destructive-hover); border-color: var(--destructive-edge-hover); }
+  #disconnect:enabled:active { background: var(--destructive-pressed); border-color: var(--destructive-edge-pressed); }
+  button:disabled { color: var(--muted); background: var(--surface); border-color: var(--border); cursor: wait; }
   button:focus-visible { outline: var(--xxs) solid var(--focus); outline-offset: var(--xxs); }
   #source { margin-top: var(--s); }
   .note strong { display: block; }
@@ -43,7 +48,7 @@
   .stack { display: grid; gap: var(--s); }
   .stack .box { margin-bottom: 0; }
   .secondary { color: var(--text); background: var(--group); border: calc(var(--xxs) / 2) solid var(--border); }
-  button.secondary:enabled:hover { background: var(--surface); }
+  button.secondary:enabled:hover, button.secondary:enabled:active { background: var(--surface); border-color: var(--border); }
   .controls { display: flex; gap: var(--s); }
   .controls button { width: auto; flex: auto; }
   label { display: grid; gap: var(--xs); }
@@ -57,7 +62,7 @@
   #notice { margin-top: var(--s); }
   #notice:empty { display: none; }
   @media (forced-colors: active) {
-    button, .note { border: calc(var(--xxs) / 2) solid ButtonText; }
+    button, .note, #disconnect:enabled { border: calc(var(--xxs) / 2) solid ButtonText; }
     button:focus-visible { outline-color: Highlight; }
   }
 </style>
@@ -111,7 +116,8 @@
   <p data-i18n="intro"></p>
   <label><span data-i18n="browserName"></span><select id="browser-name" required></select></label>
   <label><span data-i18n="profileName"></span><input id="label" required maxlength="80" pattern=".*\S.*" autocomplete="off"></label>
-  <label><span data-i18n="folderName"></span><select id="folders" required></select></label>
+  <label><span data-i18n="folderName"></span><select id="folders" required aria-describedby="folder-path"></select></label>
+  <p class="sub" id="folder-path" dir="auto" hidden></p>
   <label id="wide" hidden><input id="whole" type="checkbox"><span data-i18n="confirmAll"></span></label>
   <p class="sub" data-i18n="connectNote"></p>
   <div class="controls">

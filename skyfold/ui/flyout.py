@@ -8,7 +8,7 @@ import time
 import logging
 
 from PySide6.QtCore import Property, QEvent, QPoint, QRect, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtGui import QColor, QFont, QGuiApplication, QImage, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
     QAbstractButton,
     QFrame,
@@ -285,7 +285,7 @@ class StorageRing(QWidget):
         p.setPen(QColor(self.c["text"]))
         f = p.font()
         f.setPixelSize(D.PX['micro'])
-        f.setBold(True)
+        f.setWeight(QFont.DemiBold)
         p.setFont(f)
         p.drawText(self.rect(), Qt.AlignCenter, f"{round(self.fraction * 100)}%")
 
@@ -658,7 +658,7 @@ class ActivityRow(QFrame):
         self.icon.setAlignment(Qt.AlignCenter)
         tl.addWidget(self.icon)
         self.title_text, self.detail_text = split_activity(text, kind)
-        self.text = QLabel()  # the file name (or the message), on one line; the rest is in the tooltip
+        self.text = QLabel(self)  # use the row's child geometry even before the first layout
         self.text.setObjectName("ActTitle")
         self.text.setMinimumWidth(0)
         self.text.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
@@ -683,6 +683,8 @@ class ActivityRow(QFrame):
         lay.addWidget(self.when, 0, Qt.AlignVCenter)
         if target or kind == "error":
             self.setFocusPolicy(Qt.StrongFocus)  # Tab reaches it; Enter or Space opens it
+        # The column can shrink without the row resizing (date, group boundary or scrollbar).
+        self.text.installEventFilter(self)
         self._set_title()
         self.apply_palette(palette)
         self.refresh()
@@ -692,15 +694,20 @@ class ActivityRow(QFrame):
         self.detail.ensurePolished()
         self.setFixedHeight(max(42, self.text.fontMetrics().height() + self.detail.fontMetrics().height() + 10))
 
-    def _set_title(self) -> None:
-        from PySide6.QtGui import QFontMetrics
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802
+        if event.type() in (QEvent.Resize, QEvent.Show) and watched is self.text:
+            self._set_title()
+        return super().eventFilter(watched, event)
 
+    def _set_title(self) -> None:
         title = self.title_text + (f"  (×{self.count})" if self.count > 1 else "")
         self.text.ensurePolished()
-        self.text.setText(QFontMetrics(self.text.font()).elidedText(title.replace(chr(10), " "), Qt.ElideMiddle, 236))
+        width = self.text.contentsRect().width()
+        self.text.setText(self.text.fontMetrics().elidedText(title.replace(chr(10), " "), Qt.ElideMiddle, width))
         if self.detail_text:
             self.detail.ensurePolished()
-            self.detail.setText(QFontMetrics(self.detail.font()).elidedText(self.detail_text, Qt.ElideMiddle, 236))
+            # Both labels share the same column. Its second child may still have the old geometry.
+            self.detail.setText(self.detail.fontMetrics().elidedText(self.detail_text, Qt.ElideMiddle, width))
         # The action comes first. A summary without a recorded target must not invent a path.
         action = self.detail_text.split(" · ", 1)[0] if self.detail_text and self.target else self.message
         tip = [action + (f"  (x{self.count})" if self.count > 1 else "")]
@@ -716,7 +723,9 @@ class ActivityRow(QFrame):
             tip.append(t("Click for details"))
         from .safe_text import plain_tip
 
-        useful = self.target or self.detail_text or self.kind == "error" or self.text.text() != title
+        # Until the first layout we cannot tell whether the whole message fits.
+        useful = (not self.text.isVisible() or self.target or self.detail_text
+                  or self.kind == "error" or self.text.text() != title)
         self.setToolTip(plain_tip("\n".join(tip)) if useful else "")
         self.setAccessibleDescription("\n".join(x for x in (self.message, self.target, fmt_time(self.ts)) if x))
 
@@ -1192,7 +1201,7 @@ class Flyout(QWidget):
             self.setStyleSheet("")
             return
         from .backdrop import glass_colours
-        from .theme import action_style, focus_rules
+        from .theme import focus_rules, tray_action_style
 
         g = glass_colours(self.c, QColor(self.c["bg"]).lightness() < 128)
         self.setStyleSheet(
@@ -1204,8 +1213,7 @@ class Flyout(QWidget):
             f"ServiceRow#Row {{ qproperty-hoverFill: {g['hover']}; }}"
             f"QFrame#ActRow[link=\"true\"]:hover {{ background: {g['hover']}; }}"
             f"QToolButton#Bar {{ background: {g['control']}; border-color: {g['stroke2']}; }}"
-            + action_style(self.c, 'QToolButton#Bar[wide="true"]', "destructive")
-            + action_style(self.c, 'QToolButton#Bar[primary="true"]', "primary")
+            + tray_action_style(self.c)
             + f"QFrame#Sep {{ background: {g['stroke']}; }}"
             # last: the keyboard focus in its solid colours (the see-through edges above tinted it)
             + focus_rules(self.c))
@@ -1327,8 +1335,18 @@ class Flyout(QWidget):
             self._footer_time()
         self.dot.set_state(self._dot_state())
         self.status_title.setText(STATE_TITLES.get(state, state))
-        self.status_text.setText("" if text.rstrip(".…") == STATE_TITLES.get(state, "").rstrip(".…")
-                                 else short_text(text, 260 if state in ("error", "auth") else 110))
+        line = ("" if text.rstrip(".…") == STATE_TITLES.get(state, "").rstrip(".…")
+                else short_text(text, 260 if state in ("error", "auth") else 110))
+        # Only shorten known prompts. A specific sign-in error must still explain its cause.
+        if state == "setup" and text == t("Choose where your photos should be kept before the first sync."):
+            line = t("Choose a folder before the first sync.")
+        elif state == "auth":
+            line = {
+                t("Sign in with your Apple ID to start syncing."): t("Sign in with your Apple ID to sync."),
+                t("You are signed out. Sign in to continue."): t("Signed out. Sign in to continue."),
+                t("Your session has expired. Please sign in again."): t("Session expired. Sign in again."),
+            }.get(text, line)
+        self.status_text.setText(line, text if state in ("setup", "auth") and line and line != text else "")
         self.status_text.setVisible(bool(self.status_text.text()))
         self._dot_tip()
         self.status_card.setVisible(True)  # always there, one height: the panel never jumps
@@ -1354,7 +1372,7 @@ class Flyout(QWidget):
             self.sync_btn.setProperty("wide", quiet)
             self.sync_btn.style().unpolish(self.sync_btn)
             self.sync_btn.style().polish(self.sync_btn)
-        self.sync_btn.setIcon(glyph("stop" if quiet else name, self.c["fill_text_on_danger" if quiet else "fill_text"]))
+        self.sync_btn.setIcon(glyph("stop" if quiet else name, self.c["err" if quiet else "accent_fg"]))
         self.sync_btn.set_glyph("stop" if quiet else name)  # drawn centred with the text, in its colour
         self.sync_btn.setEnabled(True)  # paused: this button is the way to continue
         self._status_line()
@@ -1628,18 +1646,24 @@ class Flyout(QWidget):
 
     def set_pending(self, pending) -> None:
         self._pending_text = ""
+        self._pending_short = ""
         if not pending:
             self.pending_banner.hide()
         else:
+            from ..ui_text import count_text
+
+            cloud = (getattr(pending, "files_to_pc", 0) or len(pending.to_pc)) if pending.to_pc else 0
+            pc = (getattr(pending, "files_to_cloud", 0) or len(pending.to_cloud)) if pending.to_cloud else 0
             parts = []
-            if pending.to_pc:
-                parts.append(t("{n} deleted in iCloud", n=getattr(pending, "files_to_pc", 0) or len(pending.to_pc)))
-            if pending.to_cloud:
-                parts.append(t("{n} deleted on this PC",
-                               n=getattr(pending, "files_to_cloud", 0) or len(pending.to_cloud)))
+            if cloud:
+                parts.append(t("{n} deleted in iCloud", n=cloud))
+            if pc:
+                parts.append(t("{n} deleted on this PC", n=pc))
             self._pending_text = t("A large deletion is waiting for your OK: {what}.", what=t(" and ").join(parts))
-            self._pending_short = t(" and ").join(parts)
+            self._pending_short = (f"iCloud {count_text(cloud)} · PC {count_text(pc)}"
+                                   if cloud and pc else "".join(parts))
             self.pending_banner.text.setText(self._pending_text)  # (said by the status card now)
+        self.review_btn.setAccessibleDescription(self._pending_text)
         self.dot.set_state(self._dot_state())
         self._dot_tip()
         self._status_line()

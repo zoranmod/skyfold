@@ -297,21 +297,22 @@ class CenteredButton(QToolButton):
         from PySide6.QtGui import QFontMetricsF
 
         fm = QFontMetricsF(self.font())
-        icon = 16 if self.icon_name else 0
-        gap = 7 if icon else 0
-        w = icon + gap + fm.horizontalAdvance(self.text())
+        label = "" if self.toolButtonStyle() == Qt.ToolButtonIconOnly else self.text()
+        icon = self.iconSize().width() if self.icon_name else 0
+        gap = D.METRIC["tight"] if icon and label else 0
+        w = icon + gap + fm.horizontalAdvance(label)
         x = (self.width() - w) / 2
         mid = self.height() / 2
         if icon:
             from .svgicons import pixmap
 
-            pm = pixmap(self.icon_name, colour.name(), icon, max(1.0, self.devicePixelRatioF()), stroke=1.8)
+            pm = pixmap(self.icon_name, colour.name(), icon, max(1.0, self.devicePixelRatioF()), stroke=D.STROKE['tick'])
             sp.drawPixmap(QPointF(round(x), mid - icon / 2), pm)
         sp.setPen(colour)
         sp.setFont(self.font())
         # the capitals centred on the button's middle, like the icon (centring the whole line, with
         # room for descenders, put a word like "Stop" a pixel above its icon)
-        sp.drawText(QPointF(round(x) + icon + gap, round(mid + fm.capHeight() / 2)), self.text())
+        sp.drawText(QPointF(round(x) + icon + gap, round(mid + fm.capHeight() / 2)), label)
 
     icon_name = ""
 

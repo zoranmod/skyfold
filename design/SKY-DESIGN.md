@@ -59,7 +59,7 @@ Rules:
 - **Two blues, by what they carry (0.5, Skyshot 2.4.0):**
   - **`lit`** `#4a90ff` for what carries **no words**: the hover tile and its glow, the in-use tile,
     outlines, focus, switches, sliders, progress, the chosen-colour ring. The same in Light, Dark and OLED.
-  - **`fill`** `#2466c9` for what carries **white words**: the primary button, the chosen tab, a chosen
+  - **`fill`** `#2466c9` for what carries **white words**: the primary button, a solid selected tab, a chosen
     chip or segment, the lit row of a menu. White on it reads 5.5 : 1 (on `lit` only 3.1 : 1). The same
     in every coloured theme, so a button looks the same in Light and Dark.
   - **`accent_fg`** for blue **text and thin icons** (links, small glyphs): `#0f5cc8` on Light (D3),
@@ -87,6 +87,8 @@ Rules:
 - **Contrast:** every text/background pair in the tokens meets WCAG AA. A new colour must too.
 
 ## 4. Type
+
+Skyfold's Windows app and browser popup use the local override in `qt.skyfold_ui_font`. Both bundle Inter Regular (400) and SemiBold (600) with the font license. Use the shared text and display stacks below as fallbacks. Keep the mono stack for technical values and the symbol stack for special characters. Preserve formatting in document content.
 
 - Windows: **Segoe UI Variable Text** for text, **Segoe UI Variable Display** for titles,
   **Cascadia Mono** for numbers that should line up (versions, sizes, times, paths), no icon font: every
@@ -264,11 +266,13 @@ The note:
 
 **The same Settings in every app**, so anyone who knows one knows them all.
 
-- A **glass window about 640 wide** that **holds the tallest measured tab height**, limited to the work area less a small inset above and below. Moved by its header, closed with its × or Esc; it does not close
-  when it loses focus.
+- A glass window moved by its header. Close it with × or Esc. It stays open when focus moves elsewhere.
+  The family default is 640 wide with a stable height. Skyfold follows Skyshot Dev with a preferred
+  width of 700 and a height that follows the active tab up to 720, within the available work area.
 - **Left column, 172 wide**: the app's logo, its name and "Settings", then the tabs (148 × 36, an icon and
-  a word), the chosen tab **filled with `fill`** with matching fill_text and icon, the others lit by the hover
-  tile; the version at the bottom.
+  a word). Skyfold uses a translucent `fill` at the in-use tile opacity, normal text and a short
+  `accent_fg` marker on the selected tab. Other family apps keep the solid fill and matching fill_text.
+  Other tabs use the hover tile. The version sits at the bottom.
 - **Right**: a large tab title (20 px), then **cards of rows**: each row 42 high, label left, control right,
   hairlines between rows in a card, cards 12 apart. A row may have a second line in `muted`.
 - **Changes apply at once** (D18) and a quiet "Saved" note confirms them. No Save / Cancel buttons.
@@ -276,7 +280,7 @@ The note:
 - Tabs in this order where they exist: **General** (language if the app has more than one, start with Windows, notifications) · the app's own
   tabs · **Appearance** (theme first, then the app's look: size, density, see-through) · the app's
   remaining tabs (Shortcuts, Devices) · **About** last (version, updates, links, licence). Skyshot's
-  order is the model: General, Capture, Appearance, Shortcuts, Devices, About. An app with only a theme
+  order is the model: General, Capture, Appearance, Shortcuts, Devices, About. Skyfold places shared sync controls under Sync before About. An app with only a theme
   to choose keeps it in General.
 - **Size** (where an app has menus or toolbars worth scaling): one slider, 50–150 % in steps of 5, a mark
   at 100, scaling the menus together; buttons keep 24 units to press.
@@ -342,7 +346,7 @@ Every app that is installed from a zip updates itself the same way:
 - Skyfold's arrows fill most of the cloud at 16 px: check its tray icon at 16 and 20 px before release
   and, if needed, use a simplified small master (same outline, wider cuts).
 - The same glyph, monochrome, is the tray icon; Stealth themes draw it in `#d9dadd`.
-- Generated in code (or one SVG) and exported to `.ico` with 16, 20, 24, 32, 40, 48, 64, 128, 256 px.
+- Generated in code (or one SVG) and exported to `.ico` using `logo.tray_sizes` and `logo.large_sizes`. Include 28 px for 175% Windows scaling alongside 16, 20, 24, 32, 40, 48, 64, 128 and 256 px.
 - **Line icons**: one set for the whole family, **20 × 20 grid, 1.6 px stroke, round caps and joins,
   no fill**, colour given per use. Shown at 16–20 px. Large marks (≥ 48 px) use a
   thinner relative stroke (1.1). The shared SVG sources live in `sky-design/icons/` (to be extracted
@@ -444,11 +448,13 @@ These decisions take precedence over the earlier examples. The comparison below 
 |---|---|
 | 31 | Resolve measurements, spacing, radii, colour and font stacks in the token adapter. Use the shared scales first, then qt.metrics and qt.type_pt for intermediate Qt steps. Convert once in logical coordinates. This keeps text and hit areas aligned at fractional DPI. |
 | 32 | Map Minimize, Maximize and Restore to lit, Close to danger. Pair with the matching edge and ink in the current theme, including neutral Stealth. Draw the signs. Keep the 26 tile separate from the 46 × 32 hit area so Snap remains reachable. |
-| 34 | A bare service glyph keeps its hue. On hover use hover_tile.row around the service glyph in the panel, menu and Settings, with the same edge and light reduction. For text-only actions use the row itself. Independent caption controls use single. The selected Settings tab keeps its contrast pair. This separates pointer position from persistent selection. |
-| 35 | One primary action per decision uses fill and fill_text. Secondary actions stay plain. A destructive command uses danger_fill with fill_text_on_danger, or the error text colour on a quiet background. Keep the safe alternative as the default for deletion. Lighten on hover and darken on press without changing the ink. Status and selection colours are separate. This makes the consequence clear before the click. |
-| 37 | Measure all Settings pages at the actual content width. Hold the tallest height across tabs, capped to the available work area minus space.s at each end. Only overflowing content scrolls. Recalculate for a changed screen, width or language. No fixed height ceiling or tab transition that moves the close button. |
+| 34 | A bare service glyph keeps its hue. On hover use hover_tile.row around the service glyph in the panel, menu and Settings, with the same edge and light reduction. For text-only actions use the row itself. Independent caption controls use single. Skyfold keeps the selection marker visible under the pointer. This separates pointer position from persistent selection. |
+| 35 | One primary action per decision. In Skyfold, pre-blend a tint of fill over bg with accent_fg for the icon and label, as in Sync now. Use danger_fill with err for Stop and destructive confirmations. Secondary actions stay plain. Keep the safe alternative as the default for deletion. Use the same colours for glass, painted controls and the browser popup. On switches and check marks pair the quiet track with a solid mark, changing position or shape as well as colour. Keep focus rings, text selection and status distinct. |
+| 37 | Measure Settings at the actual content width. Skyfold uses qt.settings_height to fit the active tab and the sidebar. Leave space.s at each screen edge. Keep the header anchored unless the frame would leave the work area. Only the page content scrolls. Use motion.tab_change_ms on tab changes and resize immediately with reduced motion. Recalculate when the screen, width or language changes. |
 
 ## Changelog
+
+- Local draft — added Skyfold's active-tab Settings dimensions to match Skyshot Dev. Other apps keep their current dimensions.
 
 - 0.5.3 (local draft) aligns D7, D21, D24 and D26. Adds Qt measurements and contrast pairs.
 

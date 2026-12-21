@@ -1,4 +1,4 @@
-"""Desktop bookmarks organizer. No network, direct browser profile access or Safari writes."""
+"""Desktop bookmarks organizer. Local snapshots and optional encrypted Favorites handoff."""
 from __future__ import annotations
 
 from collections import Counter, defaultdict
@@ -193,6 +193,29 @@ class Organizer:
 
     def __init__(self, *, expected_account=None):
         self.owner = store.active_owner(expected_account)
+
+    def mobile_import(self, operation, browser="", profile="", choice=None):
+        from .mobile_import import transfer
+
+        return transfer(self.owner, operation, browser, profile, choice)
+
+    def favorites(self, operation, browser="", profile="", code=""):
+        """Only an explicit pairing may enable the separate, read-only Chromium source."""
+        import os
+        import re
+
+        from . import favorites_sender as sender
+
+        if operation == "connect":
+            roots = {"Edge": "Microsoft/Edge/User Data", "Chrome": "Google/Chrome/User Data"}
+            store.require(browser in roots and re.fullmatch(r"Default|Profile [1-9][0-9]*", profile))
+            path = Path(os.environ["LOCALAPPDATA"]) / roots[browser] / profile / "Bookmarks"
+            sender.configure(self.owner, path, code)
+        elif operation == "disconnect":
+            sender.disconnect(self.owner)
+        else:
+            store.require(operation == "status")
+        return sender.status(self.owner)
 
     def snapshot(self):
         safari = safari_profile(self.owner)
