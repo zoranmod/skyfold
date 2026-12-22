@@ -43,7 +43,8 @@ class Demo:
     def queue(self, actions):
         self.actions.extend(actions)
 
-    def smart(self, source, target, enabled):
+    def smart(self, source, target, enabled, follow=False):
+        self.followed = follow
         if enabled:
             self.rules.append([source, target])
         else:

@@ -117,3 +117,24 @@ def test_tab_in_the_editor_reaches_save_before_delete(window):
         at = at.nextInFocusChain()
     places = [order.index(w) for w in (win.edit_folder, win.name, win.address, win.save, win.cancel_edit, win.remove)]
     assert places == sorted(places)
+
+
+def test_smart_sync_from_safari_offers_edits_and_deletions_but_does_not_choose_them(window):
+    win, api = window
+    assert (win.left.currentData(), win.right.currentData()) == ("safari", "edge")
+    win.smart.click()
+    assert win.smart_scope.isVisible() and win.smart_scope.currentData() == "new"
+    assert "24 hours" in win.detail.text()
+    win.accept_change.click()
+    _wait(win)
+    assert api.rules == [["safari", "edge"]] and api.followed is False
+    win.smart.click()
+    win.smart_scope.setCurrentIndex(win.smart_scope.findData("off"))
+    win.accept_change.click()
+    _wait(win)
+    assert api.rules == []
+    win.smart.click()
+    win.smart_scope.setCurrentIndex(win.smart_scope.findData("follow"))
+    win.accept_change.click()
+    _wait(win)
+    assert api.rules == [["safari", "edge"]] and api.followed is True

@@ -969,6 +969,12 @@ DE: dict[str, str] = {
     'Edit selected copy': 'Auswahl bearbeiten',
     'Edit this bookmark in Safari.': 'Bearbeite dieses Lesezeichen in Safari.',
     'Enable': 'Aktivieren',
+    'Automatically copy up to 25 new, unique addresses at a time to the selected folder.': 'Bis zu 25 neue, eindeutige Adressen auf einmal in den gewählten Ordner kopieren.',
+    'Edits and deletions are optional. They only reach links that Smart Sync added and you have not changed in the browser. A deletion waits at least 24 hours. If many links disappear at once, they stay in the browser. You can undo each change in History & undo.': 'Änderungen und Löschungen sind optional. Sie betreffen nur Links, die Smart Sync hinzugefügt hat und die du im Browser nicht geändert hast. Eine Löschung wartet mindestens 24 Stunden. Verschwinden viele Links auf einmal, bleiben sie im Browser. Jede Änderung lässt sich im Änderungsverlauf rückgängig machen.',
+    'New bookmarks only': 'Nur neue Lesezeichen',
+    'New bookmarks, edits and deletions': 'Neue Lesezeichen, Änderungen und Löschungen',
+    'Edits and deletions in Safari reach only the links Smart Sync added.': 'Änderungen und Löschungen in Safari betreffen nur Links, die Smart Sync hinzugefügt hat.',
+    '{n} bookmarks are gone from Safari but stay here. Delete them here if you like.': '{n} Lesezeichen fehlen in Safari, bleiben aber hier. Du kannst sie hier löschen.',
     'Enter a name and an HTTP or HTTPS address.': 'Gib einen Namen und eine HTTP- oder HTTPS-Adresse ein.',
     'Export bookmarks': 'Lesezeichen exportieren',
     'Export failed. Choose a new HTML file.': 'Export fehlgeschlagen. Wähle eine neue HTML-Datei.',
@@ -1073,6 +1079,8 @@ FORMS_DE: dict = {
     'Drive: uploading, {i} of {n} files done': ('n', 'Drive: Hochladen, {i} von {n} Datei fertig', None),
     '{files} files · {size}': ('files', '{files} Datei · {size}', None),
     'Notes: moved {n} notes to other folders': ('n', 'Notizen: {n} Notiz in einen anderen Ordner verschoben', None),
+    '{n} bookmarks are gone from Safari but stay here. Delete them here if you like.':
+        ("n", '{n} Lesezeichen fehlt in Safari, bleibt aber hier. Du kannst es hier löschen.', None),
     'Smart Sync left {n} new bookmarks for you to choose here.':
         ('n', 'Smart Sync hat {n} neues Lesezeichen zur Auswahl hier gelassen.', None),
     '{n} days': ('n', '{n} Tag', None),

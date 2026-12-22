@@ -199,6 +199,8 @@ _FORMS_EN = {
     "Notes: moved {n} notes to other folders": ("n", "Notes: moved {n} note to another folder", None),
     "Smart Sync left {n} new bookmarks for you to choose here.": (
         "n", "Smart Sync left {n} new bookmark for you to choose here.", None),
+    "{n} bookmarks are gone from Safari but stay here. Delete them here if you like.": (
+        "n", "{n} bookmark is gone from Safari but stays here. Delete it here if you like.", None),
     "{n} days": ("n", "{n} day", None),
     "{n} items": ("n", "{n} item", None),
     "{n} months": ("n", "{n} month", None),

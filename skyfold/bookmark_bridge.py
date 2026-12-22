@@ -4,8 +4,8 @@ from __future__ import annotations
 import json
 import secrets
 
-from . import bookmark_store as store
-from .organizer import _remember, safari_candidates, smart_additions, source_matches
+from . import bookmark_follow, bookmark_store as store
+from .organizer import _remember, safari_candidates, safari_profile, smart_additions, source_matches
 
 
 def _release(db, owner, profile):
@@ -18,6 +18,7 @@ def _release(db, owner, profile):
     lookup = store.index(profile)
     safari = None
     checked_safari = False
+    followed = None
     for row in db.execute("SELECT token,data,source FROM actions WHERE owner=? AND profile=? "
                           "AND status='queued' ORDER BY rowid", (owner, key)):
         command = store.unpack(row["data"], owner)
@@ -30,12 +31,20 @@ def _release(db, owner, profile):
             if not source_matches(command, safari, safari=True):
                 db.execute("UPDATE actions SET status='cancelled' WHERE token=?", (row["token"],))
                 continue
+        elif row["source"] == bookmark_follow.SOURCE:
+            followed = followed or safari_profile(owner) or dict(identified=False)
+            if not followed["identified"]:
+                continue
+            if not bookmark_follow.still_due(command, followed):
+                db.execute("DELETE FROM actions WHERE token=?", (row["token"],))  # (planned anew if it is due)
+                continue
         if not store.valid_action(command, profile, lookup):
             db.execute("UPDATE actions SET status='stale' WHERE token=?", (row["token"],))
             continue
         db.execute("UPDATE actions SET status='sent' WHERE token=?", (row["token"],))
         command.pop("parents")
         command.pop("safari_key", None)
+        command.pop("source_id", None)
         command.pop("copies", None)
         result.append(dict(command, token=row["token"]))
         if len(result) == 5:

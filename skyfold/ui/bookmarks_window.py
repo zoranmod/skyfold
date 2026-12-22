@@ -746,6 +746,7 @@ class BookmarksWindow(LibraryDialog):
         self.prompt = _label("", "HeroBig", True)
         self.detail = _label("", "Lead", True)
         self.version = _combo(t("Backups"))
+        self.smart_scope = _combo(t("Smart Sync"))
         self.summary = _Rows(self)
         self.changes = _table(self.summary)
         self.changes.setAccessibleName(t("Review changes"))
@@ -754,6 +755,7 @@ class BookmarksWindow(LibraryDialog):
         lay.addWidget(self.prompt)
         lay.addWidget(self.detail)
         lay.addWidget(self.version)
+        lay.addWidget(self.smart_scope)
         lay.addWidget(self.changes, 1)
         # Without rows (Smart Sync, Backups) the text stays at the top: the spare height is not
         # shared out between the title and the explanation.
@@ -1479,6 +1481,10 @@ class BookmarksWindow(LibraryDialog):
                               else t("Safari is read-only. Swap profiles to use Safari as the source.") if b == "safari"
                               else t("Smart Sync left {n} new bookmarks for you to choose here.", n=self._left_over())
                               if enabled and self._left_over()
+                              else t("{n} bookmarks are gone from Safari but stay here. Delete them here if you like.",
+                                     n=self._followed(b)) if enabled and a == "safari" and self._followed(b)
+                              else t("Edits and deletions in Safari reach only the links Smart Sync added.")
+                              if enabled and a == "safari" and self._followed(b) is not None
                               else t("Missing bookmarks are never deleted automatically."))
         else:
             mode, rows = "library", list(self._library())
@@ -1819,6 +1825,7 @@ class BookmarksWindow(LibraryDialog):
         self._review_rest.changeSize(0, 0, QSizePolicy.Minimum, QSizePolicy.Minimum if rows else QSizePolicy.Expanding)
         self.confirm.layout().invalidate()
         self.version.hide()
+        self.smart_scope.hide()
         self.pick_restore.hide()
         self.accept_change.setEnabled(True)
         self.accept_change.setVisible(pending is not None)
@@ -1872,12 +1879,35 @@ class BookmarksWindow(LibraryDialog):
         if not a or not b or b == "safari" or a == b:
             return
         enable = not self._smart_enabled()
+        if a == "safari":
+            return self._smart_safari(b, enable)
         self._preview(t("Smart Sync"), t("From {first} to {second}", first=_place(self.profiles[a]),
                                          second=_name(self.profiles[b]) + "  /  " +
                                          self.profiles[b]["folders"][self.profiles[b]["root"]]) + "\n\n" +
                       (t("Automatically copy up to 25 new, unique addresses at a time to the selected folder. No edits or deletions.")
                        if enable else t("Stop copying future bookmarks in this direction.")), [],
                       ("smart", (a, b, enable)), t("Enable") if enable else t("Turn off"))
+
+    def _smart_safari(self, target, enable):
+        """From Safari there is a choice: only new links, or also edits and deletions of the links it added."""
+        p = self.profiles[target]
+        self._preview(t("Smart Sync"), t("From {first} to {second}", first=_place(self.profiles["safari"]),
+                                         second=_name(p) + "  /  " + p["folders"][p["root"]]) + "\n\n" +
+                      t("Automatically copy up to 25 new, unique addresses at a time to the selected folder.") + "\n\n" +
+                      t("Edits and deletions are optional. They only reach links that Smart Sync added and you have "
+                        "not changed in the browser. A deletion waits at least 24 hours. If many links disappear at "
+                        "once, they stay in the browser. You can undo each change in History & undo."), [],
+                      ("smart", (target,)), t("Enable") if enable else t("Save"))
+        choices = [(t("New bookmarks only"), "new"), (t("New bookmarks, edits and deletions"), "follow")]
+        if not enable:
+            choices.append((t("Off"), "off"))
+        _fill(self.smart_scope, choices, "new" if self._followed(target) is None else "follow")
+        self.smart_scope.show()
+        self.smart_scope.setFocus()
+
+    def _followed(self, target):
+        """How many links gone from Safari are kept in this browser (many at once); None: not followed."""
+        return next((n for key, n in self._data.get("follow", ()) if key == target), None)
 
     def _undo(self):
         row = self._current()
@@ -1973,6 +2003,9 @@ class BookmarksWindow(LibraryDialog):
         if not self._pending or self._writing:
             return
         method, obj = self._pending
+        if method == "smart" and len(obj) == 1:
+            scope = self.smart_scope.currentData()
+            obj = ("safari", obj[0], scope != "off", scope == "follow")
         if method == "versions":
             self._request("missing", (self.version.currentData(),), self._missing)
             return
@@ -2017,7 +2050,7 @@ class BookmarksWindow(LibraryDialog):
         def worker():
             # Do not forward exception strings to the generic worker: they may contain URLs.
             try:
-                if method == "queue" and not editing or (method == "smart" and args[-1]):
+                if method == "queue" and not editing or (method == "smart" and args[2]):
                     fresh = {p["id"]: p for p in api.snapshot()["profiles"]}
                     for key, old in profiles.items():
                         if only is not None and key not in only:

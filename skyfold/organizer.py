@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 from collections import Counter, defaultdict
+from copy import deepcopy
 from datetime import datetime
 from hashlib import sha256
 from pathlib import Path
+import time
 
-from . import bookmark_store as store
+from . import bookmark_follow, bookmark_store as store
 from . import native_host
 
 
@@ -164,6 +166,10 @@ def smart_additions(db, owner, data):
         ids, seen = set(map(tuple, baseline["ids"])), set(baseline["urls"])
         retired = dict.fromkeys(baseline.get("retired", ()))
         missing_ids = dict.fromkeys(baseline.get("missing_ids", ()))
+        old_copies = ()
+        if follow := baseline.get("follow"):
+            follow = deepcopy(follow)
+            old_copies = bookmark_follow.step(db, owner, target, follow, data, int(time.time()))
         dest = store.profile(db, owner, target)
         unavailable = {store.url_key(r["url"]) for r in dest["items"]}
         # A queued auto-copy may outlive a browser process. Invalidate it if
@@ -188,6 +194,8 @@ def smart_additions(db, owner, data):
                if url not in seen and store.same_address_key(url) not in delivered and url not in unavailable
                and (r["id"], r["stamp"]) not in ids and _identity(r["id"], r["stamp"], src == "safari") not in missing_ids
                and (not retired or _url_history_key(url) not in retired)]
+        # (an earlier version of a link that was edited in Safari, reported again by one of its devices)
+        new = [change for change in new if change["source_id"] not in old_copies]
         waiting = dict.fromkeys(baseline.get("waiting", ()))
         fresh = {change["after"]["url"] for change in new}
         # Held back as a possible old copy, or not delivered: never copied by itself, but counted.
@@ -221,6 +229,8 @@ def smart_additions(db, owner, data):
             waiting = [key for key in waiting if key in open_]
         if waiting:
             state["waiting"] = waiting[-store.MAX_LINKS:]
+        if follow:
+            state["follow"] = follow
         if baseline != state:
             db.execute("UPDATE rules SET data=? WHERE owner=? AND source=? AND target=?",
                        (store.pack(state, owner), *where))
@@ -297,7 +307,15 @@ class Organizer:
                             "WHERE owner=? ORDER BY rowid DESC", (self.owner,))],
                         smart=[list(row) for row in db.execute(
                             "SELECT source,target FROM rules WHERE owner=? AND target<>''", (self.owner,))],
-                        waiting=self._waiting(db, {p["id"]: p for p in profiles}))
+                        waiting=self._waiting(db, {p["id"]: p for p in profiles}),
+                        follow=self._following(db))
+
+    def _following(self, db):
+        """Browsers that also get Safari's edits and deletions, and how many deletions were too many at once."""
+        rows = db.execute("SELECT target,data FROM rules WHERE owner=? AND source='safari' AND target<>''",
+                          (self.owner,)).fetchall()
+        states = ((row["target"], store.unpack(row["data"], self.owner).get("follow")) for row in rows)
+        return [[target, state.get("many", 0)] for target, state in states if state]
 
     def _waiting(self, db, profiles):
         """How many links each rule left for the user, as both sides are now."""
@@ -401,15 +419,18 @@ class Organizer:
             store.enqueue(db, self.owner, target, [dict(kind=kind, before=change["after"], after=change["before"],
                                                        copies=copies)], inverse=token)
 
-    def smart(self, source, target, enabled):
+    def smart(self, source, target, enabled, follow=False):
+        """follow: from Safari only, also carry edits and deletions of the links Smart Sync added."""
         store.identifier(target)
-        store.require(source != target)
+        store.require(source != target and not (follow and source != "safari"))
         with store.transaction(self.owner) as db:
             key = (self.owner, source, target)
             if not enabled:
                 db.execute("DELETE FROM rules WHERE owner=? AND source=? AND target=?", key)
                 db.execute("UPDATE actions SET status='cancelled' WHERE owner=? AND source=? AND profile=? "
                            "AND status='queued'", key)
+                if source == "safari":
+                    self._stop_following(db, target)
                 return
             store.profile(db, self.owner, target)
             data = safari_profile(self.owner) if source == "safari" else store.profile(db, self.owner, source)
@@ -420,6 +441,23 @@ class Organizer:
                 known = _remember(db, self.owner, data)
                 state.update({k: known[k] for k in ("retired", "missing_ids") if k in known})
             db.execute("INSERT OR IGNORE INTO rules VALUES(?,?,?,?)", (*key, store.pack(state, self.owner)))
+            if source != "safari":
+                return
+            row = db.execute("SELECT data FROM rules WHERE owner=? AND source=? AND target=?", key).fetchone()
+            state = store.unpack(row["data"], self.owner)
+            if follow == ("follow" in state):
+                return
+            if follow:
+                state["follow"] = bookmark_follow.start()
+            else:
+                del state["follow"]
+                self._stop_following(db, target)
+            db.execute("UPDATE rules SET data=? WHERE owner=? AND source=? AND target=?",
+                       (store.pack(state, self.owner), *key))
+
+    def _stop_following(self, db, target):
+        db.execute("UPDATE actions SET status='cancelled' WHERE owner=? AND source=? AND profile=? "
+                   "AND status='queued'", (self.owner, bookmark_follow.SOURCE, target))
 
     def export(self, path, items):
         from .bookmarks import Item, render
