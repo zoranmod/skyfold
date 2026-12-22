@@ -152,7 +152,7 @@ def test_mobile_review_and_confirmation_ui(pc, trial):
         assert not window.mobile_go.isEnabled() and window.mobile_list.count() == 1
         assert window.mobile_warning.isVisible() and not window.mobile_scroll.isAncestorOf(window.mobile_warning)
         window.mobile_list.setCurrentRow(0)
-        assert "two.example.invalid" in window.mobile_detail.text() and window.mobile_go.isEnabled()
+        assert "two.example.invalid" in window.mobile_address.text() and window.mobile_go.isEnabled()
         window.mobile_search.setText("missing")
         assert not window.mobile_go.isEnabled()
         window.mobile_search.clear()

@@ -1974,7 +1974,7 @@ class BookmarksWindow(LibraryDialog):
         # One edited bookmark is checked against the stored version on its own (store.enqueue): something
         # else changing in a browser is no reason to refuse it, or to lose what was typed.
         editing = method == "queue" and self.pages.currentWidget() == self.editor
-        only = {c["profile"] for c in args[0]} | {self.left.currentData(), self.right.currentData()} \
+        only = {change["profile"] for change in args[0]} | {self.left.currentData(), self.right.currentData()} \
             if method == "queue" else None  # (a copy was reviewed against its source as well)
 
         def worker():

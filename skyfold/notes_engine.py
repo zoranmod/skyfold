@@ -1986,6 +1986,7 @@ class NotesSyncer:
         self._recover_pages(res, pending)  # before tidying a moved-aside page, even when iCloud is offline
         for key, value in self.state.items("style_tx:"):
             self._finish_restyle(key, json.loads(value))
+        left_before = bool(self.state.items("obsolete:"))  # old names an earlier pass couldn't remove
         self._tidy_leftovers()
         self._tidy_exports()
         self._retry_attachment_cleanup()
@@ -2236,7 +2237,7 @@ class NotesSyncer:
         if not res.more and not res.errors and (res.full or self.state.get("orphan_sweep") != "1"):
             self._remove_leftover_pages(res)
             self.state.set("orphan_sweep", "1")
-        elif self.state.items("obsolete:"):  # an old name whose page was in use: soon, not only once a day
+        elif left_before:  # an old name whose page was in use: at the next pass, not only once a day
             self._remove_leftover_pages(res)
         if not quiet_retry or held_exports != len(notes) or self._index_outdated():
             self.write_index()
@@ -2298,7 +2299,8 @@ class NotesSyncer:
                     self.state.set(key, None)  # a folder or link there now: not the page written down
                     continue
             try:
-                if rel.lower() not in tracked and recorded and not known_missing(p) and not _is_link(p)                         and inside_root(self.root, p) and _digest(p) == recorded:
+                if rel.lower() not in tracked and recorded and not known_missing(p) and not _is_link(p) \
+                        and inside_root(self.root, p) and _digest(p) == recorded:
                     self._drop(p, forever=bool(owner and owner[5]))  # (locked now: not into the Recycle Bin)
                     res.removed += 1
                     self.cb.activity("trash", t("Notes: removed {name}", name=rel))
