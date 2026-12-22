@@ -365,7 +365,7 @@ def test_pause_holds_user_edits_until_next_verified_read(org):
 
 
 def _safari_cache(*paths):
-    bookmarks.save_cache([bookmarks.Item(str(i), False, "Test", f"https://{p}.invalid/")
+    bookmarks.save_cache([bookmarks.Item(str(i), False, f"Page {p}", f"https://{p}.invalid/")
                           for i, p in enumerate(paths)], apple_id="one@example.invalid")
 
 
@@ -425,7 +425,7 @@ def test_changed_address_and_late_old_copy_in_one_snapshot(org):
     org.smart("safari", b.id, True)
     bookmarks.save_cache([replay, changed], apple_id="one@example.invalid")
     assert not b.sync([])
-    fresh = bookmarks.Item("new", False, "One", "https://c.invalid/")
+    fresh = bookmarks.Item("new", False, "Three", "https://c.invalid/")
     bookmarks.save_cache([fresh, changed, replay], apple_id="one@example.invalid")
     op, = b.sync([])
     assert op["after"]["url"] == fresh.url
@@ -477,8 +477,8 @@ def test_safari_queued_link_replaced_by_identical_copy(org, monkeypatch, missed)
     _safari_cache("base", "pending")
     if missed:
         monkeypatch.setattr(organizer, "safari_changed", lambda: None)
-    bookmarks.save_cache([bookmarks.Item("0", False, "Test", "https://base.invalid/"),
-                          bookmarks.Item("replacement", False, "Test", "https://pending.invalid/")],
+    bookmarks.save_cache([bookmarks.Item("0", False, "Page base", "https://base.invalid/"),
+                          bookmarks.Item("replacement", False, "Page pending", "https://pending.invalid/")],
                          apple_id="one@example.invalid")
     assert not b.sync([])
     assert org.snapshot()["history"][0]["status"] == "cancelled"

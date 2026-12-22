@@ -328,6 +328,11 @@ DE: dict[str, str] = {
         "Nicht gespeichert: Dieses Lesezeichen oder der Ordner wurde im Browser geändert. Dein Text ist noch da. Kopiere ihn, geh dann zurück und öffne das Lesezeichen erneut.",
     "The name is too long. Use up to 1,024 characters.": "Der Name ist zu lang. Verwende höchstens 1.024 Zeichen.",
     "Smart Sync left {n} new bookmarks for you to choose here.": "Smart Sync hat {n} neue Lesezeichen zur Auswahl hier gelassen.",
+    "iCloud Drive is off": "iCloud Drive ist aus",
+    "The saved choice of Drive folders was damaged, so Skyfold stopped syncing iCloud Drive. Your files stay where they are. Choose the folders again in Settings, iCloud Drive.":
+        "Die gespeicherte Auswahl der Drive-Ordner war beschädigt, deshalb synchronisiert Skyfold iCloud Drive nicht mehr. Deine Dateien bleiben, wo sie sind. Wähle die Ordner in den Einstellungen unter iCloud Drive neu aus.",
+    "Bookmarks in your browsers stay too. Skyfold's bookmark history, backups and Smart Sync rules are deleted.":
+        "Auch die Lesezeichen in deinen Browsern bleiben. Verlauf, Sicherungen und Smart-Sync-Regeln der Lesezeichen in Skyfold werden gelöscht.",
     "The folder {path} can't be reached right now.": "Der Ordner {path} ist gerade nicht erreichbar.",
     'Enter the full folder path.': 'Gib den vollständigen Ordnerpfad ein.',
     'Enter your Apple ID and password.': 'Gib deine Apple ID und dein Passwort ein.',

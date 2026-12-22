@@ -9,7 +9,8 @@ from tests.test_bookmark_organizer import Browser, link, org  # noqa: F401
 
 
 def safari(*items):
-    bookmarks.save_cache([bookmarks.Item(k, False, "T", u) for k, u in items], apple_id="one@example.invalid")
+    bookmarks.save_cache([bookmarks.Item(k, False, *(title or [u]), u) for k, u, *title in items],
+                         apple_id="one@example.invalid")
     organizer.safari_changed()
 
 
@@ -40,6 +41,21 @@ def test_a_rule_switched_on_later_knows_what_was_edited_before(org):  # noqa: F8
     safari(("1", "https://new.invalid/"), ("late2", "https://old.invalid/"), ("n", "https://fresh.invalid/"))
     op, = b.sync([])
     assert op["after"]["url"] == "https://fresh.invalid/"
+
+
+def test_an_old_copy_of_an_edit_never_seen_is_left_for_the_user(org):  # noqa: F811
+    b = Browser()
+    b.sync([])
+    safari(("1", "https://base.invalid/", "Base"))
+    org.smart("safari", b.id, True)
+    # made and edited between two reads; Safari then brings the first address back under the same name
+    safari(("1", "https://base.invalid/", "Base"), ("2", "https://new.invalid/", "Shop"))
+    assert [a["after"]["url"] for a in b.sync([])] == ["https://new.invalid/"]
+    have = [link("9", url="https://new.invalid/", title="Shop")]
+    safari(("1", "https://base.invalid/", "Base"), ("2", "https://new.invalid/", "Shop"),
+           ("late", "https://old.invalid/", "Shop"), ("3", "https://fresh.invalid/", "Fresh"))
+    assert [a["after"]["url"] for a in b.sync(have)] == ["https://fresh.invalid/"]
+    assert org.snapshot()["waiting"] == [["safari", b.id, 1]]
 
 
 def test_a_link_that_comes_back_in_one_browser_is_not_copied_to_another(org):  # noqa: F811

@@ -193,7 +193,7 @@ def test_registration_is_for_our_extensions_only_and_undone(tmp_path, monkeypatc
     assert firefox["allowed_extensions"] == [nh.FIREFOX_ID] and firefox["path"].endswith("Skyfold.exe")
     assert chrome["allowed_origins"] == [f"chrome-extension://{i}/" for i in nh.CHROMIUM_IDS]
     assert "chrome-extension://ggcdepiimncfgfelhikkbjpdfikmfhdj/" in chrome["allowed_origins"]  # Edge Add-ons
-    assert len([k for k in reg.keys if k.endswith(nh.HOST)]) == 3
+    assert len([k for k in reg.keys if k.endswith(nh.HOST)]) == 4
     assert not nh.register(True, exe=r"C:\Apps\Skyfold\Skyfold.exe", winreg=reg)  # already so: nothing done
     assert nh.register(False, winreg=reg)
     assert list(reg.keys) == [r"Software\Google\Chrome\NativeMessagingHosts\something.else"]

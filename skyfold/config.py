@@ -552,6 +552,7 @@ class Settings:
                 raise DamagedSettings(data) from exc
             return cls()
         default = cls()
+        damaged_folders = False
         clean: dict = {}
         for f in fields(cls):
             if f.name not in raw:
@@ -565,6 +566,7 @@ class Settings:
                 else:
                     # A damaged selection must never widen a partial sync to the entire Drive.
                     clean["drive_enabled"] = False
+                    damaged_folders = bool(raw.get("drive_enabled"))
                     logging.getLogger("skyfold").warning("Invalid Drive folder choice. Drive is off until reconfigured.")
             elif isinstance(d, bool):
                 if isinstance(v, bool):
@@ -587,7 +589,9 @@ class Settings:
             clean["delete_threshold"] = max(1, clean["delete_threshold"])
         if "upload_buffer_mb" in clean:
             clean["upload_buffer_mb"] = min(max(0, clean["upload_buffer_mb"]), 64)
-        return cls(**clean)  # anything of the wrong type falls back to its default
+        found = cls(**clean)  # anything of the wrong type falls back to its default
+        found.folder_choice_lost = damaged_folders  # (not a setting: said once, at this start)
+        return found
 
     def folder_error(self, syncing: bool = False) -> str | None:
         """Check the effective choices again at sync time. Links can change after setup.

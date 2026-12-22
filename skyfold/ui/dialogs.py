@@ -2381,7 +2381,13 @@ class SettingsDialog(_Dialog):
     def _sign_out(self) -> None:
         from shiboken6 import isValid
 
-        if ask(self, t("Sign out"), t("Photos on this PC stay."), heading=t("Sign out of iCloud?"),
+        text = t("Photos on this PC stay.")
+        from .. import bookmark_store
+
+        if getattr(getattr(self, "s", None), "bookmarks_enabled", False) and bookmark_store.location().is_file():
+            text += " " + t("Bookmarks in your browsers stay too. Skyfold's bookmark history, backups and Smart Sync "
+                            "rules are deleted.")
+        if ask(self, t("Sign out"), text, heading=t("Sign out of iCloud?"),
                yes=t("Sign out"), no=t("Cancel"), danger=True, icon="power") == QMessageBox.Yes:
             self.signOut.emit()
             if isValid(self):  # a sign-out retry can process the controller's deferred deletion

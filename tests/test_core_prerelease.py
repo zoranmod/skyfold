@@ -191,3 +191,17 @@ def test_an_update_keeps_the_rights_of_the_app_folder(tmp_path):
         return sorted(line.replace(str(p), "").strip() for line in out.splitlines()[:-2] if line.strip())
 
     assert made.name.startswith(up.STAGE + "-") and rights(made) == rights(plain)
+
+
+def test_a_damaged_folder_choice_is_said_and_only_when_drive_was_on(tmp_path, monkeypatch):
+    import json
+
+    from skyfold import config
+
+    path = tmp_path / "settings.json"
+    monkeypatch.setattr(config, "SETTINGS_FILE", path)
+    for on, choice, lost in ((True, ["../x"], True), (False, ["../x"], False), (True, ["Work"], False)):
+        path.write_text(json.dumps({"drive_enabled": on, "drive_folders": choice}), encoding="utf-8")
+        s = config.Settings.load()
+        assert s.folder_choice_lost is lost and s.drive_enabled is (on and not lost)
+        assert "folder_choice_lost" not in {f.name for f in config.fields(s)}

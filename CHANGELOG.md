@@ -16,6 +16,7 @@ All notable changes to Skyfold are listed here. The format follows [Keep a Chang
 - **Photo deletions.** One photo iCloud can't answer for no longer holds up the others. Your OK for a deletion is kept while Apple is busy. A restored library backup doesn't delete newer photos.
 - **Quitting** no longer leaves a hidden process behind. A failed update restores the whole previous version. A network folder that can't be reached is no longer called an overlap.
 - **Bookmarks safety.** International addresses such as `straße.de` keep their own domain. Smart Sync respects removals in browser profiles too and shows how many links it left for you. Backups keep older useful versions. A damaged bookmark database is set aside and rebuilt.
+- **Clearer warnings.** Signing out says that bookmark history and backups are deleted. When the saved choice of Drive folders is damaged, Skyfold says that Drive is off and why.
 - **Bookmark editor.** A failed Save keeps what you typed, and changes in another browser no longer stop it. Long addresses stay inside the iPhone & iPad page. Selected rows are easier to read in the Light theme.
 - **Drive folder chooser.** Reading the selection no longer keeps a closed dialog alive until a background thread collects it, which could crash Qt.
 - **Small screens and German text.** The panel keeps both deletion counts visible. Photos keeps the selection count, Notes reserves room for zoom, and Activity fits more rows. Setup, Find My and keyboard focus handle wrapped text. Search hints have stronger contrast.

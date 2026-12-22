@@ -714,7 +714,7 @@ class Controller(QObject):
     def _notify(self, title: str, text: str) -> None:
         if auth.signed_out():
             return  # queued just before signing out
-        important = title in (t("Sign-in required"), t("Confirmation needed"))
+        important = title in (t("Sign-in required"), t("Confirmation needed"), t("iCloud Drive is off"))
         if self.settings.notifications or important:
             self._show_notice(title, text, **self._notice_look(title, text))
 
@@ -1663,6 +1663,10 @@ class Controller(QObject):
 
             QTimer.singleShot(300, self.flyout, show_panel)
         QTimer.singleShot(8000, self._warm_up)
+        if getattr(self.settings, "folder_choice_lost", False):
+            self._notify(t("iCloud Drive is off"), t("The saved choice of Drive folders was damaged, so Skyfold "
+                                                     "stopped syncing iCloud Drive. Your files stay where they are. "
+                                                     "Choose the folders again in Settings, iCloud Drive."))
 
     def _warm_up(self) -> None:
         """Build the Settings window once, unseen, a few seconds after start: Qt's first build of its

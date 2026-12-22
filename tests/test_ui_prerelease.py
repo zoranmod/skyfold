@@ -154,3 +154,35 @@ def test_the_deletion_question_opens_tall_enough_for_its_pictures(app, tmp_path)
     finally:
         d.close()
         d.deleteLater()
+
+
+@pytest.mark.parametrize("history", [True, False])
+def test_signing_out_says_that_bookmark_backups_go(app, tmp_path, monkeypatch, history):  # noqa: F811
+    from skyfold import bookmark_store
+
+    path = tmp_path / "organizer.db"
+    if history:
+        path.write_bytes(b"x")
+    monkeypatch.setattr(bookmark_store, "location", lambda: path)
+    asked = []
+    monkeypatch.setattr(dialogs, "ask", lambda _p, _t, text, **_k: asked.append(text) or dialogs.QMessageBox.No)
+    dialogs.SettingsDialog._sign_out(NS(s=NS(bookmarks_enabled=True)))
+    assert ("backups" in asked[0]) is history
+
+
+def test_the_german_sync_button_has_room(app):  # noqa: F811
+    from skyfold import i18n
+    from skyfold.ui.flyout import Flyout
+
+    before = app.styleSheet()
+    app.setStyleSheet(theme.stylesheet(theme.palette("dark")))
+    i18n.set_language("de")
+    panel = Flyout(theme.palette("dark"))
+    try:
+        panel._fit_width()
+        assert panel.sync_btn.width() >= panel.sync_btn.sizeHint().width()
+        assert panel.sync_btn.text() == "Synchronisieren"
+    finally:
+        i18n.set_language("en")
+        app.setStyleSheet(before)
+        panel.deleteLater()

@@ -175,6 +175,14 @@ def smart_additions(db, owner, data):
                and (r["id"], r["stamp"]) not in ids and r["id"] not in missing_ids
                and (not retired or _url_history_key(url) not in retired)]
         waiting = dict.fromkeys(baseline.get("waiting", ()))
+        if src == "safari" and new:
+            # Safari can bring back the old copy of a bookmark whose address was changed, as a new one. When
+            # Skyfold never saw the old address, only the shared name and folder tell: left for the user.
+            twins = Counter((r["folder"], r["title"].strip()) for r in current.values())
+            unsure = [change for change in new if (title := change["after"]["title"].strip())
+                      and twins[(current[change["after"]["url"]]["folder"], title)] > 1]
+            waiting.update(dict.fromkeys(_url_history_key(change["after"]["url"]) for change in unsure))
+            new = [change for change in new if change not in unsure]
         # Large imports are for manual comparison. Never split them into silent small batches.
         # Rebaseline legacy rules once. Even losing one of two copies of the
         # same URL can mean a replacement under a new record identity.

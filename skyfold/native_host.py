@@ -30,6 +30,7 @@ BROWSERS = {  # registry places where each browser looks for hosts (current user
     "firefox": r"Software\Mozilla\NativeMessagingHosts",
     "chrome": r"Software\Google\Chrome\NativeMessagingHosts",
     "edge": r"Software\Microsoft\Edge\NativeMessagingHosts",
+    "chromium": r"Software\Chromium\NativeMessagingHosts",
 }
 
 
