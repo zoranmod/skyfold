@@ -34,6 +34,7 @@ def safari_profile(owner):
             else:
                 try:
                     store.web(node["u"])
+                    store.web(store.url_key(node["u"]))  # (longer once it is written as a browser stores it)
                     store.text(node["t"], 1024, empty=True)
                 except ValueError:
                     continue
@@ -88,13 +89,59 @@ def source_matches(command, current, *, safari):
             and (not safari or original["id"] == command.get("safari_key")))
 
 
+def _advance(baseline, data, counts=None):
+    """The next state of a rule: what the source holds now, and what it held before and lost since.
+    A delayed client can reintroduce an old address after a rename or deletion."""
+    counts = _unique_links(data)[0] if counts is None else counts
+    seen = set(baseline["urls"])
+    retired = dict.fromkeys(baseline.get("retired", ()))
+    missing_ids = dict.fromkeys(baseline.get("missing_ids", ()))
+    state = _baseline(data)
+    if retired:
+        for url in counts.keys() - seen:
+            retired.pop(_url_history_key(url), None)
+    if data["id"] != "safari" or baseline.get("identified"):
+        present = {row["id"] for row in data["items"]}
+        for key in present:
+            missing_ids.pop(key, None)
+        for key, _ in baseline["ids"]:
+            if key not in present:
+                missing_ids[key] = None
+        if missing_ids:
+            state["missing_ids"] = list(missing_ids)[-store.MAX_LINKS:]
+    for url in sorted(seen - counts.keys()):
+        retired[_url_history_key(url)] = None
+    if retired:
+        state["retired"] = list(retired)[-store.MAX_LINKS:]
+    return state
+
+
+def _remember(db, owner, data, counts=None):
+    """Follow every source from its first complete read, also while no rule uses it: a rule switched on
+    later must already know which addresses were removed or edited before."""
+    where = (owner, data["id"], "")
+    row = db.execute("SELECT data FROM rules WHERE owner=? AND source=? AND target=?", where).fetchone()
+    before = store.unpack(row[0], owner) if row else None
+    if before is None or (data["id"] == "safari" and not data["identified"]):
+        state = _baseline(data) if before is None else before
+    else:
+        state = _advance(before, data, counts)
+    if state != before:
+        db.execute("INSERT INTO rules VALUES(?,?,?,?) ON CONFLICT(owner,source,target) DO UPDATE SET "
+                   "data=excluded.data", (*where, store.pack(state, owner)))
+    return state
+
+
 def smart_additions(db, owner, data):
     """Only previously unseen, unambiguous additions. Never chase a removal or edit."""
     src = data["id"]
-    rules = db.execute("SELECT * FROM rules WHERE owner=? AND source=?", (owner, src)).fetchall()
-    if not rules or (src == "safari" and not data["identified"]):
+    if src == "safari" and not data["identified"]:
         return
     counts, current = _unique_links(data)
+    _remember(db, owner, data, counts)
+    rules = db.execute("SELECT * FROM rules WHERE owner=? AND source=? AND target<>''", (owner, src)).fetchall()
+    if not rules:
+        return
     # A -> B and B -> C are separate permissions. A copy just delivered to B
     # is not a new user bookmark to forward into C (e.g. a work profile).
     delivered = set()
@@ -127,6 +174,7 @@ def smart_additions(db, owner, data):
                if url not in seen and url not in delivered and url not in unavailable
                and (r["id"], r["stamp"]) not in ids and r["id"] not in missing_ids
                and (not retired or _url_history_key(url) not in retired)]
+        waiting = dict.fromkeys(baseline.get("waiting", ()))
         # Large imports are for manual comparison. Never split them into silent small batches.
         # Rebaseline legacy rules once. Even losing one of two copies of the
         # same URL can mean a replacement under a new record identity.
@@ -134,26 +182,14 @@ def smart_additions(db, owner, data):
                                          or not Counter(baseline["urls"]) <= counts)
         if not ambiguous and 0 < len(new) <= min(25, store.MAX_PENDING - len(pending)):
             store.enqueue(db, owner, target, new, source=src)
-        state = _baseline(data)
-        if src == "safari":
-            # A delayed client can reintroduce the old address after a rename or
-            # deletion. Remember absences across restarts, scoped to this rule.
-            if retired:
-                for url in counts.keys() - seen:
-                    retired.pop(_url_history_key(url), None)
-            if baseline.get("identified"):
-                present = {row["id"] for row in data["items"]}
-                for key in present:
-                    missing_ids.pop(key, None)
-                for key, _ in baseline["ids"]:
-                    if key not in present:
-                        missing_ids[key] = None
-                if missing_ids:
-                    state["missing_ids"] = list(missing_ids)[-store.MAX_LINKS:]
-            for url in sorted(seen - counts.keys()):
-                retired[_url_history_key(url)] = None
-            if retired:
-                state["retired"] = list(retired)[-store.MAX_LINKS:]
+        else:  # not copied by itself: said in the window, for Compare
+            waiting.update(dict.fromkeys(_url_history_key(r["after"]["url"]) for r in new))
+        state = _advance(baseline, data, counts)
+        if waiting:
+            open_ = {_url_history_key(url) for url in current if url not in unavailable}
+            waiting = [key for key in waiting if key in open_]
+        if waiting:
+            state["waiting"] = waiting[-store.MAX_LINKS:]
         if baseline != state:
             db.execute("UPDATE rules SET data=? WHERE owner=? AND source=? AND target=?",
                        (store.pack(state, owner), *where))
@@ -165,10 +201,9 @@ def safari_changed():
         return
     owner = store.active_owner()
     with store.transaction(owner) as db:
-        if db.execute("SELECT 1 FROM rules WHERE owner=? AND source='safari'", (owner,)).fetchone():
-            data = safari_profile(owner)
-            if data:
-                smart_additions(db, owner, data)
+        data = safari_profile(owner)
+        if data:
+            smart_additions(db, owner, data)
 
 
 def _history(db, owner, revisions):
@@ -230,7 +265,10 @@ class Organizer:
                             "SELECT token,profile,created AS time,size AS count FROM versions "
                             "WHERE owner=? ORDER BY rowid DESC", (self.owner,))],
                         smart=[list(row) for row in db.execute(
-                            "SELECT source,target FROM rules WHERE owner=?", (self.owner,))])
+                            "SELECT source,target FROM rules WHERE owner=? AND target<>''", (self.owner,))],
+                        waiting=[[row["source"], row["target"], count] for row in db.execute(
+                            "SELECT * FROM rules WHERE owner=? AND target<>''", (self.owner,))
+                            if (count := len(store.unpack(row["data"], self.owner).get("waiting", ())))])
 
     def queue(self, actions):
         store.require(0 < len(actions) <= store.MAX_PENDING)
@@ -316,7 +354,11 @@ class Organizer:
             data = safari_profile(self.owner) if source == "safari" else store.profile(db, self.owner, source)
             if not data:
                 raise store.Stale()
-            db.execute("INSERT OR IGNORE INTO rules VALUES(?,?,?,?)", (*key, store.pack(_baseline(data), self.owner)))
+            state = _baseline(data)
+            if source != "safari" or data["identified"]:
+                known = _remember(db, self.owner, data)
+                state.update({k: known[k] for k in ("retired", "missing_ids") if k in known})
+            db.execute("INSERT OR IGNORE INTO rules VALUES(?,?,?,?)", (*key, store.pack(state, self.owner)))
 
     def export(self, path, items):
         from .bookmarks import Item, render

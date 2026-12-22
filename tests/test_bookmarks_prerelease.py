@@ -1,0 +1,158 @@
+"""Bookmarks: findings of the pre-release review. Synthetic data only."""
+import sqlite3
+
+import pytest
+
+from skyfold import bookmark_bridge, bookmarks, organizer
+from skyfold import bookmark_store as store
+from tests.test_bookmark_organizer import Browser, link, org  # noqa: F401
+
+
+def safari(*items):
+    bookmarks.save_cache([bookmarks.Item(k, False, "T", u) for k, u in items], apple_id="one@example.invalid")
+    organizer.safari_changed()
+
+
+def test_an_international_host_never_becomes_another_site():
+    assert store.url_key("https://stra\u00dfe.de/") == "https://xn--strae-oqa.de/"
+    assert store.url_key("https://b\u00fccher.example/") == "https://xn--bcher-kva.example/"
+    assert store.url_key("https://i\u2764.example/") == "https://xn--i-7iq.example/"
+
+
+@pytest.mark.parametrize("raw,kept", [
+    ("https://a.invalid/x/../y", "https://a.invalid/y"), ("https://a.invalid/./y/.", "https://a.invalid/y/"),
+    ("https://a.invalid/a.b/..c", "https://a.invalid/a.b/..c"), ("https://a.invalid/x/%2E%2e/y", "https://a.invalid/y")])
+def test_dots_in_an_address_are_resolved_as_in_a_browser(raw, kept):
+    assert store.url_key(raw) == kept
+
+
+def test_a_rule_switched_on_later_knows_what_was_edited_before(org):  # noqa: F811
+    b = Browser()
+    b.sync([])
+    safari(("1", "https://old.invalid/"))
+    safari(("1", "https://new.invalid/"))
+    org.smart("safari", b.id, True)
+    safari(("1", "https://new.invalid/"), ("late", "https://old.invalid/"))
+    assert b.sync([]) == []
+    org.smart("safari", b.id, False)
+    org.smart("safari", b.id, True)
+    safari(("1", "https://new.invalid/"))
+    safari(("1", "https://new.invalid/"), ("late2", "https://old.invalid/"), ("n", "https://fresh.invalid/"))
+    op, = b.sync([])
+    assert op["after"]["url"] == "https://fresh.invalid/"
+
+
+def test_a_link_that_comes_back_in_one_browser_is_not_copied_to_another(org):  # noqa: F811
+    a, b = Browser(), Browser("Chrome")
+    a.sync([link("1"), link("2")])
+    b.sync([link("1"), link("2")])
+    org.smart(a.id, b.id, True)
+    a.sync([link("1")])
+    b.sync([link("1")])
+    a.sync([link("1"), link("9", url=link("2")["url"])])
+    assert b.sync([link("1")]) == []
+
+
+def test_links_not_copied_by_smart_sync_are_counted(org):  # noqa: F811
+    a, b = Browser(), Browser("Chrome")
+    a.sync([])
+    b.sync([])
+    org.smart(a.id, b.id, True)
+    many = [link(str(n)) for n in range(30)]
+    a.sync(many)
+    assert b.sync([]) == [] and org.snapshot()["waiting"] == [[a.id, b.id, 30]]
+    b.sync(many[:10])
+    a.sync(many + [link("x")])
+    assert org.snapshot()["waiting"] == [[a.id, b.id, 20]]
+    a.sync(many[:10])
+    assert org.snapshot()["waiting"] == [] and org.snapshot()["smart"] == [[a.id, b.id]]
+
+
+def test_small_changes_do_not_push_out_the_version_before_a_big_deletion(org, monkeypatch):  # noqa: F811
+    clock = [1_800_000_000]
+    monkeypatch.setattr(store.time, "time", lambda: clock[0])
+    b = Browser()
+    rows = [link(str(n)) for n in range(40)]
+    b.sync(rows)
+    b.sync(rows[:5])
+    for n in range(30):
+        clock[0] += 60
+        b.sync([dict(r, title=f"t{n}") for r in rows[:5]])
+    versions = org.snapshot()["versions"]
+    assert len(versions) <= bookmark_bridge.KEEP_VERSIONS and max(v["count"] for v in versions) == 40
+
+
+def test_deleting_both_copies_can_be_undone(org):  # noqa: F811
+    b = Browser()
+    first, twin = link("1"), link("2", url=link("1")["url"], index=1)
+    b.sync([first, twin])
+    org.queue([dict(profile=b.id, kind="delete", before=r) for r in (first, twin)])
+    for op in b.sync([first, twin]):
+        b.ack(op)
+    b.sync([])
+    for row in org.snapshot()["history"]:
+        org.undo(row["token"])
+    ops = b.sync([])
+    assert len(ops) == 2 and all(op["restore"] for op in ops)
+
+
+def test_undo_never_adds_more_copies_than_there_were(org):  # noqa: F811
+    b = Browser()
+    b.sync([link("1")])
+    org.queue([dict(profile=b.id, kind="delete", before=link("1"))])
+    op, = b.sync([link("1")])
+    b.ack(op)
+    b.sync([link("mine", url=link("1")["url"])])
+    with pytest.raises(ValueError):
+        org.undo(op["token"])
+
+
+@pytest.mark.parametrize("harm", ["header", "page"])
+def test_a_damaged_database_is_replaced(org, harm):  # noqa: F811
+    b = Browser()
+    b.sync([link(str(n)) for n in range(300)])
+    raw = bytearray(store.location().read_bytes())
+    raw[:4096] = b"x" * 4096 if harm == "header" else raw[:100] + b"\xff" * 3996
+    store.location().write_bytes(raw)
+    for _ in range(2):
+        try:
+            org.snapshot()
+        except sqlite3.DatabaseError:
+            pass
+    assert org.snapshot()["profiles"] == []
+    fresh = Browser()
+    fresh.sync([link()])
+    assert len(org.snapshot()["profiles"]) == 1
+    store.retire()
+    assert not list(store.location().parent.glob("*.damaged"))
+
+
+def test_sign_out_works_with_a_damaged_database(org):  # noqa: F811
+    Browser().sync([link()])
+    store.location().write_bytes(b"x" * 8192)
+    store.retire()
+    assert not store.location().exists()
+
+
+def test_a_locked_database_is_not_taken_for_a_damaged_one(org):  # noqa: F811
+    assert not store._damaged(sqlite3.OperationalError("database is locked"))
+
+
+def test_one_overlong_address_does_not_stop_the_safari_rule(org):  # noqa: F811
+    b = Browser()
+    b.sync([])
+    safari()
+    org.smart("safari", b.id, True)
+    safari(("long", "https://a.invalid/" + "\u00fc" * 3000), ("ok", "https://ok.invalid/"))
+    op, = b.sync([])
+    assert op["after"]["url"] == "https://ok.invalid/"
+
+
+@pytest.mark.parametrize("stored,ok", [
+    ("https://a.invalid/a%5Eb", True), ("https://a.invalid/other", False), ("https://evil.invalid/a^b", False)])
+def test_the_browser_may_write_the_address_its_own_way(org, stored, ok):  # noqa: F811
+    b = Browser()
+    b.sync([])
+    org.queue([dict(profile=b.id, kind="add", after=dict(title="T", url="https://a.invalid/a^b", folder="root"))])
+    op, = b.sync([])
+    assert b.ack(op, link("7", title="T", url=stored))["ok"] is ok

@@ -3322,6 +3322,15 @@ class PendingDialog(OwnTitleBar, _Dialog):
         shot.setPixmap(rounded(img, 56, 6, max(1.0, self.devicePixelRatioF())))
         shot.show()
         self._fit()  # (the strip appears after the window opened: room for it)
+        # Once more when Qt has laid the pictures out: measured too early, "Show the list" stayed hidden.
+        if not getattr(self, "_refit", False):
+            self._refit = True
+
+            def again() -> None:
+                self._refit = False
+                self._fit()
+
+            QTimer.singleShot(0, self, again)
 
     def _decide(self, decision: str, ids: list, buttons: tuple = (), sent: QLabel | None = None,
                 answer: str = "") -> None:

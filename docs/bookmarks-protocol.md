@@ -117,7 +117,7 @@ Each step is one POST to records/modify, atomic true, one operation in the zone.
 | 6 move | update ParentFolder | Same First identity under Shelf, no copy at the old location |
 | 7 second | create BookmarkLeaf | Two different identities, ordered First then Second |
 | 8 reorder | update Position | Second comes first. The other record is unchanged. |
-| 9 delete | delete Second with its tag | One explicit tombstone. Only First remains visible. |
+| 9 delete | delete Second with its tag | One explicit tombstone. Only First remains visible. **Do not run as written:** see "What Apple's own client does" below. |
 | 10 conflict | update First with its now stale tag | The simulated device wins. The server returns CONFLICT. The unsent PC version and the device copy are held separately in memory. Processing stops. |
 
 The conflict pair is volatile. The proposed PC copy has no change tag and is never automatically sent. Closing this experiment discards it. The browser lab's explicit keep-both choice is a separate simulation. No durable conflict queue, live bridge or device proof exists.
@@ -135,3 +135,16 @@ node --test experiments/bookmarks/test_sync.cjs
 ~~~
 
 The existing browser exercise is described in experiments/bookmarks/README.md. It checks a temporary Chromium profile, a local extension, and a separate single-create native framing exercise. That exercise uses probe.py. It does not connect the new ten-step rehearsal to a device.
+
+## What Apple's own client does (code reading, December 2026)
+
+Source: the public third-party reconstruction of iOS 26.1 (`EthanArbuckle/iPhone18-3_26.1_23B85_Restore`, commit `90aa0cfe59d9682b4265e1354c8b19ec3c7823ab`, `SafariSupport.bundle`). It is decompiled iOS code, not Apple documentation, and says nothing certain about the Mac. No request was sent for this reading.
+
+- A server record is matched to a local bookmark by record name only. Title, address, position and IdentityHash are not used to find a match.
+- Changed fields merge per group. The higher generation wins. Receiving an edited record changes the existing bookmark and never creates a second one.
+- A new record name appears only when a client reports a local bookmark that has no server identity as a new one. This fits the delayed copies above, including the one that appeared without any Skyfold write. Which client did it is still unproven.
+- A mismatched IdentityHash is only logged. Its absence is not the cause of the duplicates.
+- Deletion is a field, `Deleted` = 1 with a raised generation, not removal of the record. Step 9 of the trial, which deletes the record, does not match and must be redesigned before anyone runs it.
+- Records with MinimumAPIVersion above 4 are treated as deleted by this version.
+
+A web write therefore cannot prevent the duplicates: a client that adds its old copy again does so on its own. Direct Safari writes stay off. Next check without any Skyfold write: turn off Safari in iCloud on the Mac, edit the title and address of a trial bookmark on the iPhone, and compare on another device a day later.

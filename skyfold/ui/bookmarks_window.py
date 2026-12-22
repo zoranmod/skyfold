@@ -234,6 +234,11 @@ class _Rows(QAbstractTableModel):
             self.dataChanged.emit(self.index(0, 0), self.index(len(self.rows) - 1, 0), [Qt.CheckStateRole])
 
 
+def _breakable(title):
+    """A title without spaces (often an address) gets cut, instead of pushing a wrapped page wider."""
+    return " ".join(w if len(w) <= 40 else w[:39] + "…" for w in title.split())
+
+
 def _button(label, slot, role=""):
     button = QPushButton(label)
     button.setAutoDefault(False)
@@ -328,6 +333,12 @@ class _Source(Combo):
         p.end()
 
 
+def _row_background(painter, opt):
+    """The row without Qt's own grey focus box: the window's style sheet draws Skyfold's focus line."""
+    opt.state &= ~QStyle.State_HasFocus
+    opt.widget.style().drawControl(QStyle.CE_ItemViewItem, opt, painter, opt.widget)
+
+
 class _Navigation(QStyledItemDelegate):
     def paint(self, painter, option, index):
         win = self.parent().window()
@@ -344,12 +355,12 @@ class _Navigation(QStyledItemDelegate):
         opt = QStyleOptionViewItem(option)
         self.initStyleOption(opt, index)
         text, opt.text = opt.text, ""
-        opt.widget.style().drawControl(QStyle.CE_ItemViewItem, opt, painter, opt.widget)
+        _row_background(painter, opt)
         if opt.state & QStyle.State_Selected:
             theme.paint_selection_marker(painter, opt.rect, QColor(win.c["accent_fg"]))
         painter.save()
         rect = opt.rect.adjusted(D.METRIC["tab"] + D.SPACE["xs"], 0, -D.SPACE["m"], 0)
-        _draw_line(painter, rect, str(count), win.c["muted"], D.PT["caption"], align=Qt.AlignRight)
+        _draw_line(painter, rect, str(count), win.c["text" if opt.state & QStyle.State_Selected else "muted"], D.PT["caption"], align=Qt.AlignRight)
         rect.setRight(rect.right() - painter.fontMetrics().horizontalAdvance(str(count)) - D.SPACE["s"])
         _draw_line(painter, rect, text, win.c["text"], D.PT["label"], bool(opt.state & QStyle.State_Selected))
         painter.restore()
@@ -373,7 +384,7 @@ class _Title(QStyledItemDelegate):
             hit = style.subElementRect(QStyle.SE_ItemViewItemCheckIndicator, opt, opt.widget)
             opt.features &= ~QStyleOptionViewItem.HasCheckIndicator
         opt.text = ""
-        style.drawControl(QStyle.CE_ItemViewItem, opt, painter, opt.widget)
+        _row_background(painter, opt)
         painter.save()
         painter.setClipRect(opt.rect)
         painter.setRenderHint(QPainter.Antialiasing)
@@ -420,6 +431,8 @@ class _Title(QStyledItemDelegate):
         row = index.model().rows[index.row()]
         state = row.waiting or row.problem
         hint = "err" if row.problem else "accent_fg" if state else "muted"
+        if opt.state & QStyle.State_Selected and not row.problem:
+            hint = "text"  # the coloured and grey inks are too faint on the selected row's fill
         for value, font, height, color in ((title, heading, top, c["text"]),
                                            (state or url, sub, bottom, c[hint])):
             rect.setHeight(height)
@@ -443,7 +456,7 @@ class _Difference(QStyledItemDelegate):
         opt = QStyleOptionViewItem(option)
         self.initStyleOption(opt, index)
         text, opt.text = opt.text, ""
-        opt.widget.style().drawControl(QStyle.CE_ItemViewItem, opt, painter, opt.widget)
+        _row_background(painter, opt)
         painter.save()
         painter.setClipRect(opt.rect)
         r = opt.rect.adjusted(D.SPACE["s"], 0, -D.SPACE["s"], 0)
@@ -456,7 +469,8 @@ class _Difference(QStyledItemDelegate):
             icon = win.arrow_icon if row.change else win.inspect_icon
         icon.paint(painter, r.left(), r.center().y()-size//2, size, size)
         r.setLeft(r.left() + size + D.SPACE["s"])
-        _draw_line(painter, r, text, win.c["accent_fg" if row.change and index.column() == 2 else "text"],
+        _draw_line(painter, r, text, win.c["accent_fg" if row.change and index.column() == 2
+                                               and not opt.state & QStyle.State_Selected else "text"],
                    D.PT["label"])
         painter.restore()
 
@@ -731,6 +745,8 @@ class BookmarksWindow(LibraryDialog):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QScrollArea.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.setFocusPolicy(Qt.NoFocus)  # its fields and buttons are the stops; Tab scrolls to them
         body = QWidget()
         lay = QVBoxLayout(body)
         lay.setContentsMargins(0, 0, D.SPACE["s"], 0)
@@ -778,6 +794,10 @@ class BookmarksWindow(LibraryDialog):
         self.mobile_detail = _label("", "RowLabel", True)
         self.mobile_detail.setTextInteractionFlags(Qt.TextSelectableByMouse | Qt.TextSelectableByKeyboard)
         lay.addWidget(self.mobile_detail)
+        # On a line of its own: a long address has no place to break, and would push the page aside.
+        self.mobile_address = ElidedLabel("")
+        self.mobile_address.setObjectName("RowLabel")
+        lay.addWidget(self.mobile_address)
         self.mobile_note = _label("", "Lead", True)
         lay.addWidget(self.mobile_note)
         self.mobile_devices = []
@@ -806,6 +826,8 @@ class BookmarksWindow(LibraryDialog):
         self.mobile_message.clear()
         self.mobile_detail.clear()
         self.mobile_detail.hide()
+        self.mobile_address.setText("")
+        self.mobile_address.hide()
         self.mobile_message.hide()
         self.mobile_note.clear()
         self.mobile_note.hide()
@@ -849,10 +871,13 @@ class BookmarksWindow(LibraryDialog):
         current = self.mobile_list.currentItem()
         self.mobile_go.setEnabled(current is not None)
         self.mobile_detail.clear()
+        self.mobile_address.setText("")
         if current is not None:
             data = self._transfer["items"][current.data(Qt.UserRole)]
-            self.mobile_detail.setText(data["title"] + "\n" + data["url"])
+            self.mobile_detail.setText(_breakable(data["title"]))
+            self.mobile_address.setText(data["url"])
         self.mobile_detail.setVisible(current is not None)
+        self.mobile_address.setVisible(current is not None)
 
     def _device_icons(self):
         for button in self.mobile_devices:
@@ -911,7 +936,8 @@ class BookmarksWindow(LibraryDialog):
         self.mobile_go.setText(t("Compare"))
         self.mobile_again.setText(t("Start over"))
         if stage == "pending":
-            self.mobile_detail.setText(data["file"] + "\n" + data["title"] + "\n" + data["url"])
+            self.mobile_detail.setText(data["file"] + "\n" + _breakable(data["title"]))
+            self.mobile_address.setText(data["url"])
             self.mobile_message.setText({
                 "match": t("One matching link in the iCloud copy. Verify the title and address on both devices."),
                 "waiting": t("Waiting for a matching Safari copy. Do not import twice."),
@@ -957,7 +983,7 @@ class BookmarksWindow(LibraryDialog):
             }.get(stage, ""))
             if stage == "error":
                 self.mobile_go.setText(t("Check status"))
-        for label in (self.mobile_detail, self.mobile_note, self.mobile_message):
+        for label in (self.mobile_detail, self.mobile_address, self.mobile_note, self.mobile_message):
             label.setVisible(bool(label.text()))
         self.mobile_scroll.verticalScrollBar().setValue(0)
 
@@ -1358,7 +1384,9 @@ class BookmarksWindow(LibraryDialog):
         for event in self._data["history"]:
             key = event["profile"]
             owner = _name(self.profiles[key]) if key in self.profiles else t("Disconnected profile")
-            yield _Row((event["title"] + "\n" + _date(event["time"]), _kind(event["kind"]) + "\n" + owner,
+            # (low rows hold one line there: the browser's name goes beside the operation)
+            gap = " · " if getattr(self, "_compact", False) else "\n"
+            yield _Row((event["title"] + "\n" + _date(event["time"]), _kind(event["kind"]) + gap + owner,
                         _status(event["status"])), key, event)
 
 
@@ -1370,7 +1398,8 @@ class BookmarksWindow(LibraryDialog):
         library = not compare and not history
         self.heading.setText(t("Compare bookmarks") if compare and not getattr(self, "_compact", False)
                              else self.nav.currentItem().text())
-        self.hint.setVisible(not compare or not getattr(self, "_compact", False))
+        self.hint.setVisible(not compare or not getattr(self, "_compact", False)
+                             or self._smart_enabled() and bool(self._left_over()))
         for w in (*self.pair, self.matches, self.differences):
             w.setVisible(compare)
         for w in (self.folder, self.domain, self.export):
@@ -1426,6 +1455,8 @@ class BookmarksWindow(LibraryDialog):
             self.matches.setEnabled(bool(a and b))
             self.hint.setText(t("Same address, title and relative folder.") if self._show_matches
                               else t("Safari is read-only. Swap profiles to use Safari as the source.") if b == "safari"
+                              else t("Smart Sync left {n} new bookmarks for you to choose here.", n=self._left_over())
+                              if enabled and self._left_over()
                               else t("Missing bookmarks are never deleted automatically."))
         else:
             mode, rows = "library", list(self._library())
@@ -1702,7 +1733,9 @@ class BookmarksWindow(LibraryDialog):
         after = dict(title=title, url=url, folder=self.edit_folder.currentData())
         problem = ""
         try:
-            text(title, 1024)
+            if len(title) > 1024:
+                problem = t("The name is too long. Use up to 1,024 characters.")
+            text(title[:1024], 1024)
             web(url)
             parsed = QUrl(url, QUrl.StrictMode)
             if not parsed.isValid() or not parsed.host():
@@ -1713,7 +1746,9 @@ class BookmarksWindow(LibraryDialog):
             key = url_key(url)
             original = self._original
             same_url = original and url_key(original["url"]) == key
-            if not same_url and key in self._addresses:
+            if problem:
+                pass
+            elif not same_url and key in self._addresses:
                 problem = t("The browser already has this address. Check Duplicates.")
             elif after["folder"] not in self.profiles[self._target]["folders"]:
                 problem = t("Choose a folder.")
@@ -1789,6 +1824,11 @@ class BookmarksWindow(LibraryDialog):
     def _smart_enabled(self):
         pair = self.left.currentData(), self.right.currentData()
         return any(tuple(entry) == pair for entry in self._data["smart"])
+
+    def _left_over(self):
+        """New bookmarks Smart Sync didn't copy by itself (too many at once, or not clear enough)."""
+        pair = [self.left.currentData(), self.right.currentData()]
+        return next((n for a, b, n in self._data.get("waiting", ()) if [a, b] == pair), 0)
 
     def _smart(self):
         a, b = self.left.currentData(), self.right.currentData()
@@ -1931,13 +1971,20 @@ class BookmarksWindow(LibraryDialog):
         self._sync_navigation()
         self.status.setText(t("Working…"))
         api, profiles = self.api, self.profiles
+        # One edited bookmark is checked against the stored version on its own (store.enqueue): something
+        # else changing in a browser is no reason to refuse it, or to lose what was typed.
+        editing = method == "queue" and self.pages.currentWidget() == self.editor
+        only = {c["profile"] for c in args[0]} | {self.left.currentData(), self.right.currentData()} \
+            if method == "queue" else None  # (a copy was reviewed against its source as well)
 
         def worker():
             # Do not forward exception strings to the generic worker: they may contain URLs.
             try:
-                if method == "queue" or (method == "smart" and args[-1]):
+                if method == "queue" and not editing or (method == "smart" and args[-1]):
                     fresh = {p["id"]: p for p in api.snapshot()["profiles"]}
                     for key, old in profiles.items():
+                        if only is not None and key not in only:
+                            continue
                         if key not in fresh or any(old.get(k) != fresh[key].get(k)
                                                    for k in ("root", "scope", "folders", "items", "stamps")):
                             return False, None
@@ -1956,6 +2003,11 @@ class BookmarksWindow(LibraryDialog):
                 finished(result[1])
             elif method in ("favorites", "mobile_import"):
                 finished(None)
+            elif editing:
+                self.status.setText(t("Not saved: this bookmark or folder changed in the browser. Your text is "
+                                      "still here. Copy it, then go back and open the bookmark again."))
+                self.status.show()
+                self.name.setFocus()
             else:
                 self._back()
                 self.refresh(t("Could not apply this change. Refresh and check the browser before retrying.")
@@ -2120,7 +2172,10 @@ class BookmarksWindow(LibraryDialog):
             self._compact = compact
             if self.view == "compare":
                 self.heading.setText(t("Compare") if compact else t("Compare bookmarks"))
-                self.hint.setVisible(not compact)
+                self.hint.setVisible(not compact or self._data is not None and self._smart_enabled()
+                                     and bool(self._left_over()))
+            elif self.view == "history":
+                QTimer.singleShot(0, self, self._populate)
             margins = (D.SPACE["s"],) * 4 if compact else (
                 D.SPACE["xl"], D.SPACE["l"], D.SPACE["xl"], D.SPACE["m"])
             self.pages.parentWidget().layout().setContentsMargins(*margins)

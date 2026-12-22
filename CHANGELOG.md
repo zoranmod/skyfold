@@ -11,6 +11,12 @@ All notable changes to Skyfold are listed here. The format follows [Keep a Chang
 - **Optional services.** General settings now also control iCloud Drive, Notes and Bookmarks. The panel and tray menu show enabled services only.
 
 ### Fixed
+- **iCloud Drive safety.** More checks before a move, replacement or deletion when a reply is incomplete, a file changes at the same moment or a sync is interrupted.
+- **Notes attachments.** Word, Excel, ZIP and other files attached to a note are exported. A note that keeps failing no longer downloads its attachments again on every check or holds up the index. Files of a note you lock are removed, also after it was renamed.
+- **Photo deletions.** One photo iCloud can't answer for no longer holds up the others. Your OK for a deletion is kept while Apple is busy. A restored library backup doesn't delete newer photos.
+- **Quitting** no longer leaves a hidden process behind. A failed update restores the whole previous version. A network folder that can't be reached is no longer called an overlap.
+- **Bookmarks safety.** International addresses such as `straße.de` keep their own domain. Smart Sync respects removals in browser profiles too and shows how many links it left for you. Backups keep older useful versions. A damaged bookmark database is set aside and rebuilt.
+- **Bookmark editor.** A failed Save keeps what you typed, and changes in another browser no longer stop it. Long addresses stay inside the iPhone & iPad page. Selected rows are easier to read in the Light theme.
 - **Drive folder chooser.** Reading the selection no longer keeps a closed dialog alive until a background thread collects it, which could crash Qt.
 - **Small screens and German text.** The panel keeps both deletion counts visible. Photos keeps the selection count, Notes reserves room for zoom, and Activity fits more rows. Setup, Find My and keyboard focus handle wrapped text. Search hints have stronger contrast.
 - **Bookmarks.** Compare makes room for both profiles. You can go directly from Safari Favorites or iPhone & iPad to another section, including Duplicates. Pairing explains invalid entries. The browser extension shows the chosen folder first and the full path underneath.

@@ -5,7 +5,7 @@ import json
 import secrets
 
 from . import bookmark_store as store
-from .organizer import safari_candidates, smart_additions, source_matches
+from .organizer import _remember, safari_candidates, smart_additions, source_matches
 
 
 def _release(db, owner, profile):
@@ -41,6 +41,35 @@ def _release(db, owner, profile):
         if len(result) == 5:
             break
     return result
+
+
+KEEP_VERSIONS = 10
+
+
+def _thin_versions(db, owner, key, count, now):
+    """At most ten earlier versions, chosen so that a burst of small changes can't push out the one that
+    matters: the newest three, those right before many links went away, then the first of each hour
+    (of each day, when older than a day)."""
+    rows = db.execute("SELECT rowid,created,size FROM versions WHERE owner=? AND profile=? ORDER BY rowid DESC",
+                      (owner, key)).fetchall()
+    keep = [r["rowid"] for r in rows[:3]]
+    after = count
+    drops = []
+    for r in rows:
+        if r["size"] - after >= max(5, r["size"] // 10):
+            drops.append(r["rowid"])
+        after = r["size"]
+    keep += drops[:3]
+    first = {}
+    for r in rows:  # newest to oldest: the last one written is the first of its hour or day
+        recent = now - r["created"] < 24 * 3600
+        first[(recent, r["created"] // (3600 if recent else 86400))] = r["rowid"]
+    keep += first.values()
+    keep += [r["rowid"] for r in rows]
+    chosen = list(dict.fromkeys(keep))[:KEEP_VERSIONS]
+    for r in rows:
+        if r["rowid"] not in chosen:
+            db.execute("DELETE FROM versions WHERE rowid=?", (r["rowid"],))
 
 
 def _chunk(db, owner, key, msg, previous):
@@ -94,12 +123,13 @@ def _chunk(db, owner, key, msg, previous):
         # Keep the actual previous ciphertext, never a partially assembled tree.
         db.execute("INSERT INTO versions SELECT ?,owner,id,?,?,data FROM profiles WHERE owner=? AND id=?",
                    (secrets.token_hex(16), previous["updated"], len(previous["items"]), owner, key))
-        db.execute("DELETE FROM versions WHERE rowid IN (SELECT rowid FROM versions WHERE owner=? "
-                   "AND profile=? ORDER BY rowid DESC LIMIT -1 OFFSET 10)", (owner, key))
+        _thin_versions(db, owner, key, len(data["items"]), data["updated"])
     db.execute("INSERT INTO profiles VALUES(?,?,?) ON CONFLICT(owner,id) DO UPDATE SET data=excluded.data",
                (owner, key, store.pack(data, owner)))
     if previous:
         smart_additions(db, owner, data)
+    else:
+        _remember(db, owner, data)
     if not info["pull"] or store.config.Settings.load(strict=True).paused:
         return []
     return _release(db, owner, data)
@@ -124,7 +154,9 @@ def _ack(db, owner, profile, msg):
                 store.require(not any(v["id"] == verified["id"] for v in profile["items"])
                               and verified["id"] not in profile["folders"])
                 after.update(id=verified["id"], stamp=verified["stamp"])
-            store.require(store.same(after, verified))
+            # (a browser may write the same address in another way than it was sent)
+            store.require(store.same(dict(after, url=verified["url"]), verified)
+                          and store.same_address(after["url"], verified["url"]))
             command["after"] = verified
         result = "done"
         command["confirmed_on"] = profile.get("revision")

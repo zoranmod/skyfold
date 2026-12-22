@@ -13,9 +13,10 @@ import secrets
 import sqlite3
 import time
 import zlib
+from collections import Counter
 from contextlib import contextmanager
 from functools import lru_cache
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 from . import config, native_host
 
@@ -59,6 +60,36 @@ def _escape(part, extra):
     return "".join(quote(c, safe="") if not 32 < ord(c) < 127 or c in extra else c for c in part)
 
 
+def _host(name):
+    """An international host as today's browsers send it. Python's own codec follows the 2003 rules, which
+    turn "stra\u00dfe.example" into "strasse.example": another site, possibly another owner."""
+    import idna
+
+    try:
+        return idna.encode(name, uts46=True, transitional=False).decode("ascii")
+    except idna.IDNAError:
+        if any(c in name for c in "\u00df\u1e9e\u03c2\u200c\u200d"):  # where the two rules differ
+            raise
+        return name.encode("idna").decode("ascii")  # e.g. an emoji host: a browser accepts it as well
+
+
+def _dots(path):
+    """Resolve "." and ".." as a browser does while it reads the address."""
+    if "." not in path and "%2e" not in path.lower():
+        return path
+    out = []
+    parts = path.split("/")[1:]
+    for n, part in enumerate(parts):
+        plain = part.lower().replace("%2e", ".")
+        if plain == "..":
+            del out[-1:]
+        elif plain != ".":
+            out.append(part)
+        if plain in (".", "..") and n == len(parts) - 1:
+            out.append("")
+    return "/" + "/".join(out)
+
+
 @lru_cache(maxsize=262144)
 def url_key(url):
     """The address as a browser stores it (WHATWG form), so both sides compare equal.
@@ -75,7 +106,7 @@ def url_key(url):
             return url
         host = parts.hostname or ""
         if not host.isascii():
-            host = host.encode("idna").decode("ascii")
+            host = _host(host)
         if ":" in host:
             host = f"[{host}]"
         port = parts.port
@@ -84,12 +115,18 @@ def url_key(url):
     if port is not None and port != {"http": 80, "https": 443}[scheme]:
         host += f":{port}"
     head, hash_, fragment = url.partition("#")
-    out = f"{scheme}://{host}" + _escape(parts.path or "/", '"<>`{} ')
+    out = f"{scheme}://{host}" + _escape(_dots(parts.path or "/"), '"<>`{} ')
     if "?" in head:
         out += "?" + _escape(parts.query, "\"<>' ")
     if hash_:
         out += "#" + _escape(fragment, '"<>` ')
     return out
+
+
+def same_address(a, b):
+    """The same address, written with or without percent signs by the browser that stored it."""
+    a, b = url_key(a), url_key(b)
+    return a == b or unquote(a) == unquote(b) and a.partition("?")[0].count("/") == b.partition("?")[0].count("/")
 
 
 def item(raw):
@@ -191,16 +228,50 @@ _SCHEMA = (
 )
 
 
+def _damaged(exc):
+    return (isinstance(exc, sqlite3.DatabaseError)
+            and any(m in str(exc) for m in ("not a database", "malformed")))
+
+
+def _set_aside(path):
+    """A database Windows damaged (power cut, disk error) can't be read by anyone again. It is renamed, so
+    the next call starts a new one: browsers reconnect, bookmarks themselves are not in it."""
+    for name in (path, path.with_name(path.name + "-journal")):
+        try:
+            os.replace(name, name.with_name(name.name + ".damaged"))
+        except FileNotFoundError:
+            pass
+        except OSError:
+            return  # in use by another process: tried again by the next call
+
+
+def _open(path, write):
+    db = sqlite3.connect(path, timeout=5, isolation_level=None)
+    try:
+        db.row_factory = sqlite3.Row
+        db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+        db.execute("SELECT 1 FROM sqlite_master").fetchone()
+    except BaseException:
+        db.close()
+        raise
+    return db
+
+
 @contextmanager
 def transaction(owner, *, write=True):
     if active_owner() != owner:
         raise PermissionError
     path = location()
     path.parent.mkdir(exist_ok=True, parents=True)
-    db = sqlite3.connect(path, timeout=5, isolation_level=None)
-    db.row_factory = sqlite3.Row
     try:
-        db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+        db = _open(path, write)
+    except sqlite3.DatabaseError as exc:
+        if not _damaged(exc):
+            raise
+        _set_aside(path)
+        db = _open(path, write)
+    broken = False
+    try:
         if not db.execute("SELECT 1 FROM sqlite_master WHERE name='versions'").fetchone():
             for ddl in _SCHEMA:
                 db.execute(ddl)
@@ -214,8 +285,13 @@ def transaction(owner, *, write=True):
                        "WHERE owner=? AND status IN ('queued','sent')) ORDER BY rowid DESC LIMIT -1 OFFSET ?)",
                        (owner, owner, MAX_HISTORY))
         db.commit()
+    except sqlite3.DatabaseError as exc:
+        broken = _damaged(exc)
+        raise
     finally:
         db.close()  # rollback on any failure
+        if broken:
+            _set_aside(path)
 
 
 def retire():
@@ -229,8 +305,17 @@ def retire():
     except OSError:
         # The retired epoch already prevents an old pairing from sending.
         pass
+    for name in (path, path.with_name(path.name + "-journal")):
+        name.with_name(name.name + ".damaged").unlink(missing_ok=True)
     if not path.is_file():
         return
+    try:
+        _open(path, False).close()
+    except sqlite3.DatabaseError as exc:
+        if _damaged(exc):  # nothing in it can be cleared any more: the file itself goes
+            path.with_name(path.name + "-journal").unlink(missing_ok=True)
+            path.unlink()
+            return
     db = sqlite3.connect(path, timeout=2)
     try:
         with db:
@@ -300,7 +385,9 @@ def valid_action(command, data, lookup):
         if after["folder"] not in data["folders"]:
             return False
         if command.get("restore"):
-            if _siblings(data, after) != command["copies"]:
+            # Never more copies than there were. (Fewer: another copy was deleted as well, and its own
+            # Undo may have brought it back under a new id.)
+            if len(_siblings(data, after)) > len(command["copies"]):
                 return False
         elif (not before or url_key(before["url"]) != url_key(after["url"])) and url_key(after["url"]) in urls:
             return False
@@ -322,7 +409,7 @@ def enqueue(db, owner, key, requests, *, source="", inverse=""):
     reserved = pending(db, owner, key)
     require(0 < len(requests) <= MAX_PENDING - len(reserved))
     touched = {a["before"]["id"] for a in reserved if a["before"]}
-    additions = {url_key(a["after"]["url"]) for a in reserved if a["after"]}
+    additions = Counter(url_key(a["after"]["url"]) for a in reserved if a["after"])
     for request in requests:
         kind = request["kind"]
         require(kind in ("add", "update", "delete"))
@@ -340,8 +427,9 @@ def enqueue(db, owner, key, requests, *, source="", inverse=""):
                          stamp=before["stamp"] if before else "",
                          index=before["index"] if before else after["index"] if restore else -1)
             if not before or url_key(before["url"]) != url_key(address):
-                require(url_key(address) not in additions)
-                additions.add(url_key(address))
+                room = len(request["copies"]) - len(_siblings(data, after)) if restore else 0
+                require(additions[url_key(address)] <= max(0, room))
+                additions[url_key(address)] += 1
         positions = {v["folder"]: data["stamps"].get(v["folder"]) for v in (before, after) if v}
         command = dict(kind=kind, before=before, after=after, parents=positions)
         if source == "safari":

@@ -307,8 +307,9 @@ def test_backups_bounded_filter_recreated_and_moved_items(org):
     for i in range(14):
         b.sync([link(title=str(i))])
     assert len(org.snapshot()["versions"]) == 10
+    assert org.missing(versions[0]["token"])  # the first version of the hour stays available
     with pytest.raises(store.Stale):
-        org.missing(versions[0]["token"])
+        org.missing("0" * 32)
 
 
 def test_unchanged_snapshots_do_not_age_out_backups(org):

@@ -51,13 +51,13 @@ def _receipt(owner):
 
 def _status(owner, receipt):
     root, drive = sender._drive(owner)
-    store.require(receipt["drive"] == drive)
+    moved = receipt["drive"] != drive  # another Drive folder since: the file there isn't ours to judge
     filename = receipt["file"]
     store.require(re.fullmatch(r"Skyfold-[a-f0-9]{12}\.html", filename))
     try:
         contents = sender._read(root / filename, 128 * 1024)
-        present = contents is not None
-        foreign = present and hashlib.sha256(contents).hexdigest() != receipt["digest"]
+        present = contents is not None or moved
+        foreign = moved or present and hashlib.sha256(contents).hexdigest() != receipt["digest"]
     except (ValueError, OSError):
         # Never advise importing or removing an unrecognized or inaccessible file.
         present, foreign = True, True
@@ -68,7 +68,7 @@ def _status(owner, receipt):
         if len(matches) > 1:
             observed = "duplicate"
         elif matches:
-            observed = "match" if matches[0]["title"] == receipt["title"] else "different"
+            observed = "match" if matches[0]["title"].strip() == receipt["title"].strip() else "different"
     store.require(store.active_owner() == owner)
     return dict(receipt, present=present, observed="foreign" if foreign else observed, state="pending")
 
