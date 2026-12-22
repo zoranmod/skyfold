@@ -34,6 +34,7 @@ MEHR
 • Safari-Lesezeichen als Lesezeichen-Datei, die Firefox, Chrome und Edge importieren, immer aktuell.
 • „Wo ist?“: deine Geräte mit Akkustand und „Zuletzt gesehen“, und Ton abspielen.
 • Dein Speicherplatz auf einen Blick im Infobereich.
+• Probleme verständlich erklärt: warum etwas wahrscheinlich nicht geklappt hat und ob du etwas tun musst.
 • Aktivität auf einen Blick: jede Synchronisierung zusammen im Infobereich, und die letzten 90 Tage in einem Fenster mit den Zahlen.
 • Designs Hell, Dunkel, OLED, Stealth und OLED Stealth, im Stil von Windows 11. Auf Deutsch oder Englisch.
 
@@ -72,6 +73,20 @@ Deine iCloud-Fotos, dein iCloud Drive und deine Apple Notizen in echten Ordnern 
 12. Designs Hell, Dunkel, OLED und Stealth im Stil von Windows 11
 13. Aktivitätsfenster: was in den letzten 90 Tagen synchronisiert wurde, mit Zahlen
 14. Auf Deutsch oder Englisch
+15. Probleme verständlich erklärt, mit dem, was du tun kannst
+
+## Neuigkeiten in dieser Version (max 1,500 characters; 1.6.0)
+
+Sicherere Synchronisierung und klarere Erklärungen.
+
+• Wichtig für Drive: Ein Ordner, bei dem nur Groß- und Kleinschreibung geändert wurde (docs zu Docs), gilt nicht mehr als gelöscht.
+• Probleme werden erklärt: Klicke im Infobereich darauf und sieh, warum es wahrscheinlich passiert ist und was du tun kannst.
+• Ist der Server ausgelastet, wird das Löschen eines Fotos still wiederholt, statt einen Fehler zu zeigen.
+• Word-, Excel-, ZIP- und andere Anhänge von Notizen werden gespeichert.
+• Vor dem Hochladen von Fotos fragt Skyfold nach und nennt den Ordner.
+• Drive, Notizen und Lesezeichen lassen sich unter Einstellungen > Allgemein ein- und ausschalten.
+• Alles passt auf kleine Bildschirme, auch bei 150 % und 200 %, und auf Deutsch.
+• Ruhigere Einstellungen und Designs, die über jedem Hintergrundbild gleich aussehen.
 
 ## Keywords (up to 7)
 

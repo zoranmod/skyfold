@@ -4,6 +4,8 @@ All notable changes to Skyfold are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-22
+
 ### Added
 - **iPhone & iPad (experimental).** Review one new Edge or Chrome link and save an HTML file to iCloud Drive. Import it once in Safari, then check both devices. This requires full Drive sync. The file is unencrypted. See [instructions and limitations](docs/favorites.md#iphone-and-ipad).
 - **Safari Favorites (experimental).** An optional encrypted handoff of the Edge or Chrome bookmarks bar to a separate [Mac companion](docs/favorites.md). Compare ordered Favorites and assist with one new link at a time. Safari changes still require an action on the Mac.
@@ -17,17 +19,13 @@ All notable changes to Skyfold are listed here. The format follows [Keep a Chang
 - **Notes attachments.** Word, Excel, ZIP and other files attached to a note are exported. A note that keeps failing no longer downloads its attachments again on every check or holds up the index. Files of a note you lock are removed, also after it was renamed.
 - **Photo deletions.** One photo iCloud can't answer for no longer holds up the others. Your OK for a deletion is kept while Apple is busy. A restored library backup doesn't delete newer photos.
 - **Quitting** no longer leaves a hidden process behind. A failed update restores the whole previous version. A network folder that can't be reached is no longer called an overlap.
-- **Bookmarks safety.** International addresses such as `straße.de` keep their own domain. Smart Sync respects removals in browser profiles too and shows how many links it left for you. Backups keep older useful versions. A damaged bookmark database is set aside and rebuilt.
 - **A restored copy of your Photos or Drive folder** starts afresh. Files the copy lacks are downloaded again, and nothing newer in iCloud is deleted or replaced.
 - **Shared Drive folders.** A file moved into a download-only share stays in your iCloud Drive. Temporary files of an interrupted replacement are removed.
 - **Notes pictures.** A disturbance right after a note's page was replaced no longer removes the note's pictures on this PC.
 - **Updates** restore the old version as a whole or not at all, wait for a file that is briefly in use, and start from folders with brackets in the name.
-- **Smart Sync** counts links that never reached the other browser, and uses the name you gave a bookmark right after adding it.
 - **Clearer warnings.** Signing out says that bookmark history and backups are deleted. When the saved choice of Drive folders is damaged, Skyfold says that Drive is off and why.
-- **Bookmark editor.** A failed Save keeps what you typed, and changes in another browser no longer stop it. Long addresses stay inside the iPhone & iPad page. Selected rows are easier to read in the Light theme.
 - **Drive folder chooser.** Reading the selection no longer keeps a closed dialog alive until a background thread collects it, which could crash Qt.
 - **Small screens and German text.** The panel keeps both deletion counts visible. Photos keeps the selection count, Notes reserves room for zoom, and Activity fits more rows. Setup, Find My and keyboard focus handle wrapped text. Search hints have stronger contrast.
-- **Bookmarks.** Compare makes room for both profiles. You can go directly from Safari Favorites or iPhone & iPad to another section, including Duplicates. Pairing explains invalid entries. The browser extension shows the chosen folder first and the full path underneath.
 - **Icons.** Skyfold draws its own 28-pixel icon at 175% scaling for sharper arrows and status indicators.
 - **A busy iCloud no longer shows as a failed photo deletion.** When Apple's server is busy (503, 429) or the connection drops, Skyfold tries again at once and once more at the next sync. A red line appears only when it still fails then, and a deletion iCloud did but didn't confirm is not reported as a failure.
 - **Tray panel on small screens.** At 1366×768 with 150 % or 200 % scaling, the Photos, iCloud Drive and Notes rows drew over one another. The panel now scrolls above its buttons. The tray menu keeps Quit in sight on the smallest screens.

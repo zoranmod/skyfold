@@ -455,7 +455,7 @@ def update_window() -> None:
     # the release notes as the update window will show them (the app strips the download part)
     notes = (Path(__file__).resolve().parent / "docs" / f"release-notes-{VERSION}.md").read_text(encoding="utf-8")
     rel = Release(VERSION, notes, f"https://github.com/zoranmod/skyfold/releases/tag/v{VERSION}", "", "")
-    have, dialogs.VERSION = dialogs.VERSION, "1.4.1"  # (the version before it, as a user would see it)
+    have, dialogs.VERSION = dialogs.VERSION, "1.5.1"  # (the version before it, as a user would see it)
     try:
         save(dialogs.UpdateDialog(rel, True, c), "update.png")
     finally:
@@ -522,6 +522,43 @@ def activity_window() -> None:
     save(d, "activity.png")
 
 
+def bookmarks_window() -> None:
+    """The Bookmarks window (preview): Safari compared with a folder in Edge, all made up."""
+    import time
+
+    from skyfold.ui.bookmarks_window import BookmarksWindow
+
+    c = use("dark")
+    stamp = int(NOW.timestamp())
+
+    def profile(key, browser, label, scope, rows):
+        items = [dict(id=f"{key}{i}", title=title, url=f"https://{site}/", folder="root", index=i,
+                      changed=stamp - 86400 * (i + 1), stamp="one") for i, (title, site) in enumerate(rows)]
+        return dict(id=key, browser=browser, label=label, scope=scope, updated=stamp - 180, root="root",
+                    folders={"root": scope}, items=items)
+
+    both = [("Weekend hikes", "hikes.example.com"), ("Bread for beginners", "bread.example.org"),
+            ("Piano practice", "piano.example.net")]
+    data = dict(profiles=[
+        profile("safari", "Safari", "iCloud", "Safari", both + [
+            ("Train timetable", "trains.example.com"), ("Garden in spring", "garden.example.org"),
+            ("Camera guide", "camera.example.net"), ("City library", "library.example.com")]),
+        profile("edge", "Edge", "Personal", "From Safari", both + [
+            ("Desk lamp ideas", "lamps.example.com"), ("Board games", "games.example.org")])],
+        history=[], smart=[["safari", "edge"]])
+
+    class MadeUp:
+        def snapshot(self):
+            return data
+
+    w = BookmarksWindow(organizer=MadeUp(), palette=c)
+    w.resize(1180, 752)
+    end = time.monotonic() + 3  # (the profiles are read in the background)
+    while time.monotonic() < end:
+        app.processEvents()
+    save(w, "bookmarks-window.png")
+
+
 SHOTS = [("flyout-light", lambda: flyout("light")), ("flyout-dark", lambda: flyout("dark")),
          ("tray-menu-light", lambda: tray_menu("light")), ("tray-menu-dark", lambda: tray_menu("dark")),
          ("photos-window", lambda: photos_window("dark", "photos-window.png")),
@@ -531,7 +568,7 @@ SHOTS = [("flyout-light", lambda: flyout("light")), ("flyout-dark", lambda: flyo
          ("settings-drive", lambda: settings_page(2, "settings-drive.png")),
          ("settings-bookmarks", lambda: settings_page(4, "settings-bookmarks.png")),
          ("drive-folders", drive_folders), ("delete-confirm", delete_confirm), ("find-my", find_my),
-         ("update", update_window), ("activity", activity_window)]
+         ("update", update_window), ("activity", activity_window), ("bookmarks-window", bookmarks_window)]
 ONLY = [x.strip() for x in os.environ.get("SKYFOLD_SHOT_ONLY", "").split(",") if x.strip()]
 for shot, render in SHOTS:
     if not ONLY or any(shot.startswith(x) for x in ONLY):

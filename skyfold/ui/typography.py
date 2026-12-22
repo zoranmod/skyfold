@@ -1,6 +1,6 @@
 """Load the two UI faces locally for this Qt process, before creating windows."""
 
-from PySide6.QtGui import QFontDatabase
+from PySide6.QtGui import QFont, QFontDatabase, QTextCharFormat, QTextCursor
 
 from . import tokens as D
 
@@ -24,3 +24,24 @@ def install(app) -> bool:
     app.setFont(font)
     app.setProperty("skyfoldFontsReady", True)
     return True
+
+
+def semibold(document) -> None:
+    """Bold text in a rich document uses the SemiBold face. Qt would smear it to make a heavier one."""
+    spans = []
+    block = document.begin()
+    while block.isValid():
+        it = block.begin()
+        while not it.atEnd():
+            piece = it.fragment()
+            if piece.charFormat().fontWeight() > QFont.Weight.DemiBold:
+                spans.append((piece.position(), piece.length()))
+            it += 1
+        block = block.next()
+    lighter = QTextCharFormat()
+    lighter.setFontWeight(QFont.Weight.DemiBold)
+    cursor = QTextCursor(document)
+    for start, length in spans:
+        cursor.setPosition(start)
+        cursor.setPosition(start + length, QTextCursor.MoveMode.KeepAnchor)
+        cursor.mergeCharFormat(lighter)

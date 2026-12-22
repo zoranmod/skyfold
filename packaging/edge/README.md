@@ -29,7 +29,8 @@ The extension checks the copy on this PC every 30 minutes, when Edge starts and 
 How it works
 • The free, open-source Skyfold app for Windows reads your Safari bookmarks from your own iCloud account (read-only).
 • This extension gets them from Skyfold on your PC through the browser's native messaging. It never connects to the internet.
-• It manages only the "Safari Bookmarks" folder it creates.
+• By default it manages only the "Safari Bookmarks" folder it creates.
+• Optional: choose "Manage a folder in Skyfold" and connect one of your own folders. In Skyfold's Bookmarks window you can then compare it with Safari, review additions, edits and deletions, and undo them. The automatic Safari copy is paused while a folder is connected.
 
 Requirements
 • The portable version of Skyfold for Windows from https://github.com/zoranmod/skyfold. The Microsoft Store edition supports HTML import instead.
@@ -49,10 +50,10 @@ Good to know
 This extension needs the companion desktop app Skyfold (open source, https://github.com/zoranmod/skyfold), which registers the native messaging host "com.skyfold.bookmarks" for this extension. Without it, the popup explains that Skyfold isn't set up and nothing else happens; the extension makes no network requests at all.
 
 Permissions:
-- bookmarks: to create and update its own "Safari Bookmarks" folder (only that folder is changed).
+- bookmarks: to create and update its own "Safari Bookmarks" folder. If the user connects a folder in the popup, also to read that folder and make the changes the user reviewed or enabled in Skyfold. Nothing outside the chosen folders is changed.
 - nativeMessaging: to receive the bookmarks from the Skyfold app on the same PC.
-- storage: to remember its folder ID, a fingerprint of the last copy, the count, timestamps and status.
-- alarms: to refresh every 30 minutes.
+- storage: to remember its folder ID, a fingerprint of the last copy, the count, timestamps and status, and for a connected folder its ID, the profile's name and a random profile ID.
+- alarms: to refresh every 30 minutes, and to check a connected folder about once a minute.
 
 To check the setup message without an Apple account, use a fresh Edge profile on a test PC without the native host. Choose "Update now". The extension should explain that Skyfold needs setting up. It should create no folder.
 

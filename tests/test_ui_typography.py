@@ -44,3 +44,20 @@ def test_registration_failure_removes_only_its_own_partial_family(qapp, monkeypa
     assert not typography.install(QObject())
     assert removed == [42]
     assert tokens.FONT["text"][1] == "Segoe UI Variable Text"
+
+
+def test_bold_words_in_release_notes_use_the_semibold_face(qapp):  # noqa: F811
+    from PySide6.QtGui import QTextDocument
+
+    doc = QTextDocument()
+    doc.setMarkdown("**Skyfold.** Plain and **bold** words\n\n- **Item.** More")
+    typography.semibold(doc)
+    seen = {}
+    block = doc.begin()
+    while block.isValid():
+        it = block.begin()
+        while not it.atEnd():
+            seen[it.fragment().text().strip()] = it.fragment().charFormat().fontWeight()
+            it += 1
+        block = block.next()
+    assert seen["Skyfold."] == seen["bold"] == seen["Item."] == 600 and seen["words"] <= 400

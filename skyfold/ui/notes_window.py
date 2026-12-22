@@ -1735,6 +1735,7 @@ class NotesWindow(LibraryDialog):
                 f"pre,code{{background-color:{_rgba(k['layer2'])};font-family:{D.stack('mono')}}}"
                 f"table{{border:none}}"
                 f"td,th{{font-size:{pt(D.PX['label'])};color:{c['text']};text-align:left}}"
+                f"b,strong{{font-weight:600}}"  # (Inter's bold here is SemiBold: 700 would be smeared)
                 f"th{{background-color:{HEAD_MARK};font-weight:600}}"
                 f"blockquote{{color:{text3}}} .sf-file{{color:{text3}}}"
                 f".sf-box{{font-family:{D.stack('symbol')};font-size:large;color:{text3}}}"

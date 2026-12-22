@@ -50,7 +50,7 @@ from ..safelog import brief, describe
 from .icons import app_icon, draw_logo, glyph
 from .panel_parts import SoftCard
 from .safe_text import plain_tip
-from . import tokens
+from . import tokens, typography
 from .tokens import TOKENS
 from .window_chrome import TITLE_HEIGHT, OwnTitleBar
 
@@ -214,6 +214,7 @@ class _ReleaseNotes(QTextBrowser):
             c1.mergeCharFormat(cf)
             first = False
             block = block.next()
+        typography.semibold(doc)
         # links in the accent (their own colour, whatever the theme)
         block = doc.begin()
         while block.isValid():

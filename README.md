@@ -75,6 +75,9 @@
   <img src="docs/screenshots/update.png" width="430" alt="A new version: what's new, and Update now">
 </p>
 <p>
+  <img src="docs/screenshots/bookmarks-window.png" width="880" alt="The Bookmarks window (preview): Safari compared with a folder in Edge, with (made-up) bookmarks that only one of them has">
+</p>
+<p>
   <img src="docs/screenshots/activity.png" width="600" alt="The Activity window: downloaded, uploaded and deleted files and problems for the last 7 days, and the changes by day, each sync pass on a card of its own">
 </p>
 
@@ -99,7 +102,7 @@
 
 ### Organize browser bookmarks (preview)
 
-This preview needs the extension from this branch (1.1.0) and the matching portable app. An earlier store extension only supports the Safari copy. For now use a separate test profile. The organizer has been tested with synthetic data in Edge, Chromium and Firefox. Chrome, Brave, Vivaldi, Opera and Opera GX are selectable but still need individual release checks. The Microsoft Store app cannot connect to the extension.
+This needs the portable Skyfold 1.6.0 or newer and version 1.1.0 or newer of the extension. Edge Add-ons gets that version separately, so your browser may still have 1.0.0 for a while. The older extension keeps refreshing the Safari copy and can't connect a folder. Try the organizer on a separate folder first and keep a backup of your bookmarks. It has been tested with synthetic data in Edge, Chromium and Firefox. Chrome, Brave, Vivaldi, Opera and Opera GX are selectable but still need individual release checks. The Microsoft Store app cannot connect to the extension.
 
 1. Turn on **Bookmarks** in **Settings → General**. You can also toggle Notes and iCloud Drive here. Disabled services disappear from the panel and tray menu.
 2. In the extension choose **Manage a folder in Skyfold**. Name this profile and choose one folder, or explicitly confirm **All personal folders** if offered. Repeat for each profile. The organizer pauses the Safari mirror in that profile. The mirror folder, managed items and non-HTTP(S) links are excluded.
@@ -126,7 +129,7 @@ Apple's app works for many people. Skyfold is for when it doesn't suit you:
 | Photos layout | One folder, by year, or by year/month; albums as hard-linked folders | Apple's layout |
 | New photos from the PC | Optional: photos and videos you add to the folder go to iCloud Photos | Yes |
 | Apple Notes | Read and searched in Skyfold, and saved as web pages | Not available |
-| Safari bookmarks | One-way HTML export or automatic refresh in Edge | Two-way with [iCloud Bookmarks](https://support.apple.com/guide/icloud-windows/bookmarks-icw4a50de3c3/icloud) |
+| Safari bookmarks | One-way: HTML export, automatic refresh in Edge, or copied to a browser folder with Smart Sync (preview) | Two-way with [iCloud Bookmarks](https://support.apple.com/guide/icloud-windows/bookmarks-icw4a50de3c3/icloud) |
 | Install | Microsoft Store app, or a portable zip with no installer | Microsoft Store app |
 | Source | Open source (GPLv3) | Closed source |
 
@@ -213,7 +216,7 @@ To uninstall the portable version, turn off *Start with Windows* and *Safari boo
 - **Notes are read-only on the PC.** Edit them on your iPhone, iPad or Mac. Skyfold lists locked notes by title. When it sees that a note has become locked, it tries to remove its own unchanged page and attachments directly, bypassing the Recycle Bin. If a file is busy, removal can take another pass. Check the Recycle Bin for modified pages and review any manual copies and backups separately.
 - **Folders others share with you** are download-only by default. In *Settings → iCloud Drive → Shared with you* you can opt into sending changes. Deleting a file there deletes it for everyone. You cannot restore it from your Recently Deleted. Removing the top-level shared folder on this PC downloads it again.
 - **A file you shared individually** becomes a new document when you edit it on the PC. Other people may lose access and need a new invitation. Edit these files on an Apple device or share the folder instead.
-- **Safari bookmarks go one way** from Safari to an HTML file or the Edge extension. There is no write-back from your browser. See [how to refresh bookmarks](#safari-bookmarks-in-chrome-edge-and-firefox).
+- **Safari bookmarks go one way** from Safari to an HTML file or your browser. There is no write-back from your browser. See [how to refresh bookmarks](#safari-bookmarks-in-chrome-edge-and-firefox).
 - **Advanced Data Protection:** Skyfold needs *Access iCloud Data on the Web* to be on. Without it, Apple doesn't let Skyfold read your data.
 - **Messages, calls, contacts, calendars, passwords and Lost Mode** aren't included. For lost devices, use iCloud.com.
 - Skyfold uses the same web services as iCloud.com. If Apple changes them, something may stop working until Skyfold is updated.
