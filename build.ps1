@@ -72,6 +72,12 @@ try {
     $env:PATH = $savedPath
 }
 
+# PyInstaller only warns in its debug log when it leaves the Qt plug-ins out (e.g. when Windows shows
+# this Python environment under a redirected AppData folder). Such a package can't open a window.
+if (-not (Test-Path -LiteralPath (Join-Path $stage "Skyfold\_internal\PySide6\plugins\platforms\qwindows.dll"))) {
+    throw "The Qt window plug-in is missing from the package. The previous build is unchanged."
+}
+
 # Trim what the app never loads (checked against the DLLs a running Skyfold has loaded).
 $in = Join-Path $stage "Skyfold\_internal"
 $drop = @(
