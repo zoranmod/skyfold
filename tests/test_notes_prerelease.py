@@ -1,6 +1,9 @@
 """Notes: findings of the pre-release review (failing exports, file attachments, private leftovers)."""
 import base64
 import gzip
+import os
+import re
+import sqlite3
 import uuid
 from pathlib import Path
 from types import SimpleNamespace as NS
@@ -193,3 +196,86 @@ def test_the_index_follows_the_theme_while_one_note_keeps_failing(env):  # noqa:
     s.theme = "dark"
     s.run()
     assert s.state.get("index_theme") == "dark"
+
+
+def _pictures(fake, blob=b"pic"):
+    def export(nid, out, name, folder):
+        (folder / nid).mkdir(parents=True, exist_ok=True)
+        f = folder / nid / f"icloud-asset-{uuid.uuid4().hex}.jpg"
+        f.write_bytes(blob)
+        rel = os.path.relpath(f, out).replace("\\", "/")
+        (out / name).write_text(f'<html><img src="{rel}">{fake.body[nid]}</html>', encoding="utf-8")
+        fake.exports += 1
+
+    fake.export = export
+
+
+def _missing(page):
+    return [r for r in re.findall(r'src="([^"]+)"', page.read_text(encoding="utf-8")) if not (page.parent / r).exists()]
+
+
+@pytest.mark.parametrize("how", ["busy", "locked database"])
+def test_a_published_page_keeps_its_pictures_when_something_after_it_fails(env, monkeypatch, how):  # noqa: F811
+    s, r, root, _ = env
+    _pictures(r)
+    r.put("n1", "Trip")
+    s.run()
+    page = root / "Notes/Trip.html"
+    r.put("n1", "Trip", body="edited")
+    with monkeypatch.context() as m:
+        if how == "busy":
+            def busy(_p):
+                raise PermissionError(13, "in use")
+
+            m.setattr(ne, "_unlink_even_read_only", busy)
+        else:
+            real = s._disown
+
+            def locked(p):
+                if "tmp-note-old" in p.name:
+                    raise sqlite3.OperationalError("database is locked")
+                return real(p)
+
+            m.setattr(s, "_disown", locked)
+        try:
+            s.run()
+        except sqlite3.Error:
+            pass
+    assert not _missing(page)
+    for _ in range(3):
+        s.run()
+    s.run(full=True)
+    assert "edited" in page.read_text(encoding="utf-8") and not _missing(page)
+    assert not list(root.rglob("*tmp-note-old*")) and not s.state.items("exporting:")
+
+
+def test_a_file_saved_beside_the_pictures_is_never_taken_for_an_export(env):  # noqa: F811
+    s, r, root, _ = env
+    _pictures(r)
+    r.put("n1", "Trip")
+    s.run()
+    mine, good = root / "_assets/n1/mine.pdf", r.export
+
+    def fails(*_a):
+        mine.write_bytes(b"only copy")
+        raise ne.SyncError("x")
+
+    r.export = fails
+    r.put("n1", "Trip", body="2")
+    s.run()
+    r.export = good
+    r.put("n1", "Trip", locked=True)
+    s.run()
+    assert mine.exists() and not list(root.rglob("icloud-asset-*"))
+
+
+def test_locking_also_removes_downloads_an_earlier_version_left(env):  # noqa: F811
+    s, r, root, _ = env
+    _pictures(r)
+    r.put("n1", "Trip")
+    s.run()
+    left = root / "_assets/n1" / f"icloud-asset-{uuid.uuid4().hex}.jpg"
+    left.write_bytes(b"secret")
+    r.put("n1", "Trip", locked=True)
+    s.run()
+    assert not left.exists()

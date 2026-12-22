@@ -255,10 +255,17 @@ class DriveState:
             yield
 
 
+def _look(lo: Local) -> list:
+    """How a file on this PC looks from outside: its size and time."""
+    return [lo.size, round(lo.mtime, 2)]
+
+
 SKIPPED_REMOTE = "skipped_remote"  # iCloud items the PC never shows (JSON list of paths)
 PENDING_QUESTIONS = "pending_deletion_questions"
 SHARED_KEPT = "shared_kept"  # paths in download-only shares that stay on this PC only
 RECEIPT = "receipt:"  # receipt:<path> = version tag iCloud named when it confirmed an upload
+UPLOAD_TEMP = "upload_temp:"  # upload_temp:<document id> = [temporary name, final path]
+
 PENDING_MOVE = "move_pending"  # renames/moves in iCloud started and not known to be settled, by item id
 
 
@@ -588,6 +595,14 @@ class DriveSyncer:
             raise SyncError(t("This Drive folder belongs to another Apple ID. Choose a new, empty folder for "
                               "iCloud Drive in Settings."))
 
+    def _marker_id(self) -> str | None:
+        """Which file on which disk the folder's marker is; None when there is none or it can't tell."""
+        try:
+            st = os.lstat(self.root / MARKER)
+        except OSError:
+            return None
+        return f"{st.st_dev}:{st.st_ino}" if st.st_ino else None
+
     def _refuse_unowned_folder(self) -> None:
         """A folder this database never synced: refuse it if its marker says it belongs to someone else,
         or if it has an old marker that can't tell whose it is."""
@@ -821,9 +836,15 @@ class DriveSyncer:
                     cached_root = None
             if not cached_root or os.path.normcase(os.path.abspath(cached_root)) != root_id:
                 synced_root = "?"  # can't show it was this folder: start afresh (a marked folder is then refused)
-        if synced_root is not None and synced_root != root_id:
-            self._refuse_unowned_folder()  # nothing is forgotten when the new folder can't be used anyway
-            log.info("Drive: another folder than the one this database synced; starting afresh")
+        # The same path can hold another copy of the folder (a backup put back, a disk clone). What that copy
+        # lacks was not deleted by anyone, and what is older in it was not edited.
+        seen, before = self._marker_id(), self.state.get_meta("root_file")
+        other_copy = bool(seen and before and seen != before)
+        if synced_root is not None and (synced_root != root_id or other_copy):
+            if synced_root != root_id or self.account:
+                self._refuse_unowned_folder()  # nothing is forgotten when the new folder can't be used anyway
+            log.info("Drive: another %s than the one this database synced; starting afresh",
+                     "copy of the folder" if other_copy else "folder")
             self.state.reset()  # what it remembers is about the other folder
             self.cache = {}
         self.state.set_meta("root", root_id)
@@ -837,12 +858,15 @@ class DriveSyncer:
             self.remote.unread = set()
         try:
             self.remote.should_stop = self._stopped  # a long listing stops at the next batch on Stop
+            self.remote.note_temp = self._note_temp
         except AttributeError:
             pass
         res = DriveResult()
         base = self.state.all()  # (after the folder check above)
         everything_known = dict(base)  # before a quick pass narrows `base` to a few folders
         self._check_root(bool(base))
+        if (seen := self._marker_id()) != self.state.get_meta("root_file") and seen:
+            self.state.set_meta("root_file", seen)
 
         pending = self.state.get_meta(PENDING_MOVE)
         choice = DriveSelection(self.folders)
@@ -894,6 +918,8 @@ class DriveSyncer:
         # otherwise a downloaded "x.tmp" would look deleted on the PC and be trashed in iCloud.
         self._unsynced_remote = sorted({p for p in remote if _ignored_path(p)}
                                        | self._skipped_remote(scope, remote))  # never deleted with a folder
+        if scope is None:
+            self._clean_upload_temps(remote, local, set(getattr(self.remote, "incomplete", set()) or ()))
         remote = {p: r for p, r in remote.items() if not _ignored_path(p)}
         base = {p: b for p, b in base.items() if not _ignored_path(p)}
         renamed_choices: set[str] = set()
@@ -1245,9 +1271,11 @@ class DriveSyncer:
                     self.state.drop_one(old)
                     res.followup = True
             to_cloud = [p for p in to_cloud if p not in held]
-        if self._kept_now is not None and self._kept_now != self._shared_kept():
+        if self._kept_now is not None:
             # Only now: until here such a file could still be one just moved into the share.
-            self.state.set_meta(SHARED_KEPT, json.dumps(sorted(self._kept_now)) if self._kept_now else None)
+            kept = self._kept_record(local)
+            if kept != self._kept_signatures():
+                self.state.set_meta(SHARED_KEPT, json.dumps(kept) if kept else None)
         if scope is None:
             # Persist only the obligation to ask, never an answer or an item version. Re-read
             # both sides after a restart before showing the current question to the user.
@@ -1368,13 +1396,34 @@ class DriveSyncer:
                     out[p.lower()] = None  # several spellings in iCloud: never guess
         return out
 
+    def _kept_record(self, local: dict[str, Local]) -> dict[str, list | None]:
+        """The files and folders of this pass that stay on this PC only, each file with its size and time.
+        One that may be a synced file just moved there (its original is missing) isn't settled yet."""
+        old = self._kept_signatures()
+        sig = {p: _look(local[p]) if p in local and not local[p].is_dir else old.get(p) for p in self._kept_now}
+        changed = {tuple(v) for p, v in sig.items() if v and old.get(p) != v}
+        gone = set()
+        if changed:
+            for p, b in self.state.all().items():
+                look = (b.lsize, round(b.lmtime or 0, 2))
+                if not b.is_dir and look in changed and look not in gone and known_missing(self._abs(p)):
+                    gone.add(look)
+        fresh = {p for p, v in sig.items() if v and tuple(v) in gone}
+        return {p: v for p, v in sorted(sig.items())
+                if p not in fresh and not any(f.startswith(p + "/") for f in fresh)}
+
+    def _kept_signatures(self) -> dict[str, list | None]:
+        try:
+            found = json.loads(self.state.get_meta(SHARED_KEPT) or "{}")
+        except ValueError:
+            return {}
+        if isinstance(found, list):  # (a test version kept the paths only)
+            return {p: None for p in found if isinstance(p, str)}
+        return found if isinstance(found, dict) else {}
+
     def _shared_kept(self) -> set[str]:
         """Files and folders already known to stay on this PC only, in a download-only share."""
-        try:
-            found = json.loads(self.state.get_meta(SHARED_KEPT) or "[]")
-        except ValueError:
-            return set()
-        return {p for p in found if isinstance(p, str)} if isinstance(found, list) else set()
+        return set(self._kept_signatures())
 
     def _keep_shared_on_pc(self, remote: dict[str, DriveItem], base: dict[str, Base], uploads: list[str],
                            mkdir_remote: list[str], to_cloud: list[str], res: DriveResult) -> None:
@@ -1775,7 +1824,8 @@ class DriveSyncer:
         or same size: it may be edited, in use or without a stored fingerprint). A deletion there is
         final for everyone, so it waits until those files are in iCloud."""
         tops = {p for p in to_cloud if self._in_share(p, remote)}
-        new = [p for p in uploads if p not in base and p not in remote and p in local]
+        # also files not sent in this pass (just edited, or in a folder iCloud listed only partly)
+        new = [p for p, lo in local.items() if not lo.is_dir and p not in base and p not in remote]
         if not tops or not new:
             return {}
         by_name: dict[str, set[str]] = {}
@@ -1800,7 +1850,9 @@ class DriveSyncer:
         copies: dict[str, str] = {}
         # A copy that has long stayed on this PC in a download-only share is not where a file deleted
         # now went: pairing them would undo that deletion on every pass.
-        settled = set() if self.shared_changes else {p for p in self._shared_kept() if self._in_share(p, remote)}
+        settled = set() if self.shared_changes else {
+            p for p, v in self._kept_signatures().items() if self._in_share(p, remote)
+            and (not v or (p in local and _look(local[p]) == v))}
 
         def under(paths, top):
             return [p for p in paths if p.startswith(top + "/")]
@@ -1813,6 +1865,17 @@ class DriveSyncer:
 
         def drop_under(lst, top, key=lambda x: x):
             lst[:] = [x for x in lst if not (key(x) == top or key(x).startswith(top + "/"))]
+
+        # A file that went missing here, while an untracked one with its size and time lies in a folder
+        # iCloud listed only partly: maybe moved there. Decided once that folder is listed completely.
+        if partial:
+            unplaced = {tuple(_look(lo)) for p, lo in local.items()
+                        if not lo.is_dir and p not in base and p not in remote and touches_partial(p)}
+            if unplaced:
+                tops = set(to_cloud)
+                self._deferred |= {p for p, b in base.items() if not b.is_dir and p not in local
+                                   and (b.lsize, round(b.lmtime or 0, 2)) in unplaced and _at_or_below(p, tops)}
+                self._deferred |= {t_ for t_ in tops if any(p.startswith(t_ + "/") for p in self._deferred)}
 
         # --- folders renamed/moved on the PC -> do the same in iCloud ---
         gone = [p for p in to_cloud if base.get(p) and base[p].is_dir]
@@ -2582,6 +2645,46 @@ class DriveSyncer:
             drop = set(paths)
             res.pending_to_cloud = [p for p in res.pending_to_cloud if p not in drop]
             res.pending_to_pc = [p for p in res.pending_to_pc if p not in drop]
+
+    def _note_temp(self, ident: str, name: str | None, final: str | None) -> None:
+        """Written down before the temporary file can exist in someone else's share; name None: settled."""
+        try:
+            self.state.set_meta(UPLOAD_TEMP + ident, json.dumps([name, final]) if name else None)
+        except sqlite3.Error:
+            if name:
+                raise  # not sent without a record
+            log.info("Drive: a finished shared upload is still written down; checked at the next full read")
+
+    def _clean_upload_temps(self, listed: dict[str, DriveItem], local: dict[str, Local], partly: set[str]) -> None:
+        """Remove temporary files of ours that an interrupted or refused replacement left in a share: only
+        that exact iCloud item, still under its temporary name, and never the only copy of a version."""
+        notes = self.state.meta_items(UPLOAD_TEMP)
+        if not notes or not self.shared_changes:
+            return
+        by_id = {r.docwsid: r for r in listed.values() if r.docwsid}
+        rows = self.state.all()
+        for key, raw in notes.items():
+            name, final = json.loads(raw)
+            r = by_id.get(key[len(UPLOAD_TEMP):])
+            if r is None:
+                continue  # not listed (yet)
+            if r.path.rsplit("/", 1)[-1] != name:
+                self.state.set_meta(key, None)  # it got its name after all: an ordinary file
+                continue
+            now = listed.get(final)
+            row = rows.get(final)
+            if (_parent(r.path) in partly or not r.shared or r.is_dir or not r.etag or now is None or now.is_dir
+                    or now.docwsid == r.docwsid or (row is not None and row.pending and final not in local)):
+                continue  # maybe the only copy of that version
+            self._check_cancel()
+            try:
+                self._trash_cloud(r, listed)
+            except (AuthRequired, RemoteUnavailable, Cancelled):
+                raise
+            except Exception as exc:  # noqa: BLE001 - tried again at the next full read
+                log.info("Drive: a temporary shared upload stays for now: %s", brief(exc))
+                continue
+            self.state.set_meta(key, None)
 
     def _trash_cloud(self, item: DriveItem, remote: dict[str, DriveItem]) -> None:
         """Delete only the items in this pass's plan, even if a collaborator has since added files."""

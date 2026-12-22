@@ -632,6 +632,10 @@ class ICloudDrive:
                     "reference_signature": info["referenceChecksum"], "size": info.get("size", st.st_size)}
             if info.get("receipt"):
                 data["receipt"] = info["receipt"]
+            note = getattr(self, "note_temp", None) if before_register is not None else None
+            target = f"{parent.path}/{final}" if parent.path else final
+            if note:
+                note(document_id, name, target)  # written down before it can exist
             with _before_send(d.session, (lambda: on_bytes(0)) if on_bytes else None):
                 done = d.session.post(
                     f"{d._document_root}/ws/{quote(zone_name, safe='')}/update/shared/{quote(owner, safe='')}",
@@ -653,6 +657,9 @@ class ICloudDrive:
                 # *before* deleting the previous version, which is not recoverable here.
                 if not etag or not isinstance(new_id, str) or not new_id:
                     raise RuntimeError(Text("iCloud didn't confirm the new shared file and its version"))
+                if note and new_id != document_id:
+                    note(new_id, name, target)
+                    note(document_id, None, None)
                 temp = DriveItem(f"{parent.path}/{name}" if parent.path else name,
                                  f"FILE_IN_SHARED_FOLDER::{zone_name}::{new_id}", new_id, zone_name,
                                  etag, False, st.st_size,
@@ -666,6 +673,8 @@ class ICloudDrive:
                     if isinstance(why, Cancelled) or _refused(why):
                         try:
                             self._change_shared("/deleteItems", temp, {"clientId": temp.drivewsid})
+                            if note:
+                                note(new_id, None, None)
                         except Exception as exc:  # best effort; preserve the original error
                             log.warning("Drive: could not remove an unused shared upload (%s)", type(exc).__name__)
                     raise
@@ -674,6 +683,8 @@ class ICloudDrive:
                 except Exception as exc:  # noqa: BLE001 - the old version is gone: once more, never deleted
                     log.info("Drive: naming a shared file failed (%s); trying once more", type(exc).__name__)
                     etag = self._change_shared("/renameItems", temp, _shared_name(temp, final)) or etag
+                if note:
+                    note(new_id, None, None)
             return st.st_size, form.digest(), etag
 
 

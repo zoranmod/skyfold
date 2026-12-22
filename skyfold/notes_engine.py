@@ -1952,7 +1952,9 @@ class NotesSyncer:
 
     def _withdraw_locked(self, n: NoteInfo, old: tuple | None, folder: str, modified: str | None,
                          res: NotesResult) -> None:
-        files = self._known_assets(n.id, old[1] if old else None)
+        # (also downloads an earlier version left there without writing them down)
+        files = {rel: mark for rel, mark in self._asset_files(n.id).items() if _EXPORT_FILE.match(Path(rel).name)}
+        files.update(self._known_assets(n.id, old[1] if old else None))
         keep = None
         if old and old[1] and not self._remove(old, res, forever=True):
             keep = old[1]  # hidden, but remember the path and retry when the file is free
@@ -2172,8 +2174,11 @@ class NotesSyncer:
                 continue
             except Exception as exc:  # noqa: BLE001
                 # what this attempt already downloaded belongs to no page: it goes again right away
-                if present is not None:
-                    self._write_down(n.id, self._drop_fresh(n.id, present, ()), before)
+                # (unless its page is already in place and only something after that failed: then the next
+                # run takes page and pictures over, as after a crash)
+                if present is not None and not self._page_in_place(n.id):
+                    self._write_down(n.id, {rel_: mark for rel_, mark in self._drop_fresh(n.id, present, ()).items()
+                                            if _EXPORT_FILE.match(Path(rel_).name)}, before)
                     self.state.set(f"exporting:{n.id}", None)
                 if isinstance(exc, (Cancelled, AuthRequired, RemoteUnavailable)):
                     raise
@@ -2388,6 +2393,21 @@ class NotesSyncer:
             self.state.set(key, None)  # no matching page: the unadvanced cursor retries the export
         self._remove_leftover_pages(res)
 
+    def _page_in_place(self, nid: str) -> bool:
+        """Is the page of an export that then failed already the one at its place?"""
+        try:
+            entry = json.loads(self.state.get(f"publish:{nid}") or "null")
+            if not entry:
+                return False
+            target = self.root / entry["rel"]
+            st = os.lstat(target)
+            return (stat.S_ISREG(st.st_mode) and (not entry["file"] or [st.st_dev, st.st_ino] == entry["file"])
+                    and _digest(target) == entry["digest"])
+        except FileNotFoundError:
+            return False
+        except (OSError, sqlite3.Error, ValueError, KeyError, TypeError):
+            return True  # can't tell: nothing is removed, the next run decides
+
     def _publish_page(self, staged: Path, target: Path, n: NoteInfo, old: tuple | None,
                       folder: str, attached: _Assets) -> dict:
         """Put a freshly exported page in place. A file there is first moved aside (so nothing saved at
@@ -2440,7 +2460,10 @@ class NotesSyncer:
             unchanged = False
         if unchanged:
             if not known_missing(aside):
-                _unlink_even_read_only(aside)  # (a page made read-only keeps that mark when moved aside)
+                try:
+                    _unlink_even_read_only(aside)  # (a page made read-only keeps that mark when moved aside)
+                except OSError as exc:  # e.g. a virus scanner reads it: written down, removed next time
+                    log.info("Notes: the previous %s couldn't be removed yet: %s", target.name, brief(exc))
             return
         named = target.with_name(f"{target.stem} ({t('previous version')}).html")
         try:

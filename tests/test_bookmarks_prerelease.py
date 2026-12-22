@@ -172,3 +172,124 @@ def test_the_browser_may_write_the_address_its_own_way(org, stored, ok):  # noqa
     org.queue([dict(profile=b.id, kind="add", after=dict(title="T", url="https://a.invalid/a^b", folder="root"))])
     op, = b.sync([])
     assert b.ack(op, link("7", title="T", url=stored))["ok"] is ok
+
+
+def smart_pair(org):
+    a, b = Browser(), Browser("Chrome")
+    a.sync([])
+    b.sync([])
+    org.smart(a.id, b.id, True)
+    return a, b
+
+
+def test_a_bookmark_named_after_it_was_made_is_still_copied(org):  # noqa: F811
+    a, b = smart_pair(org)
+    a.sync([link("9", title="Page title")])
+    a.sync([link("9", title="My name")])
+    op, = b.sync([])
+    assert op["after"]["title"] == "My name"
+
+
+def test_links_that_never_arrived_are_counted_until_they_are_there(org):  # noqa: F811
+    a, b = smart_pair(org)
+    rows = [link(str(n)) for n in range(5)]
+    a.sync(rows)
+    ops = b.sync([])
+    b.ack(ops[0], result="unknown")
+    for op in ops[1:]:
+        b.ack(op, result="stale")
+    assert org.snapshot()["waiting"] == [[a.id, b.id, 5]]
+    a.sync(rows)
+    assert b.sync([]) == [] and org.snapshot()["waiting"] == [[a.id, b.id, 5]]
+    b.sync(rows)
+    assert org.snapshot()["waiting"] == []
+
+
+def test_a_new_bookmark_with_a_reused_id_is_a_new_one(org):  # noqa: F811
+    a, b = Browser(), Browser("Chrome")
+    rows = [link(str(n), stamp=f"old{n}") for n in range(8)]
+    a.sync(rows)
+    b.sync(rows)
+    org.smart(a.id, b.id, True)
+    a.sync(rows[:4])
+    a.sync(rows[:4] + [link("7", stamp="new", url="https://brand-new.invalid/")])
+    op, = b.sync(rows)
+    assert op["after"]["url"] == "https://brand-new.invalid/"
+    version = max(org.snapshot()["versions"], key=lambda v: (v["profile"] == a.id, v["count"]))
+    assert len(org.missing(version["token"])) == 4
+
+
+def test_a_copy_is_not_passed_on_after_its_source_is_disconnected(org):  # noqa: F811
+    a, b, c = Browser(), Browser("Chrome"), Browser("Firefox")
+    for browser in (a, b, c):
+        browser.sync([])
+    org.smart(a.id, b.id, True)
+    org.smart(b.id, c.id, True)
+    a.sync([link("1", url="https://private.invalid/a^b")])
+    assert len(b.sync([])) == 1  # its answer is lost, and the browser wrote the address its own way
+    assert bookmark_bridge.respond(dict(a.base, op="disconnect"))["ok"]
+    b.sync([link("77", url="https://private.invalid/a%5Eb")])
+    assert c.sync([]) == []
+
+
+@pytest.mark.parametrize("table", ["profiles", "rules", "actions", "versions"])
+def test_a_damaged_record_is_not_the_end(org, table):  # noqa: F811
+    a, b = smart_pair(org)
+    a.sync([link("1")])
+    a.sync([link("1"), link("2")])
+    path = store.location()
+    db = sqlite3.connect(path)
+    token, blob = db.execute(f"SELECT rowid,data FROM {table} LIMIT 1").fetchone()
+    db.execute(f"UPDATE {table} SET data=? WHERE rowid=?", (blob[:60] + b"U" * 40 + blob[100:], token))
+    db.commit()
+    db.close()
+    for _ in range(2):  # the first call may still fail; it makes room for a fresh start
+        try:
+            org.snapshot()
+        except sqlite3.DatabaseError:
+            pass
+        a.send([link("1")])
+    org.snapshot()
+    if table == "versions":
+        damaged, = [v for v in org.snapshot()["versions"]][-1:]
+        with pytest.raises(store.Stale):
+            org.missing(damaged["token"])
+    else:
+        assert path.with_name(path.name + ".damaged").exists()
+
+
+def test_sign_out_clears_a_database_damaged_deep_inside(org):  # noqa: F811
+    b = Browser()
+    b.sync([link(str(n), title=str(n) * 100) for n in range(500)])
+    path = store.location()
+    raw = path.read_bytes()
+    path.write_bytes(raw[:4096] + b"\xff" * (len(raw) - 4096))
+    store.retire()
+    assert not path.exists()
+
+
+def test_a_line_break_in_a_name_is_sent_as_the_browser_stores_it(org):  # noqa: F811
+    a, b = smart_pair(org)
+    a.sync([link("1", title="One\nTwo\tThree")])
+    a.sync([link("1", title="One\nTwo\tThree")])
+    op, = b.sync([])
+    assert op["after"]["title"] == "One Two Three"
+
+
+def test_two_deleted_copies_come_back_in_any_order(org):  # noqa: F811
+    b = Browser()
+    one, two = link("1"), link("2", url=link("1")["url"], index=1)
+    b.sync([one, two])
+    for gone, rest in ((one, [two]), (two, [])):
+        org.queue([dict(profile=b.id, kind="delete", before=gone)])
+        op, = b.sync([gone, *rest])
+        b.ack(op)
+        b.sync(rest)
+    second, first = org.snapshot()["history"]
+    org.undo(first["token"])
+    op, = b.sync([])
+    back = link("9", url=one["url"])
+    b.ack(op, back)
+    b.sync([back])
+    org.undo(second["token"])
+    assert len(b.sync([back])) == 1

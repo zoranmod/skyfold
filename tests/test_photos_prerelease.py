@@ -186,3 +186,53 @@ def test_delete_works_after_a_photo_was_edited_in_place(qapp, made_up, monkeypat
         assert gone
     finally:
         w.close()
+
+
+def _put_backup_back(s, r, root, tmp_path):
+    s.settings.apple_id = "a@example.invalid"
+    for i in range(2):
+        r.add(f"A{i}", f"I{i}.jpg", b"z%d" % i)
+    s.run()
+    shutil.copytree(root, tmp_path / "backup")
+    r.add("NEW", "new.jpg", b"after")
+    s.run()
+    root.rename(tmp_path / "old")
+    (tmp_path / "backup").rename(root)
+
+
+def test_a_backup_put_back_downloads_what_it_lacks_when_nothing_is_deleted_in_icloud(env, tmp_path):  # noqa: F811
+    s, r, root, _ = env
+    s.settings.delete_pc_to_cloud = False
+    _put_backup_back(s, r, root, tmp_path)
+    assert not s.run().pending
+    s.run()
+    assert "NEW" not in s.state.excluded() and r.deleted == []
+    assert list(root.rglob("new.jpg"))
+
+
+def test_an_unanswered_photo_does_not_read_the_library_at_every_check(env):  # noqa: F811
+    from skyfold import remote
+
+    s, r, root, _ = env
+    for i in range(4):
+        r.add(f"A{i}", f"I{i}.jpg", b"z%d" % i)
+    s.run()
+    lookup, listing, reads = r.lookup, r.list_assets, []
+
+    def unanswered(ids):
+        if "A0" in ids:
+            raise remote.LookupIncomplete("x")
+        return lookup(ids)
+
+    def all_but_one(on_page=None):
+        reads.append(1)
+        return (a for a in listing() if a.id != "A0")
+
+    r.lookup, r.list_assets = unanswered, all_but_one
+    next(root.rglob("I0.jpg")).unlink()
+    for _ in range(5):
+        assert s.run().deletions_waiting
+    assert len(reads) <= 1
+    r.lookup, r.list_assets = lookup, listing
+    s.run()
+    assert r.deleted == ["A0"]

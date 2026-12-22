@@ -129,6 +129,17 @@ def same_address(a, b):
     return a == b or unquote(a) == unquote(b) and a.partition("?")[0].count("/") == b.partition("?")[0].count("/")
 
 
+def same_address_key(url):
+    """Equal for two spellings that same_address() calls the same."""
+    url = url_key(url)
+    return unquote(url), url.partition("?")[0].count("/")
+
+
+def _title(value):
+    """As a browser stores it: Chromium writes a line break or tab as a space."""
+    return re.sub("[\n\r\t\u2028\u2029]", " ", text(value, 1024, empty=True))
+
+
 def item(raw):
     require(isinstance(raw, dict))
     pos = raw.get("index")
@@ -205,8 +216,21 @@ def pack(value, owner):
     return _protect(zlib.compress(raw, 1), owner.encode())
 
 
+class DamagedRecord(sqlite3.DatabaseError):
+    """A record Windows damaged on the disk. Nobody can read it again."""
+
+
 def unpack(blob, owner):
-    return json.loads(zlib.decompress(_unprotect(blob, owner.encode())))
+    import pywintypes
+
+    try:
+        return json.loads(zlib.decompress(_unprotect(blob, owner.encode())))
+    except pywintypes.error as exc:
+        if exc.winerror != 13:  # 13: "The data is invalid". Anything else may pass (e.g. no key right now).
+            raise
+        raise DamagedRecord("malformed record") from None
+    except (zlib.error, ValueError):
+        raise DamagedRecord("malformed record") from None
 
 
 def location():
@@ -317,6 +341,7 @@ def retire():
             path.unlink()
             return
     db = sqlite3.connect(path, timeout=2)
+    broken = False
     try:
         with db:
             # This file belongs to the current Windows user. Skyfold has one active account.
@@ -324,8 +349,15 @@ def retire():
             db.execute(_SCHEMA[-1])
             for table in ("rules", "actions", "parts", "profiles", "bindings", "versions"):
                 db.execute("DELETE FROM " + table)
+    except sqlite3.DatabaseError as exc:
+        broken = _damaged(exc)
+        if not broken:
+            raise
     finally:
         db.close()
+    if broken:
+        path.with_name(path.name + "-journal").unlink(missing_ok=True)
+        path.unlink()
 
 
 def profile(db, owner, key):
@@ -422,7 +454,7 @@ def enqueue(db, owner, key, requests, *, source="", inverse=""):
         if after is not None:
             restore = bool(inverse and kind == "add")
             address = web(after["url"])
-            after = dict(title=text(after["title"], 1024, empty=True), url=address if restore else url_key(address),
+            after = dict(title=_title(after["title"]), url=address if restore else url_key(address),
                          folder=text(after["folder"], 128), id=before["id"] if before else "",
                          stamp=before["stamp"] if before else "",
                          index=before["index"] if before else after["index"] if restore else -1)
@@ -435,6 +467,8 @@ def enqueue(db, owner, key, requests, *, source="", inverse=""):
         if source == "safari":
             require(kind == "add")
             command["safari_key"] = request["source_id"]
+        elif source and "source_id" in request:
+            command["source_id"] = request["source_id"]
         if kind == "delete":
             command["copies"] = _siblings(data, before)
         elif inverse and kind == "add":

@@ -812,9 +812,9 @@ class SyncWorker(QObject):
         for key, (root, hit) in missing.items():
             if self._closing_now():
                 return
-            if not Path(root).exists():
-                continue
             try:
+                if not Path(root).exists():
+                    continue
                 watcher = _Watcher(root, hit)
             except (OSError, ImportError) as exc:
                 log.warning("Watcher for %s failed: %s", root, exc)

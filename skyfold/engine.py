@@ -782,7 +782,7 @@ class Syncer:
             if unsure or PurePosixPath(r.rel_path).name.lower() in unsure_names:
                 held += 1
                 continue  # it may be in a place that couldn't be read: nothing is decided this pass
-            if r.resource_key == "original" and where in maybe:
+            if r.resource_key == "original" and where in maybe and not self._restored_root:
                 # Look-alikes exist but none is this photo. Whether it was deleted or changed and
                 # moved can't be told: nothing is deleted in iCloud and no file is touched; Skyfold
                 # only stops tracking the photo on this PC.
@@ -814,7 +814,8 @@ class Syncer:
                 continue  # the photo is gone too: decided together (and brought back together if asked)
             # Only the Live Photo video was removed: forget it and don't bring it back.
             self.state.remove_file(r.asset_id, r.resource_key)
-            self.state.exclude(f"{r.asset_id}#{r.resource_key}", "video deleted on PC")
+            if not self._restored_root:  # (a backup put back may simply lack it: downloaded again)
+                self.state.exclude(f"{r.asset_id}#{r.resource_key}", "video deleted on PC")
         return sorted(set(deleted_assets)), moved + followed
 
     UPLOAD_EXT = {".heic", ".heif", ".jpg", ".jpeg", ".png", ".gif", ".tif", ".tiff", ".webp", ".dng",
@@ -1579,8 +1580,13 @@ class Syncer:
             self._approved_waiting.clear()
             self.approved.clear()
             self.approved_side["cloud"].clear()
-            self.held_side["cloud"].update(local_deleted)
-            self.held.update(local_deleted)
+            if self.settings.delete_pc_to_cloud:
+                self.held_side["cloud"].update(local_deleted)
+                self.held.update(local_deleted)
+            else:  # nothing to ask (nothing would go in iCloud): what this copy lacks is downloaded again
+                self.reject_to_cloud(local_deleted)
+                local_deleted = []
+        force_full = force_full or self._restored_root
         if moved:
             self.cb.activity("info", t("Followed {n} files moved inside the folder", n=moved))
         if getattr(self.settings, "photos_upload", False) and not self._upload_saw_missing and not self.held:
@@ -1620,6 +1626,7 @@ class Syncer:
 
         remote_assets: dict[str, RemoteAsset] = {}
         gone: set[str] = set()
+        uncertain: set[str] = set()
         if not full:
             self.cb.status(t("Checking iCloud for changes…"))
             ch = self.remote.changes(stored) if cursor != stored else None
@@ -1638,7 +1645,11 @@ class Syncer:
                     except LookupIncomplete:
                         found = {}
                     remote_assets.update(found)
-                    if any(a not in found for a in need):
+                    unanswered = {a for a in need if a not in found}
+                    if unanswered <= recheck:  # a whole read already left them open: asked again each time,
+                        uncertain |= unanswered  # but not with the whole library at every check
+                        result.deletions_waiting = result.deletions_waiting or bool(unanswered)
+                    else:
                         full = True  # no answer isn't "deleted in iCloud": the whole library decides
 
         if full:
@@ -1672,8 +1683,8 @@ class Syncer:
         threshold = max(1, self.settings.delete_threshold)
 
         # 1) deleted on the PC ------------------------------------------------
-        uncertain: set[str] = set()
         if full:
+            uncertain.clear()
             # The listing can miss a photo even when it still exists. Forgetting
             # its row here would resurrect a PC deletion on the next full read.
             missing = [a for a in local_deleted if a not in remote_assets]

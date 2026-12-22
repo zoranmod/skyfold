@@ -85,8 +85,13 @@ def safari_candidates(owner):
 def source_matches(command, current, *, safari):
     after = command["after"]
     original = current.get(after["url"])
-    return (original is not None and original["title"] == after["title"]
+    return (original is not None and store._title(original["title"]) == after["title"]
             and (not safari or original["id"] == command.get("safari_key")))
+
+
+def _identity(key, stamp, safari):
+    """Which bookmark a record is. A browser can give a deleted bookmark's id to a new one, made later."""
+    return key if safari else f"{key} {stamp}"
 
 
 def _advance(baseline, data, counts=None):
@@ -97,14 +102,15 @@ def _advance(baseline, data, counts=None):
     retired = dict.fromkeys(baseline.get("retired", ()))
     missing_ids = dict.fromkeys(baseline.get("missing_ids", ()))
     state = _baseline(data)
+    safari = data["id"] == "safari"
     if retired:
         for url in counts.keys() - seen:
             retired.pop(_url_history_key(url), None)
-    if data["id"] != "safari" or baseline.get("identified"):
-        present = {row["id"] for row in data["items"]}
+    if not safari or baseline.get("identified"):
+        present = {_identity(row["id"], row["stamp"], safari) for row in data["items"]}
         for key in present:
             missing_ids.pop(key, None)
-        for key, _ in baseline["ids"]:
+        for key in (_identity(*pair, safari) for pair in baseline["ids"]):
             if key not in present:
                 missing_ids[key] = None
         if missing_ids:
@@ -150,7 +156,7 @@ def smart_additions(db, owner, data):
                               "AND status IN ('sent','done','unknown')", (owner, src)):
             change = store.unpack(row["data"], owner)
             if change["kind"] == "add":
-                delivered.add(store.url_key(change["after"]["url"]))
+                delivered.add(store.same_address_key(change["after"]["url"]))
     for rule in rules:
         target = rule["target"]
         where = (owner, src, target)
@@ -162,19 +168,36 @@ def smart_additions(db, owner, data):
         unavailable = {store.url_key(r["url"]) for r in dest["items"]}
         # A queued auto-copy may outlive a browser process. Invalidate it if
         # the source changes again before the destination reconnects.
-        for row in db.execute("SELECT token,data FROM actions WHERE owner=? AND source=? AND profile=? "
-                              "AND status='queued'", where):
+        renamed, undelivered = [], []
+        for row in db.execute("SELECT token,status,data FROM actions WHERE owner=? AND source=? AND profile=? "
+                              "AND status IN ('queued','stale','unknown')", where).fetchall():
             command = store.unpack(row["data"], owner)
-            if not source_matches(command, current, safari=src == "safari"):
+            url = command["after"]["url"]
+            if row["status"] != "queued":
+                undelivered.append(url)
+            elif not source_matches(command, current, safari=src == "safari"):
                 db.execute("UPDATE actions SET status='cancelled' WHERE token=?", (row["token"],))
+                same = url in current and current[url]["id"] == command.get("source_id")
+                # Only named after it was made (a browser reports a new bookmark before you finish
+                # typing its name): the same bookmark is sent with the name it has now.
+                (renamed if same else undelivered).append(url)
         pending = store.pending(db, owner, target)
         unavailable.update(store.url_key(a["after"]["url"]) for a in pending if a["after"])
         new = [dict(kind="add", source_id=r["id"], after=dict(title=r["title"], url=url, folder=dest["root"]))
                for url, r in current.items()
-               if url not in seen and url not in delivered and url not in unavailable
-               and (r["id"], r["stamp"]) not in ids and r["id"] not in missing_ids
+               if url not in seen and store.same_address_key(url) not in delivered and url not in unavailable
+               and (r["id"], r["stamp"]) not in ids and _identity(r["id"], r["stamp"], src == "safari") not in missing_ids
                and (not retired or _url_history_key(url) not in retired)]
         waiting = dict.fromkeys(baseline.get("waiting", ()))
+        fresh = {change["after"]["url"] for change in new}
+        # Held back as a possible old copy, or not delivered: never copied by itself, but counted.
+        waiting.update(dict.fromkeys(_url_history_key(url) for url in (*undelivered, *current)
+                                     if url in current and url not in fresh and url not in renamed
+                                     and store.same_address_key(url) not in delivered
+                                     and (url not in seen or url in undelivered)))
+        new += [dict(kind="add", source_id=current[url]["id"],
+                     after=dict(title=current[url]["title"], url=url, folder=dest["root"]))
+                for url in renamed if url not in unavailable]
         if src == "safari" and new:
             # Safari can bring back the old copy of a bookmark whose address was changed, as a new one. When
             # Skyfold never saw the old address, only the shared name and folder tell: left for the user.
@@ -274,9 +297,26 @@ class Organizer:
                             "WHERE owner=? ORDER BY rowid DESC", (self.owner,))],
                         smart=[list(row) for row in db.execute(
                             "SELECT source,target FROM rules WHERE owner=? AND target<>''", (self.owner,))],
-                        waiting=[[row["source"], row["target"], count] for row in db.execute(
-                            "SELECT * FROM rules WHERE owner=? AND target<>''", (self.owner,))
-                            if (count := len(store.unpack(row["data"], self.owner).get("waiting", ())))])
+                        waiting=self._waiting(db, {p["id"]: p for p in profiles}))
+
+    def _waiting(self, db, profiles):
+        """How many links each rule left for the user, as both sides are now."""
+        out = []
+        for row in db.execute("SELECT * FROM rules WHERE owner=? AND target<>''", (self.owner,)).fetchall():
+            source, target = row["source"], row["target"]
+            keys = set(store.unpack(row["data"], self.owner).get("waiting", ()))
+            keys.update(_url_history_key(store.unpack(a["data"], self.owner)["after"]["url"]) for a in db.execute(
+                "SELECT data FROM actions WHERE owner=? AND source=? AND profile=? AND status IN ('stale','unknown')",
+                (self.owner, source, target)))
+            if not keys or source not in profiles or target not in profiles:
+                continue
+            there = {store.url_key(r["url"]) for r in profiles[target]["items"]}
+            there.update(store.url_key(a["after"]["url"]) for a in store.pending(db, self.owner, target) if a["after"])
+            here = _unique_links(profiles[source])[1]
+            count = sum(_url_history_key(url) in keys for url in here if url not in there)
+            if count:
+                out.append([source, target, count])
+        return out
 
     def queue(self, actions):
         store.require(0 < len(actions) <= store.MAX_PENDING)
@@ -312,9 +352,13 @@ class Organizer:
             if not row:
                 raise store.Stale()
             key = row["profile"]
-            old = store.unpack(row["data"], self.owner)
+            try:
+                old = store.unpack(row["data"], self.owner)
+            except store.DamagedRecord:  # only this backup: nothing else is given up for it
+                raise store.Stale() from None
             current = store.profile(db, self.owner, key)
-            by_id, urls = store.index(current)
+            urls = store.index(current)[1]
+            there = {(r["id"], r["stamp"]) for r in current["items"]}
             pending = store.pending(db, self.owner, key)
             urls.update(store.url_key(a["after"]["url"]) for a in pending if a["after"])
             proposals = []
@@ -322,7 +366,7 @@ class Organizer:
                 if len(proposals) + len(pending) >= store.MAX_PENDING:
                     break
                 url = store.url_key(item["url"])
-                if url in urls or item["id"] in by_id:
+                if url in urls or (item["id"], item["stamp"]) in there:
                     continue
                 folder = item["folder"]
                 if folder not in current["folders"] or old["stamps"].get(folder) != current["stamps"].get(folder):
@@ -344,9 +388,18 @@ class Organizer:
             if any(k not in current["folders"] or current["stamps"].get(k) != stamp
                    for k, stamp in change["parents"].items()):
                 raise store.Stale()
+            copies = list(change.get("copies", []))
+            if change["kind"] == "delete":
+                # Copies that an Undo brought back meanwhile are not extra ones.
+                url = store.url_key(change["before"]["url"])
+                for other in db.execute("SELECT data FROM actions WHERE owner=? AND profile=? AND status='done' "
+                                        "AND inverse<>''", (self.owner, target)):
+                    after = store.unpack(other["data"], self.owner)["after"]
+                    if after and store.url_key(after["url"]) == url and [after["id"], after["stamp"]] not in copies:
+                        copies.append([after["id"], after["stamp"]])
             kind = {"add": "delete", "update": "update", "delete": "add"}[change["kind"]]
             store.enqueue(db, self.owner, target, [dict(kind=kind, before=change["after"], after=change["before"],
-                                                       copies=change.get("copies", []))], inverse=token)
+                                                       copies=copies)], inverse=token)
 
     def smart(self, source, target, enabled):
         store.identifier(target)

@@ -205,3 +205,130 @@ def test_a_damaged_folder_choice_is_said_and_only_when_drive_was_on(tmp_path, mo
         s = config.Settings.load()
         assert s.folder_choice_lost is lost and s.drive_enabled is (on and not lost)
         assert "folder_choice_lost" not in {f.name for f in config.fields(s)}
+
+
+def _made_up_update(app):
+    (app / "_internal").mkdir(parents=True)
+    exe = Path(os.environ["SystemRoot"], "System32", "where.exe").read_bytes()
+    (app / "Skyfold.exe").write_bytes(exe + b"OLD")
+    (app / "_internal/old.dll").write_bytes(b"old")
+    stage = app / f"{up.STAGE}-probe"
+    new = stage / "unpacked" / "Skyfold"
+    (new / "_internal").mkdir(parents=True)
+    (new / "Skyfold.exe").write_bytes(exe + b"NEW")
+    (new / "_internal/new.dll").write_bytes(b"new")
+    up._prepared[new] = stage.stat()
+    return new
+
+
+def _run_update(tmp_path, monkeypatch, app, new, hold=None):
+    monkeypatch.setattr("skyfold.config.LOG_FILE", tmp_path / "log.txt")
+    procs, done = [], threading.Event()
+    up.start_install(new, app, pid=999999,
+                     popen=lambda a, **k: procs.append(subprocess.Popen(a, **{**k, "cwd": str(tmp_path)})))
+    t = threading.Thread(target=hold, args=(done,)) if hold else None
+    if t:
+        t.start()
+    try:
+        procs[0].wait(90)
+    finally:
+        done.set()
+        if t:
+            t.join()
+    return (tmp_path / "log.txt").read_text("utf-8-sig")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows PowerShell")
+def test_a_new_exe_that_is_held_never_ends_up_beside_the_old_files(tmp_path, monkeypatch):
+    app = tmp_path / "app"
+    new = _made_up_update(app)
+
+    def hold(done):
+        while not done.is_set():
+            try:
+                with open(app / "Skyfold.exe", "rb") as f:
+                    if f.read()[-3:] == b"NEW":
+                        done.wait(60)
+                        return
+            except OSError:
+                pass
+            time.sleep(0.02)
+
+    _run_update(tmp_path, monkeypatch, app, new, hold)
+    which = (app / "Skyfold.exe").read_bytes()[-3:]
+    assert (which == b"OLD") == (app / "_internal/old.dll").exists()
+    assert (which == b"NEW") == (app / "_internal/new.dll").exists()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows PowerShell")
+def test_an_update_starts_skyfold_from_a_folder_with_brackets(tmp_path, monkeypatch):
+    app = tmp_path / "Tools [x64]" / "Skyfold"
+    said = _run_update(tmp_path, monkeypatch, app, _made_up_update(app))
+    assert "Cannot" not in said and "either" not in said
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows PowerShell")
+def test_an_update_waits_for_a_file_held_for_a_moment(tmp_path, monkeypatch):
+    app = tmp_path / "app"
+    new = _made_up_update(app)
+
+    def hold(done):
+        with open(app / "_internal/old.dll", "rb"):
+            done.wait(4)
+
+    assert "Update installed" in _run_update(tmp_path, monkeypatch, app, new, hold)
+
+
+def test_a_download_folder_left_by_a_killed_skyfold_is_removed(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "PRIVATE_DIR", tmp_path / "private")
+    (tmp_path / "private").mkdir()
+    app = tmp_path / "app"
+    left, mine = app / f"{up.STAGE}-left", app / f"{up.STAGE}-other"
+    for folder in (left, mine):
+        folder.mkdir(parents=True)
+        (folder / "x").write_bytes(b"x")
+    up._note_stage(left, left.stat())
+    up.remove_unfinished(app)
+    assert not left.exists() and mine.exists()  # only the exact folder that was written down
+    up._note_stage(mine, SimpleNamespace(st_dev=1, st_ino=1))  # another folder of that name by now
+    up.remove_unfinished(app)
+    assert mine.exists() and not (tmp_path / "private/update-download.json").exists()
+
+
+def test_a_folder_that_times_out_does_not_stop_the_sync_button(qapp, tmp_path, monkeypatch):  # noqa: F811
+    from skyfold import auth, worker
+    from skyfold.engine import Syncer
+    from tests.test_engine import FakeRemote
+
+    monkeypatch.setattr(worker, "STATE_DB", tmp_path / "d.db")
+    monkeypatch.setattr(auth, "restore", lambda *a: None)
+    monkeypatch.setattr(auth, "signed_out", lambda: False)
+    w = worker.SyncWorker(config.Settings(apple_id="x@example.invalid", photos_dir_confirmed=True,
+                                          photos_dir=str(tmp_path / "nas" / "Photos"), notifications=False))
+    for m in ("_refresh_storage", "_refresh_avatar"):
+        monkeypatch.setattr(w, m, lambda *a, **k: None)
+    w.start()
+    w._check_account()
+    w.syncer = Syncer(w.state, FakeRemote(), w.settings, worker._Bridge(w))
+    real_stat, real_resolve = os.stat, Path.resolve
+
+    def away(p):
+        return OSError(22, "The semaphore timeout period has expired", str(p), 121)
+
+    def stat_(p, *a, **k):
+        if "nas" in Path(str(p)).parts:
+            raise away(p)
+        return real_stat(p, *a, **k)
+
+    def resolve(self, *a, **k):
+        if "nas" in self.parts:
+            raise away(self)
+        return real_resolve(self, *a, **k)
+
+    with monkeypatch.context() as m:
+        m.setattr(os, "stat", stat_)
+        m.setattr(Path, "resolve", resolve)
+        w.sync_now()
+    w.shutdown()
+    w.poll.stop()
+    assert w._last_state[0] != "syncing"

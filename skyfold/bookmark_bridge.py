@@ -201,7 +201,10 @@ def _exchange(msg):
             db.execute("DELETE FROM profiles WHERE owner=? AND id=?", (owner, key))
             db.execute("DELETE FROM versions WHERE owner=? AND profile=?", (owner, key))
             db.execute("DELETE FROM parts WHERE owner=? AND id=?", (owner, key))
-            db.execute("DELETE FROM actions WHERE owner=? AND (profile=? OR source=?)", (owner, key, key))
+            # What already went from here to another browser stays in that browser's history. It also tells
+            # that the copy there isn't a new bookmark of its own, to be passed on to a third one.
+            db.execute("DELETE FROM actions WHERE owner=? AND (profile=? OR source=? AND status NOT IN "
+                       "('sent','done','unknown'))", (owner, key, key))
             db.execute("DELETE FROM rules WHERE owner=? AND (source=? OR target=?)", (owner, key, key))
         else:
             raise ValueError

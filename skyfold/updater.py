@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import atexit
 import hashlib
+import json
 import logging
 import os
 import re
@@ -325,10 +326,55 @@ def _same_stage(stage: Path, identity: os.stat_result) -> bool:
             and os.path.samestat(identity, stage.stat()))
 
 
+def _stage_note() -> Path:
+    from .config import PRIVATE_DIR
+
+    return PRIVATE_DIR / "update-download.json"
+
+
+def _note_stage(stage: Path | None, identity: os.stat_result | None = None) -> None:
+    """Write down the download folder in use (None: none any more), for a process that ends mid-download."""
+    from .config import save_text
+
+    try:
+        if stage is None or identity is None:
+            _stage_note().unlink(missing_ok=True)
+        else:
+            save_text(_stage_note(), json.dumps([str(stage), identity.st_dev, identity.st_ino]))
+    except OSError as exc:
+        log.info("Update: the download folder couldn't be written down: %s", exc.__class__.__name__)
+
+
+def _forget_stage(stage: Path) -> None:
+    try:
+        if json.loads(_stage_note().read_text(encoding="utf-8"))[0] == str(stage):
+            _note_stage(None)
+    except (OSError, ValueError, TypeError, IndexError, KeyError):
+        pass
+
+
+def remove_unfinished(app_dir: Path = APP_DIR) -> None:
+    """At start-up: the download folder an earlier Skyfold had to leave behind, only that exact one."""
+    try:
+        name, dev, ino = json.loads(_stage_note().read_text(encoding="utf-8"))
+        stage = Path(name)
+        found = os.lstat(stage)
+        if stage.parent == app_dir and (found.st_dev, found.st_ino) == (dev, ino):
+            _remove_stage(stage, found)
+            if stage.exists():
+                return  # still held: tried again at the next start
+    except FileNotFoundError:
+        pass
+    except (OSError, ValueError, TypeError):
+        log.info("Update: the note about an unfinished download can't be used")
+    _note_stage(None)
+
+
 def _remove_stage(stage: Path, identity: os.stat_result) -> None:
     try:
         if _same_stage(stage, identity):
             shutil.rmtree(stage)
+        _forget_stage(stage)
     except FileNotFoundError:
         pass
     except OSError:
@@ -386,6 +432,7 @@ def download(rel: Release, app_dir: Path = APP_DIR, progress: Callable[[int, int
             verify(expected, rel.version, get)
         stage = _make_stage(app_dir)
         identity = stage.stat()
+        _note_stage(stage, identity)
         archive = stage / ZIP_NAME
         h = hashlib.sha256()
         r = get(rel.zip_url, stream=True, timeout=60)
@@ -451,6 +498,7 @@ _SCRIPT = r"""
 $ErrorActionPreference = 'Stop'
 $app = $args[0]; $new = $args[1]; $pid0 = [int]$args[2]; $tag = $args[3]; $log = $args[4]
 $stage = Split-Path (Split-Path $new -Parent) -Parent
+$home0 = [Management.Automation.WildcardPattern]::Escape($app)  # Start-Process reads [ ] in it as a pattern
 function Note($m) { try { Add-Content -LiteralPath $log -Encoding UTF8 -Value ("{0} INFO skyfold.update: {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss,fff'), $m) } catch {} }
 function Clear-Download {
   try {
@@ -478,7 +526,14 @@ function Retry([scriptblock]$step) {
 }
 function Restore() {
   # Put the previous version back. Whatever can't be put back is kept as .old-*, never deleted.
-  # _internal first: Skyfold.exe only follows once it is there, so the two are never of different versions.
+  # The new Skyfold.exe leaves first and the old one comes last, so the two are never of different versions.
+  if ($moved -contains 'newExe' -and (Test-Path -LiteralPath $exe)) {
+    if (-not (Retry { [IO.File]::Move($exe, (Join-Path $new 'Skyfold.exe')) })) {
+      Note ('Could not take the new Skyfold.exe away: ' + $script:why)
+      $script:restored = $false
+      return
+    }
+  }
   if ($moved -contains 'int') {
     $out = $true
     if ($moved -contains 'newInt' -and (Test-Path -LiteralPath $int)) { $out = Retry { [IO.Directory]::Move($int, (Join-Path $new '_internal')) } }
@@ -486,14 +541,13 @@ function Restore() {
     if (-not $back) {
       Note ('Could not put the previous _internal back: ' + $script:why)
       if ($out -and $moved -contains 'newInt') { Retry { [IO.Directory]::Move((Join-Path $new '_internal'), $int) } | Out-Null }
+      if ($moved -contains 'newExe' -and (Test-Path -LiteralPath $int)) { Retry { [IO.File]::Move((Join-Path $new 'Skyfold.exe'), $exe) } | Out-Null }
       $script:restored = $false
       return
     }
   }
   if ($moved -contains 'exe') {
-    $out = $true
-    if ($moved -contains 'newExe' -and (Test-Path -LiteralPath $exe)) { $out = Retry { [IO.File]::Move($exe, (Join-Path $new 'Skyfold.exe')) } }
-    if (-not ($out -and (Retry { Rename-Item -LiteralPath $oldExe -NewName 'Skyfold.exe' }))) {
+    if (-not (Retry { Rename-Item -LiteralPath $oldExe -NewName 'Skyfold.exe' })) {
       Note ('Could not put the previous Skyfold.exe back: ' + $script:why)
       $script:restored = $false
     }
@@ -503,7 +557,8 @@ $ok = $false
 try {
   for ($i = 0; $i -lt 20; $i++) { try { Rename-Item -LiteralPath $exe -NewName (Split-Path $oldExe -Leaf); break } catch { Start-Sleep -Milliseconds 500; if ($i -eq 19) { throw } } }
   $moved += 'exe'
-  Rename-Item -LiteralPath $int -NewName (Split-Path $oldInt -Leaf); $moved += 'int'
+  if (-not (Retry { Rename-Item -LiteralPath $int -NewName (Split-Path $oldInt -Leaf) })) { throw $script:why }
+  $moved += 'int'
   [IO.File]::Move((Join-Path $new 'Skyfold.exe'), $exe); $moved += 'newExe'
   [IO.Directory]::Move((Join-Path $new '_internal'), $int); $moved += 'newInt'
   $ok = $true
@@ -515,7 +570,7 @@ try {
 # 2) Start Skyfold; a new version that doesn't stay running is replaced by the previous one again.
 $started = $false
 try {
-  $p = Start-Process -FilePath $exe -ArgumentList '--tray' -WorkingDirectory $app -PassThru
+  $p = Start-Process -FilePath $exe -ArgumentList '--tray' -WorkingDirectory $home0 -PassThru
   Start-Sleep -Seconds 5
   $started = -not $p.HasExited
   if (-not $started) { throw ('it closed right away (exit code ' + $p.ExitCode + ')') }
@@ -523,7 +578,7 @@ try {
 if ($ok -and -not $started) {
   Note 'The previous version is put back'
   Restore
-  try { Start-Process -FilePath $exe -ArgumentList '--tray' -WorkingDirectory $app } catch { Note ('Could not start the previous version either: ' + $_.Exception.Message) }
+  try { Start-Process -FilePath $exe -ArgumentList '--tray' -WorkingDirectory $home0 } catch { Note ('Could not start the previous version either: ' + $_.Exception.Message) }
 } elseif ($ok) {
   Remove-Item -LiteralPath $oldExe -Force -ErrorAction SilentlyContinue
   Remove-Item -LiteralPath $oldInt -Recurse -Force -ErrorAction SilentlyContinue
@@ -563,4 +618,5 @@ def start_install(new: Path, app_dir: Path = APP_DIR, pid: int | None = None, po
         raise
     with _lock:
         _prepared.pop(new, None)  # from here the script owns it, including on timeout
+    _forget_stage(stage)
     log.info("Update: handed over to the installer; Skyfold closes now")

@@ -1645,6 +1645,10 @@ class Controller(QObject):
 
     def start(self, show: bool) -> None:
         self._browser_link()
+        if getattr(sys, "frozen", False):
+            from . import updater
+
+            updater.remove_unfinished()
         # Start with Windows is never rewritten here: a program that re-adds itself to Run at every
         # start looks like malware to antivirus programs. If the entry points elsewhere (an older
         # copy, or it was removed), Settings shows it off and switching it on writes it again.

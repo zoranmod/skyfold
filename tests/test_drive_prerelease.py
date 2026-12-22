@@ -10,7 +10,7 @@ from skyfold import drive_engine as de
 from skyfold.drive_remote import DriveItem
 from skyfold.engine import Cancelled
 from tests.test_drive import env, write  # noqa: F401
-from tests.test_drive_shared_folders import SHARE, FakeWeb, Resp, adapter, shared_env  # noqa: F401
+from tests.test_drive_shared_folders import PLANS, SHARE, FakeWeb, Resp, _synced_share, adapter, shared_env  # noqa: F401
 
 
 def pc_files(root):
@@ -250,3 +250,182 @@ def test_a_refused_shared_rename_is_tried_again_and_never_deletes_the_new_file(t
     _replace_shared(tmp_path, web)
     assert sum(u.endswith("/renameItems") for u, _j in web.calls) == 2
     assert sum(u.endswith("/deleteItems") for u, _j in web.calls) == 1
+
+
+def partial_walk(d, folder, on):
+    real = d.walk
+    d.incomplete = set()
+
+    def walk(*a, **k):
+        out = real(*a, **k)
+        if on[0] and folder in out:
+            d.incomplete.add(folder)
+            out = {p: r for p, r in out.items() if not p.startswith(folder + "/")}
+        return out
+
+    d.walk = walk
+
+
+def two(shared_env, on=False):  # noqa: F811
+    s, d, root, told = shared_env
+    s.shared_changes = on
+    d.put("Team/k.txt", b"k")
+    d.put("Team/Sub/s.txt", b"ss")
+    d.put("Mine/x.pdf", b"personal")
+    d.put("Mine/k2.txt", b"k22")
+    s.run()
+    s.run()
+    return s, d, root
+
+
+def test_second_review_A_move_into_readonly_share_source_listed_partly(shared_env):  # noqa: F811
+    s, d, root = two(shared_env)
+    on = [True]
+    partial_walk(d, "Mine", on)
+    os.rename(root / "Mine/x.pdf", root / "Team/x.pdf")
+    s.run()
+    on[0] = False
+    for _ in range(3):
+        s.run()
+    assert "Mine/x.pdf" in d.items
+
+
+def test_second_review_B_replace_kept_copy_by_moving_again(shared_env):  # noqa: F811
+    s, d, root = two(shared_env)
+    write(root, "Team/x.pdf", b"old draft")   # stays on PC only
+    s.run()
+    os.replace(root / "Mine/x.pdf", root / "Team/x.pdf")
+    for _ in range(3):
+        s.run()
+    assert "Mine/x.pdf" in d.items
+
+
+def test_second_review_C_quick_pass_sees_share_side_first(shared_env):  # noqa: F811
+    s, d, root = two(shared_env)
+    os.rename(root / "Mine/x.pdf", root / "Team/x.pdf")
+    s.run(changed={"Team/x.pdf"})
+    s.run(changed={"Mine/x.pdf"})
+    for _ in range(3):
+        s.run()
+    assert "Mine/x.pdf" in d.items
+
+
+def test_second_review_D_moved_out_just_edited(shared_env):  # noqa: F811
+    s, d, root = two(shared_env, True)
+    os.rename(root / "Team/k.txt", root / "Mine/k.txt")
+    write(root, "Mine/k.txt", b"edited just now", age=0)
+
+    def refuse(*a, **k):
+        raise RuntimeError("quota exceeded")
+
+    d.upload = refuse
+    s.run()
+    assert d.trashed == []
+
+
+def test_second_review_E_moved_out_into_partly_listed_folder(shared_env):  # noqa: F811
+    s, d, root = two(shared_env, True)
+    on = [True]
+    partial_walk(d, "Mine", on)
+    os.rename(root / "Team/k.txt", root / "Mine/k.txt")
+    s.run()
+    assert d.trashed == []
+
+
+def test_second_review_F_restored_drive_backup(env, tmp_path):  # noqa: F811
+    s, d, root, _ = env
+    d.put("a.txt", b"v1")
+    d.put("b.txt", b"b")
+    s.run()
+    s.run()
+    shutil.copytree(root, tmp_path / "bk")
+    d.put("a.txt", b"v2 newer")
+    d.put("new.txt", b"after the backup")
+    s.run()
+    s.run()
+    root.rename(tmp_path / "gone")
+    (tmp_path / "bk").rename(root)
+    s.run()
+    assert "new.txt" in d.items and d.items["a.txt"]["data"] == b"v2 newer"
+
+
+def test_second_review_L_personal_moved_into_partly_listed_readonly_share(shared_env):  # noqa: F811
+    s, d, root = two(shared_env)
+    on = [True]
+    partial_walk(d, "Team/Sub", on)
+    os.rename(root / "Mine/x.pdf", root / "Team/Sub/x.pdf")
+    for _ in range(3):
+        s.run()
+    assert "Mine/x.pdf" in d.items
+
+
+def _live_share(web, delete_reply):
+    """A share whose listing follows what was sent; returns it."""
+    listing, post, count = web.folders[PLANS.drivewsid], web.session.post, [0]
+
+    def answer(url, **kw):
+        if url.endswith("/deleteItems"):
+            it, = kw["json"]["items"]
+            if it["drivewsid"].endswith("::f2") and (reply := delete_reply()) is not None:
+                return reply
+            listing[:] = [f for f in listing if f["drivewsid"] != it["drivewsid"]]
+            return Resp({"items": [{"status": "OK", "etag": "e2"}]})
+        if url.endswith("/renameItems"):
+            it, = kw["json"]["items"]
+            for f in listing:
+                if f["drivewsid"] == it["drivewsid"]:
+                    f.update(name=it["name"], extension=it.get("extension", ""), etag=f["etag"] + "r")
+            return Resp({"items": [{"status": "OK", "etag": "new1r"}]})
+        r = post(url, **kw)
+        if "/update/shared/" in url:
+            count[0] += 1
+            doc = r.json()["results"][0]["document"]
+            doc["document_id"] = ident = f"NEW{count[0]}"
+            listing.append({"drivewsid": f"FILE_IN_SHARED_FOLDER::com.apple.CloudDocs::{ident}", "docwsid": ident,
+                            "type": "FILE", "size": 13, **{k: v for k, v in doc.items() if k != "document_id"}})
+        return r
+
+    web.session.post = answer
+    return listing
+
+
+def _temps(listing):
+    return [f["name"] for f in listing if f["name"].startswith(".skyfold-upload-")]
+
+
+@pytest.mark.parametrize("refusal", [lambda: Resp({"items": [{"status": "NOT_ALLOWED"}]}), lambda: Resp(None, 503)])
+def test_temporary_files_never_pile_up_in_a_share(tmp_path, monkeypatch, refusal):
+    s, web = _synced_share(tmp_path, monkeypatch)
+    s.run()
+    listing = _live_share(web, refusal)
+    write(s.root, "Team/Plans/deep.pdf", b"my local edit")
+    for _ in range(4):
+        try:
+            s.run()
+        except Exception:  # noqa: BLE001, S110 - how the pass ends doesn't matter here
+            pass
+    assert len(_temps(listing)) <= 1  # the last attempt's own, removed at the next full read
+
+
+def test_a_temporary_file_of_a_killed_replacement_is_removed_later(tmp_path, monkeypatch):
+    s, web = _synced_share(tmp_path, monkeypatch)
+    s.run()
+
+    class Killed(BaseException):
+        pass
+
+    def die():
+        raise Killed()
+
+    listing = _live_share(web, die)
+    write(s.root, "Team/Plans/deep.pdf", b"my local edit")
+    with pytest.raises(Killed):
+        s.run()
+    assert len(_temps(listing)) == 1
+    again = de.DriveSyncer(s.state, s.remote, s.root, 50)
+    again.shared_changes = True
+    web.session.post = web.post
+    _live_share(web, lambda: None)
+    for _ in range(3):
+        again.run()
+    assert _temps(listing) == [] and not s.state.meta_items(de.UPLOAD_TEMP)
