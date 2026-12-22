@@ -1866,6 +1866,19 @@ class DriveSyncer:
         def drop_under(lst, top, key=lambda x: x):
             lst[:] = [x for x in lst if not (key(x) == top or key(x).startswith(top + "/"))]
 
+        def same_place(old: str, new: str) -> bool:
+            """Only the letter case differs: on Windows that is one and the same folder."""
+            return old != new and old.lower() == new.lower()
+
+        def leave_for_next_pass(*tops: str) -> None:
+            """Nothing else is done under these names in this pass: the next one sees them as they are."""
+            for top in tops:
+                for lst in (to_cloud, to_pc, mkdir_remote, uploads):
+                    drop_under(lst, top)
+                for items in (mkdir_local, downloads):
+                    drop_under(items, top, key=lambda r: r.path)
+            res.followup = True
+
         # A file that went missing here, while an untracked one with its size and time lies in a folder
         # iCloud listed only partly: maybe moved there. Decided once that folder is listed completely.
         if partial:
@@ -1885,13 +1898,20 @@ class DriveSyncer:
                        for g in gone}
             sig_new = {n: _signature({p[len(n) + 1:]: local[p].size for p in under(local, n) if not local[p].is_dir})
                        for n in new}
-            for g, n in _pairs(sig_old, sig_new):
+            # Renamed in letter case only: the same folder whatever else changed in it meanwhile (a second
+            # folder made for the new spelling would leave two of them in iCloud). It is renamed there, and
+            # what differs inside is synced by the next pass.
+            by_case = [(g, n) for g in sorted(gone) for n in new if same_place(g, n)]
+            for g, n in by_case + [pair for pair in _pairs(sig_old, sig_new) if pair not in by_case]:
+                cased = same_place(g, n)
+                if cased and g not in to_cloud:
+                    continue  # went with its parent folder
                 if touches_partial(g, n):
                     self._deferred |= {g, n}  # decided once iCloud lists it completely
                     continue
                 if any(n.startswith(m + "/") for m in new if m != n):
                     continue
-                if not self._same_content_moved(base, g, n, remote):
+                if not cased and not self._same_content_moved(base, g, n, remote):
                     continue  # look-alike, or not provably the same files: synced as add + delete
                 moved = self._remote_move(remote, g, n, res)
                 if moved == "partial":  # finished next pass; nothing else under these two now
@@ -1899,10 +1919,12 @@ class DriveSyncer:
                     drop_under(mkdir_remote, n)
                     drop_under(uploads, n)
                     drop_under(downloads, g, key=lambda r: r.path)
+                    if cased:
+                        leave_for_next_pass(g, n)
                     continue
                 if not moved:
                     for p in under(base, g):
-                        if not base[p].is_dir:
+                        if not cased and not base[p].is_dir:
                             copies[p] = n + p[len(g):]
                     continue
                 with self.state.transaction():  # rows and the move's record together
@@ -1912,6 +1934,8 @@ class DriveSyncer:
                 drop_under(mkdir_remote, n)
                 drop_under(uploads, n)
                 drop_under(downloads, g, key=lambda r: r.path)
+                if cased:
+                    leave_for_next_pass(g, n)
                 res.followup = True
 
         # --- folders renamed/moved in iCloud -> do the same on the PC ---
@@ -1925,11 +1949,23 @@ class DriveSyncer:
             sig_new = {n: _signature({p[len(n) + 1:]: remote[p].size for p in under(remote, n)
                                       if not remote[p].is_dir and not windows_name_problem(p, self.root)})
                        for n in new}
-            for g, n in _pairs(sig_old, sig_new):
+            # Renamed in iCloud in letter case only: on this PC both spellings are one folder. It is never
+            # taken for a deleted folder plus a new one (the "deleted" one would go to the Recycle Bin with
+            # everything in it, and its files would then count as deleted on this PC). Whatever else changed
+            # in it meanwhile, the folder gets its new spelling and the next pass syncs what differs inside.
+            by_case = [(g, n) for g in sorted(gone) for n in new if same_place(g, n)]
+            for g, n in by_case + [pair for pair in _pairs(sig_old, sig_new) if pair not in by_case]:
+                cased = same_place(g, n)
+                if cased and g not in to_pc:
+                    continue  # went with its parent folder
                 if touches_partial(g, n):
                     self._deferred |= {g, n}
                     continue
-                if not self._same_item(g, n, remote) or not self._pc_move(g, n, res, remote):
+                if cased:
+                    if not self._pc_move(g, n, res, remote):
+                        leave_for_next_pass(g, n)  # (e.g. a file in it is open: tried again)
+                        continue
+                elif not self._same_item(g, n, remote) or not self._pc_move(g, n, res, remote):
                     continue  # not provably the same folder (e.g. deleted and a look-alike created)
                 with self.state.transaction():  # rows and the move's record together
                     self._rebase(base, g, n, keep_etags=True, remote=remote)
@@ -1937,6 +1973,8 @@ class DriveSyncer:
                 drop_under(to_pc, g)
                 drop_under(mkdir_local, n, key=lambda r: r.path)
                 drop_under(downloads, n, key=lambda r: r.path)
+                if cased:
+                    leave_for_next_pass(g, n)
 
         # --- single files renamed/moved on the PC ---
         gone = [p for p in to_cloud if base.get(p) and not base[p].is_dir and p in remote
@@ -2060,7 +2098,7 @@ class DriveSyncer:
         ident = item.docwsid or item.drivewsid
         rows = self.state.all()
         entry = {"old": old, "new": new, "at": old,
-                 "rows": [[p[len(old):], b.is_dir, b.etag, b.size, b.lmtime, b.lsize, b.hash]
+                 "rows": [[p[len(old):], b.is_dir, b.etag, b.size, b.lmtime, b.lsize, b.hash, b.pending]
                           for p, b in rows.items() if p == old or p.startswith(old + "/")]}
         with self.state.transaction():
             self._journal_put(ident, entry)
@@ -2142,7 +2180,8 @@ class DriveSyncer:
                 mine = {}
                 for row in snapshot.get("rows") or []:
                     rel, d, e, sz, lm, ls = row[:6]
-                    mine[src + rel] = Base(src + rel, bool(d), e, sz, lm, ls, False, row[6] if len(row) > 6 else None)
+                    mine[src + rel] = Base(src + rel, bool(d), e, sz, lm, ls, bool(row[7]) if len(row) > 7 else False,
+                                           row[6] if len(row) > 6 else None)
             for p in mine:
                 self.state.drop_one(p)
             for p, r in mine.items():
@@ -2150,7 +2189,8 @@ class DriveSyncer:
                 if r.is_dir:
                     self.state.put(Base(q, True, None, None, None, None, False))
                 else:
-                    self.state.put(Base(q, False, r.etag, r.size, r.lmtime, r.lsize, False, r.hash))
+                    # (an edit of this PC that still has to go up stays one: never "as synced")
+                    self.state.put(Base(q, False, r.etag, r.size, r.lmtime, r.lsize, r.pending, r.hash))
             self._journal_put(ident, entry)
 
     def _settle_pending_moves(self, remote: dict[str, DriveItem], partly: set[str], res: DriveResult) -> None:
@@ -2204,7 +2244,7 @@ class DriveSyncer:
             at = e.get("at") or old
             if "rows" not in e:  # written by an earlier build: the database still has the rows
                 known = self.state.all()
-                e = {**e, "rows": [[p[len(at):], b.is_dir, b.etag, b.size, b.lmtime, b.lsize, b.hash]
+                e = {**e, "rows": [[p[len(at):], b.is_dir, b.etag, b.size, b.lmtime, b.lsize, b.hash, b.pending]
                                    for p, b in known.items() if p == at or p.startswith(at + "/")]}
             hit = next((r for r in remote.values() if ident and ident in (r.docwsid, r.drivewsid)), None)
             touched = {old, at, new} | ({hit.path} if hit else set())
@@ -2369,9 +2409,11 @@ class DriveSyncer:
             if b.is_dir:
                 self.state.put(Base(q, True, etag, None, None, None, False))
             else:
-                if b.etag is not None:
-                    etag = b.etag  # compared next pass: unchanged content is recognised, changes come down
-                self.state.put(Base(q, False, etag, b.size, b.lmtime, b.lsize, False, b.hash))
+                # Its own tag, never iCloud's of now: compared next pass, so unchanged content is recognised
+                # and changes come down. (None, a file sent from here whose tag wasn't taken yet: what is
+                # there now may be another device's edit, and is looked at first.) An edit of this PC that
+                # still has to go up stays one.
+                self.state.put(Base(q, False, b.etag, b.size, b.lmtime, b.lsize, b.pending, b.hash))
 
     def answerable(self, paths: list[str], side: str | None = None, gen: int | None = None) -> list[str]:
         """Only paths in the live version of the question can be approved or kept."""
