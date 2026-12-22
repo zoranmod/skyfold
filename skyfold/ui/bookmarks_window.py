@@ -15,11 +15,12 @@ from urllib.parse import urlsplit
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, QRect, QSignalBlocker, Qt, QTimer, QUrl
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QKeySequence, QPainter, QPen, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFileDialog, QHBoxLayout, QHeaderView,
-                               QLineEdit, QListWidget, QListWidgetItem, QPushButton, QSizePolicy,
+                               QLineEdit, QListWidget, QListWidgetItem, QPushButton, QSizePolicy, QSpacerItem,
                                QScrollArea, QSplitter, QStackedWidget, QStyle, QStyledItemDelegate, QStyleOptionViewItem,
                                QTableView, QVBoxLayout, QWidget)
 from shiboken6 import isValid
 
+from .. import store
 from ..bookmark_store import MAX_PENDING, Stale, text, url_key, web
 from ..i18n import shortcut, t
 from . import theme, tokens as D
@@ -88,6 +89,14 @@ def _relative(profile, item):
 
 def _place(profile):
     return f"{_name(profile)}  /  {profile['scope']}"
+
+
+def _extension_hint():
+    # The Microsoft Store edition can't register the extension's link (app.Controller._browser_link).
+    if store.packaged():
+        return t("Comparing browser folders needs the portable Skyfold from GitHub. "
+                 "The Microsoft Store edition can't connect to the browser extension.")
+    return t("Choose a folder in the Skyfold browser extension to connect another profile.")
 
 
 def _kind(key):
@@ -668,6 +677,9 @@ class BookmarksWindow(LibraryDialog):
         for key in ("Shift+F10", "Menu"):
             shortcut = QShortcut(QKeySequence(key), self.table, activated=self._show_context)
             shortcut.setContext(Qt.WidgetShortcut)
+        for key, delete in (("F2", False), ("Del", True)):
+            named = QShortcut(QKeySequence(key), self.table, activated=lambda d=delete: self._row_key(d))
+            named.setContext(Qt.WidgetShortcut)
         self.model.dataChanged.connect(self._update_buttons)
         self.table.selectionModel().currentChanged.connect(self._update_buttons)
         lay.addWidget(self.table, 1)
@@ -722,7 +734,12 @@ class BookmarksWindow(LibraryDialog):
         lay.addLayout(_line(self.remove, None, self.cancel_edit, self.save))
         for field in (self.name, self.address):
             field.textChanged.connect(self._validate)
+            field.returnPressed.connect(self._save)  # (Save checks the fields again itself)
         self.edit_folder.currentIndexChanged.connect(self._validate)
+        # Tab goes down the page, then to Save before the ways out.
+        order = (self.destination, self.edit_folder, self.name, self.address, self.save, self.cancel_edit, self.remove)
+        for first, second in zip(order, order[1:]):
+            QWidget.setTabOrder(first, second)
 
     def _build_review(self):
         self.confirm, lay = self._page()
@@ -738,6 +755,10 @@ class BookmarksWindow(LibraryDialog):
         lay.addWidget(self.detail)
         lay.addWidget(self.version)
         lay.addWidget(self.changes, 1)
+        # Without rows (Smart Sync, Backups) the text stays at the top: the spare height is not
+        # shared out between the title and the explanation.
+        self._review_rest = QSpacerItem(0, 0, QSizePolicy.Minimum, QSizePolicy.Minimum)
+        lay.addItem(self._review_rest)
         self.pick_restore = _button(t("Select all"), self.summary.toggle_all, "Link")
         self.summary.dataChanged.connect(self._restore_selection)
         lay.addLayout(_line(self.pick_restore, None, self.back, self.accept_change))
@@ -1437,8 +1458,7 @@ class BookmarksWindow(LibraryDialog):
                 empty = t("No differences found.")
             else:
                 empty = (t("A profile disconnected. Choose a replacement to compare again.")
-                         if len(self.profiles) > 1 else
-                         t("Choose a folder in the Skyfold browser extension to connect another profile."))
+                         if len(self.profiles) > 1 else _extension_hint())
             self.differences.setText(t("Differences") + f"   {len(rows)}")
             self.matches.setText(t("Matches") + f"   {len(same)}")
             self.differences.setChecked(not self._show_matches)
@@ -1475,7 +1495,9 @@ class BookmarksWindow(LibraryDialog):
             else:
                 self.hint.setText(t("Select bookmarks to export, or open a profile to add a bookmark."))
         if not self.profiles and not history:
-            empty = t("Open the Skyfold browser extension and choose a folder, or sync Safari bookmarks in Settings.")
+            empty = (t("Sync Safari bookmarks in Settings. Browser folders need the portable Skyfold from GitHub.")
+                     if store.packaged() else
+                     t("Open the Skyfold browser extension and choose a folder, or sync Safari bookmarks in Settings."))
         terms = self.search.text().casefold().split()
         if terms:
             def matches(row):
@@ -1624,6 +1646,17 @@ class BookmarksWindow(LibraryDialog):
         if url.isValid() and url.scheme() in ("http", "https") and url.host():
             add("globe", t("Open in browser"), lambda: self._open_url(url))
         return menu
+
+    def _row_key(self, delete):
+        """F2 edits and Delete asks to delete the current browser bookmark, as in the row's menu."""
+        row = self._current()
+        if (row is None or row.profile == "safari" or row.waiting or self.view == "history" or self._writing
+                or self.pages.currentWidget() != self.home):
+            return
+        if delete:
+            self._review([dict(profile=row.profile, kind="delete", before=row.item, after=None)])
+        else:
+            self._edit(row.profile, row.item)
 
     def _copy_address(self, address):
         QApplication.clipboard().setText(address)
@@ -1783,6 +1816,8 @@ class BookmarksWindow(LibraryDialog):
         self.detail.setText(detail)
         self.summary.populate(rows, (t("Bookmark"), t("Folder"), t("Profile")), "summary")
         self.changes.setVisible(bool(rows))
+        self._review_rest.changeSize(0, 0, QSizePolicy.Minimum, QSizePolicy.Minimum if rows else QSizePolicy.Expanding)
+        self.confirm.layout().invalidate()
         self.version.hide()
         self.pick_restore.hide()
         self.accept_change.setEnabled(True)
@@ -1838,7 +1873,7 @@ class BookmarksWindow(LibraryDialog):
             return
         enable = not self._smart_enabled()
         self._preview(t("Smart Sync"), t("From {first} to {second}", first=_place(self.profiles[a]),
-                                         second=_name(self.profiles[b]) + " / " +
+                                         second=_name(self.profiles[b]) + "  /  " +
                                          self.profiles[b]["folders"][self.profiles[b]["root"]]) + "\n\n" +
                       (t("Automatically copy up to 25 new, unique addresses at a time to the selected folder. No edits or deletions.")
                        if enable else t("Stop copying future bookmarks in this direction.")), [],

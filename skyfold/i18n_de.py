@@ -947,6 +947,8 @@ DE: dict[str, str] = {
     'Changes queued. See History & undo for confirmation.': 'Änderungen vorgemerkt. Den Status siehst du im Änderungsverlauf.',
     'Changes wait for the browser to reconnect. Track them in History & undo.': 'Änderungen warten auf die Verbindung zum Browser. Du findest sie im Änderungsverlauf.',
     'Check in browser': 'Im Browser prüfen',
+    "Comparing browser folders needs the portable Skyfold from GitHub. The Microsoft Store edition can't connect to the browser extension.": 'Für den Vergleich von Browserordnern brauchst du das portable Skyfold von GitHub. Die Version aus dem Microsoft Store kann sich nicht mit der Browsererweiterung verbinden.',
+    'Sync Safari bookmarks in Settings. Browser folders need the portable Skyfold from GitHub.': 'Synchronisiere Safari-Lesezeichen in den Einstellungen. Browserordner brauchen das portable Skyfold von GitHub.',
     'Choose a folder in the Skyfold browser extension to connect another profile.': 'Wähle in der Skyfold-Browsererweiterung einen Ordner, um ein weiteres Profil zu verbinden.',
     'Choose additions to review. A missing bookmark is never deleted automatically.': 'Wähle Vorschläge aus. Fehlende Lesezeichen werden nie automatisch gelöscht.',
     'Clear selection': 'Auswahl aufheben',
