@@ -302,7 +302,7 @@
       "control": "#ffffff12"
     },
     "stealth": {
-      "tint": "#0e0e0fc8",
+      "tint": "#161618c8",
       "card": "#ffffff0d",
       "stroke": "#ffffff14",
       "stroke2": "#ffffff1e",
@@ -343,6 +343,8 @@
         "note": 150,
         "over_capture": 160
       },
+      "window_tint_alpha": {"$comment": "Per theme, over the backdrop that agrees with it and the one that works against it (Light: a dark one).", "light": [190, 238], "dark": [168, 222], "stealth": [188, 228]},
+      "stealth_neutral_backdrop": true,
       "tint_alpha_bright_max": 215,
       "tint_alpha_cap": 240,
       "tint_light_inverted": true,

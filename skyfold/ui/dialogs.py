@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 import logging
 import time
 from typing import Any
@@ -1141,6 +1142,13 @@ class LoginDialog(OwnTitleBar, _Dialog):
     def _show_error(self, msg: str) -> None:
         self.error.setText(msg)
         self.error.setVisible(bool(msg))
+        if msg and self._scroll.widget() is not None and self._scroll.widget().isAncestorOf(self.error):
+            QTimer.singleShot(0, self, self._reveal_error)  # below the edge on a short screen
+
+    def _reveal_error(self) -> None:
+        if self.error.isVisibleTo(self):
+            self._scroll.widget().layout().activate()
+            self._scroll.ensureWidgetVisible(self.error)
 
     def _next(self) -> None:
         if self._verified_email:
@@ -1303,6 +1311,78 @@ def _nav_color(c: dict[str, str], glyph_name: str) -> str:
     return service_color(c, glyph_name) or c["muted"]
 
 
+class _IconField(QLineEdit):
+    """A field with an icon in it, kept in the middle. (Qt places the icon for the height before the style's.)"""
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        super().resizeEvent(e)
+        self._centre()
+
+    def showEvent(self, e) -> None:  # noqa: N802
+        super().showEvent(e)
+        QTimer.singleShot(0, self, self._centre)
+
+    def _centre(self) -> None:
+        for button in self.findChildren(QToolButton):
+            button.move(button.x(), (self.height() - button.height()) // 2)
+
+
+class _PageVeil(QWidget):
+    """A Settings page arriving: it fades in out of the window's own ground and comes up the last 8 units,
+    on the clock of the window's height and the chosen tab's tile (motion.tab_change_ms). Only paint: the
+    page under it is live from the first moment, and a click goes through to it."""
+
+    FROM = 0.7  # (never quite empty: an empty frame reads as a flash)
+
+    def __init__(self, dialog: QDialog) -> None:
+        super().__init__(dialog.stack)
+        self.dialog = dialog
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.setAttribute(Qt.WA_NoSystemBackground)
+        self._anim = QVariantAnimation(self)
+        self._anim.setDuration(TOKENS["motion"]["tab_change_ms"])
+        self._anim.setEasingCurve(QEasingCurve.OutCubic)
+        self._anim.setStartValue(self.FROM)
+        self._anim.setEndValue(0.0)
+        self._anim.valueChanged.connect(self._step)
+        self._anim.finished.connect(self.stop)
+        self.hide()
+
+    def start(self) -> None:
+        from .glow import animations_on
+
+        self.stop()
+        if self.dialog.isVisible() and animations_on():
+            self.show()
+            self._anim.start()
+            self._step(self.FROM)
+
+    def stop(self) -> None:
+        self._anim.stop()
+        self.hide()
+        page = self.dialog.stack.currentWidget()
+        if page is not None:
+            page.move(page.x(), 0)
+
+    def _step(self, left: float) -> None:
+        stack = self.dialog.stack
+        self.setGeometry(stack.rect())
+        self.raise_()
+        page = stack.currentWidget()
+        if page is not None:
+            page.move(page.x(), round(TOKENS["motion"]["tab_slide"] * left))
+        self.update()
+
+    def paintEvent(self, _e) -> None:  # noqa: N802
+        left = self._anim.currentValue()
+        if not left:
+            return
+        p = QPainter(self)
+        p.setOpacity(left)
+        p.translate(-self.mapTo(self.dialog, QPoint(0, 0)))
+        self.dialog._paint_ground(p)
+
+
 class SettingsDialog(_Dialog):
     """The family's Settings (Skyshot's, D7 / D18): a glass window. The left column has
     the logo, "Skyfold" and "Settings", the tabs (General · Photos · iCloud Drive · Notes · Bookmarks ·
@@ -1389,6 +1469,7 @@ class SettingsDialog(_Dialog):
 
         self.stack = QStackedWidget()
         right.addWidget(self.stack, 1)
+        self._veil = _PageVeil(self)
         self.nav.currentChanged.connect(self._tab_changed)
 
         self._build_general()
@@ -1442,11 +1523,19 @@ class SettingsDialog(_Dialog):
         index = self.PAGES.index(page) if isinstance(page, str) else int(page)
         self.nav.set_current(index)  # currentChanged calls _tab_changed once
 
+    def _paint_ground(self, p: QPainter) -> bool:
+        """The window's glass, or its solid colour (then False)."""
+        if self.glass and self._glass.paint(p, self, self.c, self._height_cap()):
+            return True
+        p.fillRect(self.rect(), QColor(self.c["bg"]))
+        return False
+
     def _tab_changed(self, index: int) -> None:
         self._steady_columns()  # (before the tab shows: its cards are their width from the first frame)
         self.stack.setCurrentIndex(index)
         self.tab_title.setText(self.nav.tabs[index][0] if self.nav.tabs else "")
         self._fit(animate=True)
+        self._veil.start()
 
     def tab_height(self, index: int | None = None, width: int | None = None) -> int:
         """The height a tab needs: its header and cards, never less than the column of tabs."""
@@ -1499,10 +1588,17 @@ class SettingsDialog(_Dialog):
             self._glide.setStartValue(start)
             self._glide.setEndValue(target)
             self._glide.blockSignals(False)
+            self._bars(False)  # (no scroll bar flashing up while the window is still growing)
             self._glide.start()
         else:
+            self._bars(True)
             self._set_height(target)
             QTimer.singleShot(0, self, self._settle)
+
+    def _bars(self, on: bool) -> None:
+        for page in (self.stack.widget(i) for i in range(self.stack.count())):
+            if isinstance(page, QScrollArea):
+                page.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded if on else Qt.ScrollBarAlwaysOff)
 
     def _set_height(self, h: int) -> None:
         """Keep the header fixed unless the new frame would leave the work area."""
@@ -1525,7 +1621,10 @@ class SettingsDialog(_Dialog):
 
     def _settle(self) -> None:
         """Measure again after Qt has polished the visible page and wrapped its text."""
-        if not self.isVisible() or self._glide.state() == self._glide.State.Running:
+        if self._glide.state() == self._glide.State.Running:
+            return
+        self._bars(True)
+        if not self.isVisible():
             return
         self._steady_columns()
         target = self.window_height()
@@ -1597,6 +1696,8 @@ class SettingsDialog(_Dialog):
     def hideEvent(self, e) -> None:  # noqa: N802
         if not e.spontaneous():  # (minimized: kept for its return)
             self._glide.stop()
+            self._veil.stop()
+            self._bars(True)
             for connection in (self._monitor_connection, self._work_connection):
                 if connection is not None:
                     self.disconnect(connection)
@@ -1625,8 +1726,7 @@ class SettingsDialog(_Dialog):
 
     def paintEvent(self, e) -> None:  # noqa: N802
         p = QPainter(self)
-        if not (self.glass and self._glass.paint(p, self, self.c)):
-            p.fillRect(self.rect(), QColor(self.c["bg"]))
+        if not self._paint_ground(p):
             p.setPen(QColor(self.c["border"]))  # (a frameless window's edge where Windows draws none)
             p.drawRect(self.rect().adjusted(0, 0, -1, -1))
 
@@ -1694,7 +1794,7 @@ class SettingsDialog(_Dialog):
         row.setObjectName("SetRow")
         row.setMinimumHeight(min_height)
         lay = QHBoxLayout(row)
-        lay.setContentsMargins(D.METRIC['glyph'], D.SPACE['xs'], D.SPACE['m'], D.SPACE['xs'])
+        lay.setContentsMargins(D.METRIC['glyph'], D.METRIC['compact_pad'], D.SPACE['m'], D.METRIC['compact_pad'])
         lay.setSpacing(CARD_GAP)
         group.addWidget(row)
         return row, lay
@@ -1784,7 +1884,7 @@ class SettingsDialog(_Dialog):
         if sub:
             card.setAccessibleDescription(sub)
         row = QHBoxLayout(card)
-        row.setContentsMargins(D.METRIC['glyph'], D.SPACE['xs'], D.SPACE['m'], D.SPACE['xs'])
+        row.setContentsMargins(D.METRIC['glyph'], D.METRIC['compact_pad'], D.SPACE['m'], D.METRIC['compact_pad'])
         row.setSpacing(CARD_GAP)
         col = QVBoxLayout()
         col.setSpacing(D.METRIC['hairline'])
@@ -3112,6 +3212,7 @@ class PendingDialog(OwnTitleBar, _Dialog):
         outer.addWidget(body, 1)
         self._icon = QLabel()  # (kept for apply_palette; the title says it all)
         self._thumbs = None
+        self._counts: dict[str, SimpleNamespace] = {}  # a picture's path -> its question's names and "+N"
         self._strips: dict[str, QLabel] = {}
         self._one = bool(pending.to_pc) != bool(pending.to_cloud)  # one question: answers in the footer
         self._answers = QHBoxLayout()
@@ -3185,6 +3286,12 @@ class PendingDialog(OwnTitleBar, _Dialog):
         need = min(need, self.maximumHeight())
         if need > self.height() or (shrink and need < self.height()):
             self.resize(self.width(), need)
+        if self.isVisible():  # a few pixels the estimate missed: grown by, not scrolled, while there is room
+            lay.activate()
+            hidden = max((s.verticalScrollBar().maximum() for s in self.findChildren(_FitScroll) if s.isVisible()),
+                         default=0)
+            if hidden and self.height() < room:
+                self.resize(self.width(), min(room, self.height() + hidden))
         if self.isVisible():  # a taller window may now reach below the screen: move it up
             screen = self.screen()
             if screen is not None:
@@ -3252,16 +3359,21 @@ class PendingDialog(OwnTitleBar, _Dialog):
                 self._strips[path] = shot
                 self._thumbs.request(path)
                 shown = True
-            if len(names) > self.STRIP:
-                more = _label("+" + str(len(names) - self.STRIP), "Mono")
-                strip.addWidget(more, 0, Qt.AlignVCenter)
+            more = _label("", "Mono")
+            more.hide()
+            strip.addWidget(more, 0, Qt.AlignVCenter)
             strip.addStretch(1)
             if shown:
                 lay.addLayout(strip)
-        if not shown:  # files, or photos that are no longer on this PC: the first few names
-            first = names[:3]
-            text = "\n".join(first) + ("\n" + t("… and {n} more", n=len(names) - 3) if len(names) > 3 else "")
-            lay.addWidget(_label(text, "Mono", True))
+        # Files, photos no longer on this PC, and until the first picture is really there: the first names.
+        first = names[:3]
+        text = "\n".join(first) + ("\n" + t("… and {n} more", n=len(names) - 3) if len(names) > 3 else "")
+        said = _label(text, "Mono", True)
+        lay.addWidget(said)
+        if shown:
+            count = SimpleNamespace(total=len(names), arrived=0, more=more, said=said)
+            for name in names[:self.STRIP]:
+                self._counts[str(Path(self.root) / name)] = count
 
         # the whole list, on request: every item the answer covers (a list view holds thousands)
         lst = QListWidget()
@@ -3294,7 +3406,9 @@ class PendingDialog(OwnTitleBar, _Dialog):
         toggle.clicked.connect(flip)
         lay.addWidget(toggle, 0, Qt.AlignLeft)
         lay.addWidget(lst, 1)
-        outer_lay.addWidget(_FitScroll(content), 1)
+        area = _FitScroll(content)
+        area.setAccessibleName(title)
+        outer_lay.addWidget(area, 1)
 
         row = self._answers if self._one else QHBoxLayout()
         row.setSpacing(D.SPACE['s'])  # (the two answers never touch)
@@ -3327,6 +3441,12 @@ class PendingDialog(OwnTitleBar, _Dialog):
 
         shot.setPixmap(rounded(img, 56, 6, max(1.0, self.devicePixelRatioF())))
         shot.show()
+        count = self._counts.pop(path, None)
+        if count is not None:
+            count.arrived += 1
+            count.said.hide()  # the pictures say it now
+            count.more.setText("+" + str(count.total - count.arrived))
+            count.more.setVisible(count.total > count.arrived)
         self._fit()  # (the strip appears after the window opened: room for it)
         # Once more when Qt has laid the pictures out: measured too early, "Show the list" stayed hidden.
         if not getattr(self, "_refit", False):
@@ -3616,7 +3736,7 @@ class FolderSetupDialog(OwnTitleBar, _Dialog):
         lay.setSpacing(D.SPACE['s'])
         row = QHBoxLayout()
         row.setSpacing(D.SPACE['s'])
-        self.path = QLineEdit(current or default_photos_dir())
+        self.path = _IconField(current or default_photos_dir())
         self.path.setObjectName("PathField")
         self.path.setAccessibleName(t("Photos folder"))
         from .theme import service_color
@@ -4220,6 +4340,7 @@ class FindMyDialog(OwnTitleBar, _Dialog):
         self.card.hide()
         self._devices_scroll = QScrollArea()
         self._devices_scroll.setWidgetResizable(True)
+        self._devices_scroll.setAccessibleName(t("Your devices"))
         self._devices_scroll.setFrameShape(QFrame.NoFrame)
         self._devices_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self._devices_scroll.setWidget(self.card)

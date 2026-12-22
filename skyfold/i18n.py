@@ -153,6 +153,13 @@ def _form(value, one: str | None, few: str | None, many: str) -> str:
     return one if (n == 1 and one) else many
 
 
+def shortcut(keys: str) -> str:
+    """A keyboard shortcut as the keyboard of the app's language names it (German: Strg, Entf)."""
+    if language() != "de":
+        return keys
+    return "+".join({"Ctrl": "Strg", "Del": "Entf", "Shift": "Umschalt"}.get(k, k) for k in keys.split("+"))
+
+
 def _word(n, one: str, few: str, many: str) -> str:
     return _form(n, one, few, many)
 
@@ -190,6 +197,8 @@ _FORMS_EN = {
     "{files} files · {size}": ("files", "{files} file · {size}", None),
     "{photos} photos · {videos} videos · {size}": _photos_videos_en,
     "Notes: moved {n} notes to other folders": ("n", "Notes: moved {n} note to another folder", None),
+    "Smart Sync left {n} new bookmarks for you to choose here.": (
+        "n", "Smart Sync left {n} new bookmark for you to choose here.", None),
     "{n} days": ("n", "{n} day", None),
     "{n} items": ("n", "{n} item", None),
     "{n} months": ("n", "{n} month", None),

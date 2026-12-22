@@ -71,7 +71,7 @@ OLD_STEALTH = {
     "warn_text": "#c9cacd", "err_bg": "#2a1c1d", "err_border": "#3e2a2b", "err_text": "#ef8a8a",
     "ok_bg": "#1c1c1f", "ok_text": "#d9dadd", "ok": "#d9dadd", "warn": "#a3a5aa", "err": "#ef8a8a",
     "offline": "#8c8e94", "track": "#2f3034", "c_photos": "#d0d1d4", "c_drive": "#8f9196",
-    "c_other": "#5c5e63", "glass_tint": "rgba(14, 14, 15, 200)",
+    "c_other": "#5c5e63", "glass_tint": "rgba(22, 22, 24, 200)",
 }
 OLD_OLED_STEALTH = {
     "bg": "#000000", "surface": "#121214", "surface2": "#18181a", "hover": "#202023",
@@ -107,7 +107,7 @@ OLD_GLASS = {
         "control": "rgba(255, 255, 255, 16)",
     },
     "stealth": {
-        "tint": "rgba(14, 14, 15, 200)", "card": "rgba(255, 255, 255, 13)",
+        "tint": "rgba(22, 22, 24, 200)", "card": "rgba(255, 255, 255, 13)",
         "stroke": "rgba(255, 255, 255, 20)", "shade": "rgba(0, 0, 0, 70)",
         "stroke2": "rgba(255, 255, 255, 30)", "foot": "rgba(0, 0, 0, 34)",
         "hover": "rgba(255, 255, 255, 20)", "control": "rgba(255, 255, 255, 18)",

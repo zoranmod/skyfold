@@ -31,7 +31,7 @@ from shiboken6 import isValid
 
 from . import tokens as D
 from .. import photo_library as lib
-from ..i18n import t
+from ..i18n import shortcut, t
 from .icons import glyph
 from .library_frame import LibraryDialog, PaneCorners, SearchField, count_font
 from .panel_parts import SoftCard
@@ -1564,7 +1564,7 @@ class PhotosWindow(LibraryDialog):
         self.inner.currentChanged.connect(lambda *_: self._place_overlays())
 
         self.header = _HeaderBand(self, self.browse)
-        self.fold = _QuietButton(t("Show or hide the sidebar") + " (Ctrl+B)")
+        self.fold = _QuietButton(t("Show or hide the sidebar") + " (" + shortcut("Ctrl+B") + ")")
         self.fold.setParent(self.header)
         self.fold.clicked.connect(self.toggle_sidebar)
         self.title = _FitLabel(t("Library"), self.header)
@@ -1585,7 +1585,7 @@ class PhotosWindow(LibraryDialog):
         # In a narrow window the field would push the title under Select: it is a button there (the
         # magnifier), and opens over the title when it is clicked or Ctrl+F is pressed.
         self._search_open = False
-        self.search_btn = _SquareButton(t("Search") + " (Ctrl+F)", radius=D.RADIUS["control"])
+        self.search_btn = _SquareButton(t("Search") + " (" + shortcut("Ctrl+F") + ")", radius=D.RADIUS["control"])
         self.search_btn.setAccessibleName(t("Search"))
         self.search_btn.setParent(self.header)
         self.search_btn.clicked.connect(self.open_search)
@@ -1682,7 +1682,7 @@ class PhotosWindow(LibraryDialog):
         self.v_info = _SquareButton(t("Info") + " (I)")
         self.v_info.setCheckable(True)
         self.v_info.toggled.connect(self._show_info)
-        self.v_del = _SquareButton(t("Delete") + " (Del)")
+        self.v_del = _SquareButton(t("Delete") + " (" + shortcut("Del") + ")")
         self.v_del.clicked.connect(lambda: self.delete_items([self.viewer_items[self.viewer_row]]))
         self.v_show = _SoftButton(t("Show in folder"), height=D.METRIC["field"])
         self.v_show.clicked.connect(lambda: self.show_in_explorer([self.viewer_items[self.viewer_row]]))
@@ -1713,6 +1713,7 @@ class PhotosWindow(LibraryDialog):
         # place on this PC (design review, finding 10)
         self.info = QScrollArea()
         self.info.setObjectName("PhotosInfoArea")
+        self.info.setAccessibleName(t("Info"))
         self.info.setFrameShape(QFrame.NoFrame)
         self.info.setWidgetResizable(True)
         self.info.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)

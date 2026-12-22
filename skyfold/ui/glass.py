@@ -31,11 +31,10 @@ DRAWN = {k: v for k, v in TOKENS["glass"]["drawn"].items() if not k.startswith("
 DOWN = DRAWN["downscale"]
 QT_BLUR_PER_SIGMA = 1 / 0.45  # Qt's blur radius for a Gaussian of sigma 1 (measured)
 
-# How dense the tint starts, by surface: Skyshot's own values (src/ui/*.rs, the reference for the glass).
-# Its panel, Settings and other windows start at 132, its note at 150 (and calm as if a fifth larger).
-# tokens glass.drawn.tint_alpha says 185, which made Skyfold's glass a flat, muddy grey: to be settled
-# in sky-design (written down for the owner).
-WINDOW_TINT = 132
+# How dense the tint starts, by surface. A window's is per theme (glass.drawn.window_tint_alpha): with one
+# value for all, Light turned grey over a dark desktop and Dark washed out over a bright one. A note starts
+# at 150 (and calms as if a fifth larger).
+WINDOW_TINT = None
 NOTE_TINT = 150
 NOTE_CALM_SCALE = 0.8
 
@@ -62,19 +61,18 @@ def kind_of(c: dict[str, str]) -> str:
     return "dark" if QColor(c["bg"]).lightness() < 128 else "light"
 
 
-def tint_alpha(kind: str, lum: int, base: int = WINDOW_TINT) -> int:
-    """How dense the tint is over a backdrop of average brightness lum (0..255): base on a dark desktop
-    (132 for a window, 150 for a note), up to 215 over a bright one, never above 240 (Light: denser over
-    a dark one); OLED 238..248. Stealth starts a little denser (its tint is a neutral grey)."""
+def tint_alpha(kind: str, lum: int, base: int | None = WINDOW_TINT) -> int:
+    """How dense the tint is over a backdrop of average brightness lum (0..255): denser over a bright one
+    (Light: over a dark one), never above 240; OLED 238..248. base: where a surface other than a window
+    starts (a note: 150)."""
     if kind == "oled":
         lo, hi = DRAWN["oled_tint_alpha"]
         return lo + (hi - lo) * lum // 255
     if kind == "light" and DRAWN["tint_light_inverted"]:
         lum = 255 - lum
-    if kind == "stealth":  # (Stealth's material is denser than Dark's by as much: 200 against 185)
-        base += _rgba(GLASS["stealth"]["tint"]).alpha() - _rgba(GLASS["dark"]["tint"]).alpha()
-    top = max(base, DRAWN["tint_alpha_bright_max"])
-    return min(DRAWN["tint_alpha_cap"], base + (top - base) * lum // 255)
+    start, top = DRAWN["window_tint_alpha"][kind]
+    start = start if base is None else base
+    return min(DRAWN["tint_alpha_cap"], start + (top - start) * lum // 255)
 
 
 def _rgba(text: str) -> QColor:
@@ -132,10 +130,12 @@ def average(img: QImage) -> QColor:
 
 
 def compose(shot: QImage, size_units: tuple[float, float], kind: str, scale: float = 1.0,
-            base: int = WINDOW_TINT) -> QImage:
+            base: int | None = WINDOW_TINT) -> QImage:
     """The glass for a surface: the shot (device pixels) blurred, calmed and tinted, at the shot's size.
     size_units: the surface in design units (for the calming); scale: device pixels per unit."""
     bd = backdrop(shot)
+    if kind == "stealth" and DRAWN["stealth_neutral_backdrop"]:  # (a theme without colour takes none from behind)
+        bd = bd.convertToFormat(QImage.Format_Grayscale8).convertToFormat(QImage.Format_ARGB32_Premultiplied)
     out = QImage(shot.size(), QImage.Format_ARGB32_Premultiplied)
     out.fill(Qt.black)
     p = QPainter(out)
@@ -176,7 +176,7 @@ class Glass:
     paint() in its paintEvent. The snapshot is the whole screen the window opens on, so the window may
     still grow or slide (a note gliding in) without a new one."""
 
-    def __init__(self, base: int = WINDOW_TINT, calm_scale: float = 1.0) -> None:
+    def __init__(self, base: int | None = WINDOW_TINT, calm_scale: float = 1.0) -> None:
         self.base, self.calm_scale = base, calm_scale  # (a note: NOTE_TINT and NOTE_CALM_SCALE, as Skyshot's)
         self._shot: QImage | None = None
         self._origin = QPoint()  # the snapshot's top left, in global (logical) coordinates
@@ -233,13 +233,21 @@ class Glass:
         self._cache = (key, img)
         return img
 
-    def paint(self, p: QPainter, widget, palette: dict[str, str]) -> bool:
-        """Fill the widget with its glass; False if there is none (the caller paints the solid surface)."""
-        img = self.image(QRect(widget.mapToGlobal(QPoint(0, 0)), widget.size()), kind_of(palette))
+    def paint(self, p: QPainter, widget, palette: dict[str, str], tallest: int = 0) -> bool:
+        """Fill the widget with its glass; False if there is none (the caller paints the solid surface).
+        tallest: how tall the window can become (as far as the screen goes). Its glass is then made once
+        for that height, so it neither changes nor is computed again while the window grows or shrinks."""
+        where = QRect(widget.mapToGlobal(QPoint(0, 0)), widget.size())
+        whole = QRect(where)
+        if tallest and self._shot is not None:
+            below = self._origin.y() + round(self._shot.height() / self._dpr) - where.y()
+            whole.setHeight(max(where.height(), min(tallest, below)))
+        img = self.image(whole, kind_of(palette))
         if img is None:
             return False
         p.save()
         p.setCompositionMode(QPainter.CompositionMode_Source)
-        p.drawImage(QRectF(widget.rect()), img, QRectF(img.rect()))
+        part = QRectF(0, 0, img.width(), img.height() * where.height() / whole.height())
+        p.drawImage(QRectF(widget.rect()), img, part)
         p.restore()
         return True

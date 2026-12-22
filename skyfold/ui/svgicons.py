@@ -4,6 +4,8 @@ per use (service colours, accent, muted text)."""
 
 from __future__ import annotations
 
+import functools
+
 from PySide6.QtCore import QByteArray, QRectF, Qt
 from PySide6.QtGui import QIcon, QPainter, QPixmap
 
@@ -79,7 +81,12 @@ def pixmap(name: str, color: str, size: int, dpr: float = 2.0, stroke: float = D
 
 
 def icon(name: str, color: str, size: int = D.SIZE["icon_grid"]) -> QIcon:
-    """Sharp on 100-300 % screens: drawn at 1x, 2x and 3x."""
+    """Sharp on 100-300 % screens: drawn at 1x, 2x and 3x. (Kept: some widgets ask in every paint.)"""
+    return QIcon(_icon(name, color, size))
+
+
+@functools.lru_cache(512)
+def _icon(name: str, color: str, size: int) -> QIcon:
     ic = QIcon()
     for dpr in (1.0, 2.0, 3.0):
         ic.addPixmap(pixmap(name, color, size, dpr))

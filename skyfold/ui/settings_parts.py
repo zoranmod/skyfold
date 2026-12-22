@@ -259,6 +259,11 @@ class SettingsTabs(QWidget):
         self._turn.setStartValue(0.0)
         self._turn.setEndValue(-180.0)
         self._turn.valueChanged.connect(self.update)
+        # The chosen tab's tile moves to the next one on the clock of the page and the window's height.
+        self._move = QVariantAnimation(self)
+        self._move.setDuration(TOKENS["motion"]["tab_change_ms"])
+        self._move.setEasingCurve(QEasingCurve.OutCubic)
+        self._move.valueChanged.connect(self.update)
         self.setFixedWidth(self.side)
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.TabFocus)
@@ -298,16 +303,28 @@ class SettingsTabs(QWidget):
 
         index = max(0, min(index, len(self.tabs) - 1))
         if index != self.current:
+            start = self._tile_at()
             self.current = index
             self._turn.stop()
+            self._move.stop()
+            if self.isVisible() and animations_on():
+                self._move.setStartValue(start)
+                self._move.setEndValue(float(index))
+                self._move.start()
             if self.tabs[index][1] == "sync" and self.isVisible() and animations_on():
                 self._turn.start()
             self._announce()
             self.update()
             self.currentChanged.emit(index)
 
+    def _tile_at(self) -> float:
+        """Where the chosen tab's tile is, in tabs from the top (between two while it moves)."""
+        moving = self._move.state() == QVariantAnimation.Running
+        return float(self._move.currentValue()) if moving else float(self.current)
+
     def hideEvent(self, event) -> None:  # noqa: N802
         self._turn.stop()
+        self._move.stop()
         super().hideEvent(event)
 
     def apply_palette(self, palette: dict[str, str]) -> None:
@@ -407,14 +424,18 @@ class SettingsTabs(QWidget):
         p.setPen(QColor(c["muted"]))
         p.drawText(QRectF(56, 33, self.side - 60, 18), Qt.AlignLeft | Qt.AlignVCenter, self.subtitle)
         radius = TOKENS["radius"]["card"]
+        if self.tabs:
+            tile = self.tab_rect(0)
+            tile.translate(0, self._tile_at() * (self.tab_rect(1).y() - tile.y() if len(self.tabs) > 1 else 0))
+            p.setPen(Qt.NoPen)
+            p.setBrush(selection_tint(c))
+            p.drawRoundedRect(tile, radius, radius)
+            paint_selection_marker(p, tile, QColor(c["accent_fg"]))
         for i, (label, glyph_name) in enumerate(self.tabs):
             r = self.tab_rect(i)
             chosen = i == self.current
             if chosen:
-                p.setPen(Qt.NoPen)
-                p.setBrush(selection_tint(c))
-                p.drawRoundedRect(r, radius, radius)
-                paint_selection_marker(p, r, QColor(c["accent_fg"]))
+                pass  # (its tile is under all the tabs, moving)
             elif i == self.hover:
                 p.setPen(Qt.NoPen)
                 p.setBrush(QColor(*D.LAYER['black_14']) if light else QColor(*D.LAYER['white_22']))

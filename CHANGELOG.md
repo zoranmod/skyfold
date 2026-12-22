@@ -16,6 +16,11 @@ All notable changes to Skyfold are listed here. The format follows [Keep a Chang
 - **Photo deletions.** One photo iCloud can't answer for no longer holds up the others. Your OK for a deletion is kept while Apple is busy. A restored library backup doesn't delete newer photos.
 - **Quitting** no longer leaves a hidden process behind. A failed update restores the whole previous version. A network folder that can't be reached is no longer called an overlap.
 - **Bookmarks safety.** International addresses such as `straße.de` keep their own domain. Smart Sync respects removals in browser profiles too and shows how many links it left for you. Backups keep older useful versions. A damaged bookmark database is set aside and rebuilt.
+- **A restored copy of your Photos or Drive folder** starts afresh. Files the copy lacks are downloaded again, and nothing newer in iCloud is deleted or replaced.
+- **Shared Drive folders.** A file moved into a download-only share stays in your iCloud Drive. Temporary files of an interrupted replacement are removed.
+- **Notes pictures.** A disturbance right after a note's page was replaced no longer removes the note's pictures on this PC.
+- **Updates** restore the old version as a whole or not at all, wait for a file that is briefly in use, and start from folders with brackets in the name.
+- **Smart Sync** counts links that never reached the other browser, and uses the name you gave a bookmark right after adding it.
 - **Clearer warnings.** Signing out says that bookmark history and backups are deleted. When the saved choice of Drive folders is damaged, Skyfold says that Drive is off and why.
 - **Bookmark editor.** A failed Save keeps what you typed, and changes in another browser no longer stop it. Long addresses stay inside the iPhone & iPad page. Selected rows are easier to read in the Light theme.
 - **Drive folder chooser.** Reading the selection no longer keeps a closed dialog alive until a background thread collects it, which could crash Qt.
@@ -43,6 +48,8 @@ All notable changes to Skyfold are listed here. The format follows [Keep a Chang
 
 ### Changed
 - **Typography.** Skyfold and the browser extension now include Inter Regular and SemiBold. Times and technical values retain their monospaced font. No system-wide font installation is needed.
+- **Themes.** Each theme keeps its own look over any wallpaper. Light no longer turns grey over a dark desktop, Dark no longer washes out over a bright one, and Stealth stays neutral and apart from OLED.
+- **Changing a Settings page** is one calm movement: the page fades in, and the chosen tab and the window's height move with it. The background no longer flickers. Rows have a little more room.
 - **Settings** opens wider and adjusts its height to the active tab. General groups account and storage together and puts the service switches side by side. Look under **Sync** for the interval, speed limit, upload buffer and deletion safeguards. Short screens can still scroll. Transitions follow Windows animation settings.
 - **Selection.** A soft tint and a short marker identify the current Settings tab and selected rows in Bookmarks, Photos, Notes and Activity. Buttons, switches and the browser popup use the same subdued colours as Sync now and Stop. The Sync tab icon turns once when selected. Switches and the icon follow Windows animation settings.
 - **Problems are explained.** Click a problem in the tray panel (or its *Details* button) to see what Skyfold was doing, why it most likely happened (for example Apple's server was busy, or the disk is full) and whether you need to do anything.

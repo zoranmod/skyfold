@@ -327,6 +327,8 @@ DE: dict[str, str] = {
     "Not saved: this bookmark or folder changed in the browser. Your text is still here. Copy it, then go back and open the bookmark again.":
         "Nicht gespeichert: Dieses Lesezeichen oder der Ordner wurde im Browser geändert. Dein Text ist noch da. Kopiere ihn, geh dann zurück und öffne das Lesezeichen erneut.",
     "The name is too long. Use up to 1,024 characters.": "Der Name ist zu lang. Verwende höchstens 1.024 Zeichen.",
+    "Could not save. Your text is still here. Try again.":
+        "Konnte nicht speichern. Dein Text ist noch da. Versuche es noch einmal.",
     "Smart Sync left {n} new bookmarks for you to choose here.": "Smart Sync hat {n} neue Lesezeichen zur Auswahl hier gelassen.",
     "iCloud Drive is off": "iCloud Drive ist aus",
     "The saved choice of Drive folders was damaged, so Skyfold stopped syncing iCloud Drive. Your files stay where they are. Choose the folders again in Settings, iCloud Drive.":
@@ -458,6 +460,7 @@ DE: dict[str, str] = {
     'No activity yet.': 'Noch keine Aktivität.',
     'No description for this version.': 'Keine Beschreibung für diese Version.',
     'No devices found.': 'Keine Geräte gefunden.',
+    'Your devices': 'Deine Geräte',
     'No folders (only files outside folders)': 'Keine Ordner (nur Dateien außerhalb von Ordnern)',
     'No limit': 'Kein Limit',
     'No notes found': 'Keine Notizen gefunden',
@@ -584,7 +587,7 @@ DE: dict[str, str] = {
     'Screenshots': 'Bildschirmfotos',
     'Search': 'Suchen',
     'Search notes': 'Notizen durchsuchen',
-    'Search notes (Ctrl+K)': 'Notizen durchsuchen (Ctrl+K)',
+    'Search notes (Ctrl+K)': 'Notizen durchsuchen (Strg+K)',
     'Search notes and folders': 'Notizen und Ordner durchsuchen',
     'Search photos': 'Fotos durchsuchen',
     'Search results': 'Suchergebnisse',
@@ -1068,6 +1071,8 @@ FORMS_DE: dict = {
     'Drive: uploading, {i} of {n} files done': ('n', 'Drive: Hochladen, {i} von {n} Datei fertig', None),
     '{files} files · {size}': ('files', '{files} Datei · {size}', None),
     'Notes: moved {n} notes to other folders': ('n', 'Notizen: {n} Notiz in einen anderen Ordner verschoben', None),
+    'Smart Sync left {n} new bookmarks for you to choose here.':
+        ('n', 'Smart Sync hat {n} neues Lesezeichen zur Auswahl hier gelassen.', None),
     '{n} days': ('n', '{n} Tag', None),
     '{n} items': ('n', '{n} Objekt', None),
     '{n} months': ('n', '{n} Monat', None),

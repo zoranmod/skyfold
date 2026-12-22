@@ -130,7 +130,7 @@ def test_oled_stealth_is_stealth_on_true_black():
 def test_stealth_glass_is_a_neutral_grey():
     from skyfold.ui.backdrop import glass_colours
 
-    assert glass_colours(theme.STEALTH, True)["tint"] == "rgba(14, 14, 15, 200)"
+    assert glass_colours(theme.STEALTH, True)["tint"] == "rgba(22, 22, 24, 200)"
     assert glass_colours(theme.OLED_STEALTH, True)["tint"] == glass_colours(theme.OLED, True)["tint"]
 
 

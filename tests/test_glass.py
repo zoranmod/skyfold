@@ -27,11 +27,11 @@ def test_the_recipe_is_skyshots():
 
 def test_the_tint_follows_the_backdrop():
     # Skyshot's: a window starts at 132, a note at 150, both up to 215 over a bright page
-    assert [glass.tint_alpha("dark", lum) for lum in (0, 255)] == [132, 215]
-    assert [glass.tint_alpha("dark", lum, glass.NOTE_TINT) for lum in (0, 255)] == [150, 215]
-    assert [glass.tint_alpha("light", lum) for lum in (255, 0)] == [132, 215]  # Light: the other way round
+    assert [glass.tint_alpha("dark", lum) for lum in (0, 255)] == [168, 222]
+    assert [glass.tint_alpha("dark", lum, glass.NOTE_TINT) for lum in (0, 255)] == [150, 222]
+    assert [glass.tint_alpha("light", lum) for lum in (255, 0)] == [190, 238]  # Light: the other way round
     assert [glass.tint_alpha("oled", lum) for lum in (0, 255)] == [238, 248]  # black glass
-    assert glass.tint_alpha("stealth", 0) == 147  # (Stealth's tint a little denser, as its material)
+    assert [glass.tint_alpha("stealth", lum) for lum in (0, 255)] == [188, 228]
     assert all(glass.tint_alpha(k, lum) <= 240 for k in ("dark", "light", "stealth") for lum in range(256))  # (OLED: its own 238..248)
 
 
@@ -57,7 +57,7 @@ def test_glass_over_white_and_black(qapp):  # noqa: F811
     over_black = glass.compose(_image(400, 200, "#000000"), (400, 200), "dark")
     w, b = over_white.pixelColor(200, 100), over_black.pixelColor(200, 100)
     assert w.alpha() == b.alpha() == 255
-    assert abs(b.red() - 30 * 132 // 255) <= 1 and abs(b.blue() - 39 * 132 // 255) <= 1  # (the tint over black)
+    assert abs(b.red() - 30 * 168 // 255) <= 1 and abs(b.blue() - 39 * 168 // 255) <= 1  # (the tint over black)
     assert w.lightness() < 128 and w.lightness() > b.lightness()  # the white shows through, darkened
     oled = glass.compose(_image(400, 200), (400, 200), "oled").pixelColor(200, 100)
     assert oled.lightness() < 20  # only a trace
@@ -116,3 +116,15 @@ def test_no_snapshot_means_the_solid_surface(qapp):  # noqa: F811
     painter = QPainter(out)
     assert not g.paint(painter, _Fake(0, 0, 10, 10), theme.DARK)
     painter.end()
+
+
+def test_each_theme_keeps_its_own_look_over_any_desktop():
+    def over(colour, kind):
+        return glass.compose(_image(400, 200, colour), (400, 200), kind).pixelColor(200, 100)
+
+    assert over("#000000", "light").lightness() > 220  # light, never a dirty grey
+    assert over("#ffffff", "dark").lightness() < 70
+    assert over("#000000", "dark").lightness() > over("#000000", "oled").lightness() + 10  # Dark isn't OLED
+    assert over("#000000", "stealth").lightness() > over("#000000", "oled").lightness() + 10
+    green = over("#208040", "stealth")
+    assert max(green.red(), green.green(), green.blue()) - min(green.red(), green.green(), green.blue()) <= 4

@@ -20,8 +20,8 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFileDialog, QHB
                                QTableView, QVBoxLayout, QWidget)
 from shiboken6 import isValid
 
-from ..bookmark_store import MAX_PENDING, text, url_key, web
-from ..i18n import t
+from ..bookmark_store import MAX_PENDING, Stale, text, url_key, web
+from ..i18n import shortcut, t
 from . import theme, tokens as D
 from .bookmark_art import browser_icon
 from .dialogs import Combo, _label, _palette_of, run_async
@@ -450,7 +450,9 @@ class _Difference(QStyledItemDelegate):
     def paint(self, painter, option, index):
         model = index.model()
         if model.mode != "compare":
-            return super().paint(painter, option, index)
+            plain = QStyleOptionViewItem(option)
+            plain.state &= ~QStyle.State_HasFocus  # the row shows the focus, not a dotted box in one cell
+            return super().paint(painter, plain, index)
         win = model.parent()
         row = model.rows[index.row()]
         opt = QStyleOptionViewItem(option)
@@ -588,7 +590,7 @@ class BookmarksWindow(LibraryDialog):
         self.menu.setObjectName("ToggleNavigation")
         self.menu.setFixedSize(D.METRIC["tab"], D.METRIC["field"])
         self.menu.move(D.METRIC["input"], D.METRIC["inset"])
-        self.search_field.setToolTip(t("Search bookmarks") + "  ·  Ctrl+K")
+        self.search_field.setToolTip(t("Search bookmarks") + "  ·  " + shortcut("Ctrl+K"))
         # Keep the input inside TitleBar so native hit testing excludes it from drag.
         self.search_field.setEnabled(False)
         self._debounce = QTimer(self)
@@ -765,7 +767,7 @@ class BookmarksWindow(LibraryDialog):
         lay.addWidget(_label(t("Preview · Transfer one new link via iCloud Drive. No Mac required."), "Lead", True))
         self.mobile_form = QWidget()
         form = QVBoxLayout(self.mobile_form)
-        form.setContentsMargins(0, 0, 0, 0)
+        form.setContentsMargins(0, 0, 0, D.SPACE["xxs"])  # (room for the fields' bottom line)
         form.setSpacing(D.SPACE["s"])
         form.addWidget(_label(t("Choose a bookmarks bar. Enable full iCloud Drive sync and Bookmarks, "
                                 "then use Sync now in the tray panel."), wrap=True))
@@ -1989,6 +1991,8 @@ class BookmarksWindow(LibraryDialog):
                                                    for k in ("root", "scope", "folders", "items", "stamps")):
                             return False, None
                 return True, getattr(api, method)(*args)
+            except Stale:
+                return False, "stale"
             except Exception:
                 return False, None
 
@@ -2004,7 +2008,8 @@ class BookmarksWindow(LibraryDialog):
             elif method in ("favorites", "mobile_import"):
                 finished(None)
             elif editing:
-                self.status.setText(t("Not saved: this bookmark or folder changed in the browser. Your text is "
+                self.status.setText(t("Could not save. Your text is still here. Try again.")
+                                    if result[1] != "stale" else t("Not saved: this bookmark or folder changed in the browser. Your text is "
                                       "still here. Copy it, then go back and open the bookmark again."))
                 self.status.show()
                 self.name.setFocus()
