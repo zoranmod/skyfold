@@ -1866,10 +1866,10 @@ class Flyout(QWidget):
             # A very narrow screen keeps the icon and the accessible name.
             self.sync_btn.setToolButtonStyle(Qt.ToolButtonTextBesideIcon if w >= 300 else Qt.ToolButtonIconOnly)
         self.sync_btn.ensurePolished()
-        fm = self.sync_btn.fontMetrics()  # ("Synchronisieren" needs a little more than the usual width)
-        need = (self.sync_btn.sizeHint().width() - fm.horizontalAdvance(self.sync_btn.text())
-                + fm.horizontalAdvance(t("Sync now")))
-        self.sync_btn.setFixedWidth(max(D.METRIC['input'], need) if w >= 300 else D.METRIC['input'])
+        # The style sheet gives one width with its padding and border, whatever the label says: Sync now and
+        # Stop share it, so the button never jumps, and "Synchronisieren" has room.
+        self.sync_btn.setFixedWidth(max(D.METRIC['input'], self.sync_btn.sizeHint().width()) if w >= 300
+                                    else D.METRIC['input'])
 
     def _needed_height(self) -> int:
         lay = self._body.layout()

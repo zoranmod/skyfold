@@ -237,7 +237,7 @@ def test_partial_export_on_lost_login_is_tracked_for_privacy_cleanup(env):
     r.put("A", "Original")
     s.run()
     r.put("A", "Original", body="with picture")
-    extra = root / "_assets/A/icloud-asset-partial"
+    extra = root / f"_assets/A/icloud-asset-{'a' * 32}"
 
     def interrupted(*args):
         extra.parent.mkdir(parents=True, exist_ok=True)

@@ -260,7 +260,7 @@ class OfflineCloudKit:
         self.downloads.append(url)
         folder = Path(directory)
         folder.mkdir(parents=True, exist_ok=True)
-        target = folder / f"download-{len(self.downloads)}"
+        target = folder / f"icloud-asset-{len(self.downloads):032x}"
         with target.open("xb") as f:
             f.write(self.blobs[url])
         return str(target)
