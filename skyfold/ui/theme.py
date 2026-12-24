@@ -309,6 +309,8 @@ QTreeView::indicator {{ width: {D.SPACE['l']}px; height: {D.SPACE['l']}px; borde
 QTreeView::indicator:checked {{ background: {check_fill}; border-color: {check_ink}; image: url("{tick}"); }}
 QTreeView::indicator:indeterminate {{ background: {check_fill}; border-color: {check_ink}; image: url("{dash}"); }}
 * {{ font-family:{D.stack('text')}; font-size: {D.PT['body']}pt; color: {c['text']}; }}
+QToolTip {{ background: {c['surface']}; color: {c['text']}; border: {D.METRIC['hairline']}px solid {c['border']};
+  padding: {D.SPACE['xs']}px {D.SPACE['s']}px; font-size: {D.PT['caption']}pt; }}
 QWidget#Root, QDialog {{ background: {c['bg']}; }}
 QWidget#Footer {{ background: {c['bg']}; border-top: {D.METRIC['hairline']}px solid {c['border']}; }}
 QWidget#NavPane {{ background: {c['bg']}; border: none; }}
@@ -343,17 +345,17 @@ QToolButton#Bar[primary="true"]:focus {{ border: {D.SPACE['xxs']}px solid {c['te
 QFrame#FileTile {{ background: transparent; border: none; }}
 QLabel#RowTitle {{ font-size: {D.PT['label']}pt; font-weight: 600; }}
 QLabel#ActTitle {{ font-size: {D.PT['body']}pt; font-weight: 400; }}
-QLabel#ActWhen {{ font-family:{D.stack('mono')}; font-size: {D.PT['time']}pt; color: {c.get('muted2', c['muted'])}; }}
+QLabel#ActWhen {{ font-size: {D.PT['time']}pt; color: {c.get('muted2', c['muted'])}; }}
 QLabel#ListHead {{ font-size: {D.PT['caption']}pt; font-weight: 600; color: {c.get('muted2', c['muted'])}; }}
 QPushButton#ListLink {{ background: transparent; border: none; color: {c['accent_fg']}; font-size: {D.PT['secondary']}pt; font-weight: 600;
     padding: 0; min-height: 0; }}
 QPushButton#ListLink:hover {{ text-decoration: underline; }}
 QLabel#PanelTitle {{ font-family:{D.stack('display')}; font-size: {D.PT['panel']}pt; font-weight: 600; }}
 QLabel#HeroTitle {{ font-family:{D.stack('display')}; font-size: {D.PT['body']}pt; font-weight: 600; }}
-QLabel#Amount {{ font-family:{D.stack('mono')}; font-size: {D.PT['amount']}pt; font-weight: 600; color: {c['muted']}; }}
+QLabel#Amount {{ font-size: {D.PT['amount']}pt; font-weight: 600; color: {c['muted']}; }}
 QLabel#StatusLine {{ font-size: {D.PT['caption']}pt; color: {c['muted']}; }}
 QLabel#HeroText {{ font-size: {D.PT['amount']}pt; color: {c['muted']}; }}
-QLabel#HeroMono {{ font-family:{D.stack('mono')}; font-size: {D.PT['amount']}pt; color: {c['muted']}; }}
+QLabel#HeroMono {{ font-size: {D.PT['amount']}pt; color: {c['muted']}; }}
 QLabel#Lead {{ font-size: {D.PT['body']}pt; color: {c['muted']}; }}
 QLabel#HeroBig {{ font-family:{D.stack('display')}; font-size: {D.PT['hero']}pt; font-weight: 600; }}
 QLabel#OptionTitle {{ font-size: {D.PT['label']}pt; font-weight: 600; }}
@@ -435,6 +437,7 @@ QListWidget {{ background: transparent; border: none; outline: none; }}
 QListWidget::item {{ padding: {D.METRIC['inset']}px {D.SPACE['xs']}px; border-bottom: {D.METRIC['hairline']}px solid {c['border']}; }}
 QListWidget#Nav {{ font-size: {D.PT['body']}pt; }}
 QLabel#StorageHead {{ font-size: {D.PT['body']}pt; color: {c['muted']}; }}
+QLabel#StorageBig {{ font-family:{D.stack('display')}; font-size: {D.PT['title']}pt; font-weight: 600; }}
 QLabel#PageTitle {{ font-family:{D.stack('display')}; font-size: {D.PT['page']}pt; font-weight: 600; padding-bottom: {D.SPACE['xxs']}px; }}
 QLabel#GroupLabel {{ font-size: {D.PT['body']}pt; font-weight: 600; }}
 QLabel#SetTitle {{ font-size: {D.PT['body']}pt; font-weight: 600; }}
@@ -446,7 +449,8 @@ QLabel#WhoSub {{ font-size: {D.PT['caption']}pt; color: {c.get('muted2', c['mute
 QLabel#SetTitle:disabled, QLabel#SetHead:disabled, QLabel#GroupLabel:disabled, QLabel#SetSub:disabled,
 QLabel#InfoLine:disabled {{ color: {c['disabled']}; }}
 QLabel#TabTitle {{ font-family:{D.stack('display')}; font-size: {D.PT['title']}pt; font-weight: 600; }}
-QLabel#RowLabel {{ font-size: {D.PT['body']}pt; font-weight: 600; }}
+QLabel#RowLabel {{ font-size: {D.PT['body']}pt; }}
+QLabel#PartValue {{ font-size: {D.PT['body']}pt; font-weight: 600; }}
 QLabel#RowHead {{ font-family:{D.stack('display')}; font-size: {D.PT['card']}pt; font-weight: 600; }}
 QLabel#RowSub {{ font-size: {D.PT['amount']}pt; color: {c.get('muted2', c['muted'])}; }}
 QLabel#SectionLabel {{ font-size: {D.PT['body']}pt; font-weight: 600; }}

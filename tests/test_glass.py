@@ -29,7 +29,7 @@ def test_the_tint_follows_the_backdrop():
     # Skyshot's: a window starts at 132, a note at 150, both up to 215 over a bright page
     assert [glass.tint_alpha("dark", lum) for lum in (0, 255)] == [168, 222]
     assert [glass.tint_alpha("dark", lum, glass.NOTE_TINT) for lum in (0, 255)] == [150, 222]
-    assert [glass.tint_alpha("light", lum) for lum in (255, 0)] == [190, 238]  # Light: the other way round
+    assert [glass.tint_alpha("light", lum) for lum in (255, 0)] == [216, 240]  # Light: the other way round
     assert [glass.tint_alpha("oled", lum) for lum in (0, 255)] == [238, 248]  # black glass
     assert [glass.tint_alpha("stealth", lum) for lum in (0, 255)] == [188, 228]
     assert all(glass.tint_alpha(k, lum) <= 240 for k in ("dark", "light", "stealth") for lum in range(256))  # (OLED: its own 238..248)

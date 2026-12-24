@@ -105,7 +105,7 @@ def test_viewer_buttons_have_the_designs_sizes(qapp, made_up):
         for b in (w.v_fav, w.v_info, w.v_del, w.v_more):
             assert (b.width(), b.height()) == (34, 34)
         assert w.back.height() == 30 and w.back.text()
-        assert "Cascadia Mono" in w.styleSheet() and w.v_time.objectName() == "PhotosDateSub"  # (mono, quiet)
+        assert "Cascadia Mono" not in w.styleSheet() and w.v_time.objectName() == "PhotosDateSub"  # (one font)
         for b in (w.prev, w.next):
             assert (b.width(), b.height()) == (40, 40)
     finally:

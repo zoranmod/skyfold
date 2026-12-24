@@ -109,7 +109,7 @@ def _px_font(base: QFont, px: float, weight=None, families: list[str] | None = N
     return f
 
 
-MONO = D.FONT["mono"]
+NUMBERS = D.FONT["text"]
 DISPLAY = D.FONT["display"]
 
 
@@ -331,7 +331,7 @@ class _NoteDelegate(QStyledItemDelegate):
         if kept is None or kept[1] != NotesWindow.zoom or kept[0] != base:
             title = _px_font(base, D.PX['body'], QFont.DemiBold)
             snip = _px_font(base, D.PX['small'])
-            date = _px_font(base, D.PX['note_date'], families=MONO)
+            date = _px_font(base, D.PX['note_date'], families=NUMBERS)
             line = max(QFontMetricsF(title).height(), 14 * 1.45)  # the design's line: 1.45 of 14 px
             self._fonts = (title, snip, date, line, max(QFontMetricsF(snip).height(), line))
             self._fonts_for = (QFont(base), NotesWindow.zoom)

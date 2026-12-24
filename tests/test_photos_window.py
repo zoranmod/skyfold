@@ -1037,7 +1037,7 @@ def test_the_size_bar_shows_the_photo_size_as_a_percentage(qapp, made_up):
         assert pw.PhotosWindow.zoom_level == pw.ZOOM_DEFAULT and pill.percent.text() == "100%"
         w._zoom_key(1)  # Ctrl −
         assert pill.percent.text() == "71%"
-        assert pill.percent._font().families()[0] == "Cascadia Mono"
+        assert pill.percent._font().families()[0] == "Inter"
         assert (pill.minus.accessibleName(), pill.plus.accessibleName()) == ("Smaller", "Larger")
         assert pill.percent.accessibleName() == "Normal size (now 71%)"
         assert all(b.focusPolicy() == Qt.TabFocus for b in (pill.minus, pill.percent, pill.plus))

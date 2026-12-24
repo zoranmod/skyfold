@@ -90,7 +90,6 @@ class StateBadge(QWidget):
             else:
                 p.drawArc(r, 90 * 16, -int(360 * 16 * max(0.0, min(1.0, self.fraction))))
                 f = QFont(p.font())
-                f.setFamilies(D.FONT["mono"])
                 f.setPixelSize(D.PX['hint'])
                 f.setWeight(QFont.DemiBold)
                 p.setFont(f)

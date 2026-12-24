@@ -19,7 +19,6 @@ from PySide6.QtWidgets import (
     QPushButton,
     QSizePolicy,
     QToolButton,
-    QToolTip,
     QVBoxLayout,
     QWidget,
 )
@@ -35,6 +34,7 @@ from .panel_parts import (CenteredButton, LogoTile, RowScroll, SoftCard, StateBa
 from .glow import GlowTile, HoverButton, animations_on
 from .safe_text import plain_tip
 from .settings_parts import ElidedLabel
+from .storage_card import StorageCard, paint_parts
 from .theme import OLED, monochrome, service_color, state_color
 
 log = logging.getLogger(__name__)
@@ -293,7 +293,7 @@ class StorageRing(QWidget):
 
 class StorageBar(QFrame):
     """iCloud storage: "88 of 200 GB" beside one thin bar split into Photos / Drive / Other.
-    Pointing at it shows what takes the room; a click (or Enter) keeps that open. The only place in the panel that uses category colours."""
+    Pointing at it shows what takes the room (storage_card.py); a click (or Enter) keeps that open. The only place in the panel that uses category colours."""
 
     def __init__(self, palette: dict[str, str], large: bool = False) -> None:
         super().__init__()
@@ -313,18 +313,40 @@ class StorageBar(QFrame):
         self.title.setObjectName("Hint")
         self.amount = QLabel("")
         self.amount.setObjectName("Amount")
+        self.big = QLabel("")
+        self.big.setObjectName("StorageBig")
+        self.card: StorageCard | None = None  # made at the first visit of the pointer
+        self.shares: list[tuple[QLabel, QLabel]] = []
         self.bar = QWidget(self)
         self.bar.setFixedHeight(D.METRIC['inset'])
         self.bar.paintEvent = self._paint_bar  # type: ignore[method-assign]
-        head.addWidget(self.title)
+        if large:
+            head.setSpacing(D.SPACE["s"])
+            head.addWidget(self.big, 0, Qt.AlignBaseline)
+        head.addWidget(self.title, 0, Qt.AlignBaseline if large else Qt.Alignment())
         if large:
             head.addStretch(1)
         else:  # the panel: one line; the parts and what is free open with a click
             head.setSpacing(D.SPACE['m'])
             head.addWidget(self.bar, 1, Qt.AlignVCenter)
-        head.addWidget(self.amount)
+        head.addWidget(self.amount, 0, Qt.AlignBaseline if large else Qt.Alignment())
         if large:
             lay.addWidget(self.bar)
+            columns = QHBoxLayout()  # each part under the bar: its name, and its size in the window's own text
+            columns.setSpacing(D.SPACE["l"])
+            lay.addLayout(columns)
+            for _ in range(3):
+                name, size = QLabel(""), QLabel("")
+                name.setObjectName("Legend")
+                name.setTextFormat(Qt.RichText)
+                size.setObjectName("PartValue")
+                pair = QHBoxLayout()
+                pair.setSpacing(D.SPACE["s"])
+                pair.addWidget(name)
+                pair.addWidget(size)
+                pair.addStretch(1)
+                columns.addLayout(pair, 1)
+                self.shares.append((name, size))
         self.legend = QLabel("")
         self.legend.setObjectName("Legend")
         self.legend.setTextFormat(Qt.RichText)
@@ -334,12 +356,11 @@ class StorageBar(QFrame):
         self.details.setWordWrap(True)
         lay.addWidget(self.details)
         self.details.hide()
-        self.legend.setVisible(large)
+        self.legend.hide()
         if large:
             lay.setContentsMargins(0, 0, 0, 0)
             lay.setSpacing(D.METRIC['gutter'])
             self.title.setObjectName("StorageHead")
-            self.title.setTextFormat(Qt.RichText)
             self.amount.setObjectName("SetSub")
             self.bar.setFixedHeight(D.SPACE['s'])
             self.setFocusPolicy(Qt.NoFocus)  # (nothing to open: everything is shown)
@@ -367,8 +388,11 @@ class StorageBar(QFrame):
             used = used.rpartition(" ")[0]
         self.amount.setText(f"{used} / {total}")
         if self.large:
-            self.title.setText(f'<span style="font-size:{D.PT['title']}pt;font-weight:600">{size(self.used)}</span>&nbsp; '
-                               + t("of {total} used", total=size(self.total)))
+            self.big.setText(size(self.used))
+            self.title.setText(t("of {total} used", total=size(self.total)))
+            for (name, value), (label, n, key) in zip(self.shares, self.parts):
+                name.setText(f'<span style="color:{self.c[key]};font-size:{D.PT["dot"]}pt">●</span>&nbsp; {label}')
+                value.setText(size(n))
             self.amount.setText(t("{free} free", free=size(max(0, self.total - self.used))))
         self.legend.setText("&nbsp;&nbsp;&nbsp;&nbsp;".join(
             f'<span style="color:{self.c[key]};font-size:{D.PT['dot']}pt">●</span>&nbsp;{label}&nbsp;<b>{size(n)}</b>'
@@ -378,50 +402,44 @@ class StorageBar(QFrame):
         text = t("iCloud storage") + ": " + heard + ". " + ", ".join(
             f"{label} {size(n)}" for label, n, _ in self.parts if n)
         self.setAccessibleName(text)
-        if not self.large:
-            self.setToolTip(self._split())
+        if self.card is not None:
+            self.card.set(self.used, self.total, self.parts, self.c)
         self.bar.update()
 
-    def _split(self) -> str:
-        """What takes the room, one line each, with what is free under it."""
-        def line(mark: str, label: str, n: int) -> str:
-            return (f'<tr><td>{mark}</td><td style="padding-left:{D.SPACE["s"]}px">{label}</td>'
-                    f'<td align="right" style="padding-left:{D.SPACE["xl"]}px"><b>{storage_text(n)}</b></td></tr>')
+    def _show_card(self) -> None:
+        if self.large or not self.total or not self.details.isHidden() or not self.isVisible():
+            return
+        if self.card is None:
+            self.card = StorageCard(self)
+        self.card.set(self.used, self.total, self.parts, self.c)
+        self.card.open_at(self)
 
-        rows = [line(f'<span style="color:{self.c[key]}">●</span>', label, n) for label, n, key in self.parts if n]
-        rows.append(line("", t("Free"), max(0, self.total - self.used)))
-        return "<table cellspacing='0'>" + "".join(rows) + "</table>"
+    def _hide_card(self) -> None:
+        if self.card is not None:
+            self.card.hide()
 
     def enterEvent(self, e) -> None:  # noqa: N802 - at once, without the usual wait for a tooltip
-        if not self.large and self.total and self.details.isHidden():
-            QToolTip.showText(self.mapToGlobal(QPoint(D.SPACE["l"], self.height() - D.SPACE["l"])), self.toolTip(), self)
+        self._show_card()
         super().enterEvent(e)
+
+    def leaveEvent(self, e) -> None:  # noqa: N802
+        self._hide_card()
+        super().leaveEvent(e)
+
+    def hideEvent(self, e) -> None:  # noqa: N802
+        self._hide_card()
+        super().hideEvent(e)
 
     def _paint_bar(self, _e) -> None:
         p = QPainter(self.bar)
         p.setRenderHint(QPainter.Antialiasing)
-        w, h = self.bar.width(), self.bar.height()
-        from PySide6.QtGui import QPainterPath
-
-        clip = QPainterPath()
-        clip.addRoundedRect(QRectF(0, 0, w, h), h / 2, h / 2)
-        p.setClipPath(clip)
-        p.fillRect(QRectF(0, 0, w, h), QColor(self.c["track"]))
-        x = 0.0
-        p.setClipping(False)
-        for _label, n, key in self.parts:
-            if not n or not self.total:
-                continue
-            seg = max(h, w * n / self.total)
-            p.setPen(Qt.NoPen)
-            p.setBrush(QColor(self.c[key]))
-            p.drawRoundedRect(QRectF(x, 0, max(h, seg - 2), h), h / 2, h / 2)  # each part rounded, 2 px apart
-            x += seg
+        paint_parts(p, QRectF(self.bar.rect()), self.parts, self.total, self.c)
         p.end()
 
     def _toggle(self) -> None:
         if self.large:
             return
+        self._hide_card()  # (a click opens the same below the bar, to stay)
         show = self.details.isHidden()
         self.details.setVisible(show)
         self.legend.setVisible(show)

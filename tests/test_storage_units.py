@@ -32,14 +32,44 @@ def test_storage_bar_shows_the_plan_size(qapp):
     assert "214" not in bar.accessibleName()
 
 
-def test_pointing_at_the_storage_shows_what_takes_the_room(qapp):  # noqa: F811
+def test_pointing_at_the_storage_shows_what_takes_the_room(qapp):
+    from PySide6.QtCore import QEvent, QPointF, Qt
+    from PySide6.QtGui import QEnterEvent
+
     from skyfold.ui import flyout, theme
 
     bar = flyout.StorageBar(theme.palette("light"))
-    bar.set(74 * 1024**3, 200 * 1024**3, [("Photos", 38 * 1024**3, "photos"), ("Drive", 29 * 1024**3, "docs"),
-                                         ("Other", 7 * 1024**3, "warn")])
-    tip = bar.toolTip()
-    for words in ("Photos", "38 GB", "Drive", "29 GB", "Other", "7 GB", "126 GB"):
-        assert words in tip
+    gib = 1024**3
+    bar.set(74 * gib, 200 * gib, [("Photos", 38 * gib, "photos"), ("Drive", 29 * gib, "docs"), ("Other", 7 * gib, "warn")])
+    bar.resize(360, 30)
+    bar.show()
+    assert bar.card is None and not bar.toolTip()  # (no tooltip over the card)
+    at = QPointF(5, 5)
+    qapp.sendEvent(bar, QEnterEvent(at, at, at))
+    card = bar.card
+    assert card.isVisible() and card.width() == bar.width()
+    assert card.windowFlags() & Qt.ToolTip == Qt.ToolTip and card.focusPolicy() == Qt.NoFocus
+    assert [(name, flyout.storage_text(n)) for name, n, _ in card.lines()] == [
+        ("Photos", "38 GB"), ("Drive", "29 GB"), ("Other", "7 GB"), ("Free", "126 GB")]
+    assert not card.grab().isNull()
+    qapp.sendEvent(bar, QEvent(QEvent.Leave))
+    assert not card.isVisible()
+    qapp.sendEvent(bar, QEnterEvent(at, at, at))
+    bar._toggle()  # a click keeps the same open below the bar: the card steps aside
+    assert not card.isVisible() and not bar.details.isHidden()
+    qapp.sendEvent(bar, QEnterEvent(at, at, at))
+    assert not card.isVisible()
     assert bar.bar.parent() is bar  # one owner from the start (it was freed twice)
+    bar.hide()
     bar.deleteLater()
+
+
+def test_light_glass_stays_neutral_over_a_colourful_desktop(qapp):
+    from PySide6.QtGui import QColor, QImage
+
+    from skyfold.ui import glass
+
+    shot = QImage(700, 600, QImage.Format_ARGB32)
+    shot.fill(QColor(20, 90, 220))
+    c = glass.compose(shot, (700, 600), "light").pixelColor(300, 300)
+    assert c.blue() - c.red() < 14 and c.lightness() > 215

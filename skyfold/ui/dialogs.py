@@ -1451,7 +1451,7 @@ class SettingsDialog(_Dialog):
         head.setObjectName("SettingsHead")
         head.setFixedHeight(self.HEADER)
         hl = QHBoxLayout(head)
-        hl.setContentsMargins(D.METRIC['icon'], D.SPACE['s'], D.SPACE['m'], 0)
+        hl.setContentsMargins(self.PAGE_MARGIN + D.SPACE['xs'], D.SPACE['s'], D.SPACE['m'], 0)  # (above the rows' text)
         hl.setSpacing(D.SPACE['s'])
         self.tab_title = _label("", "TabTitle")
         hl.addWidget(self.tab_title, 1, Qt.AlignVCenter)
@@ -1757,8 +1757,8 @@ class SettingsDialog(_Dialog):
         body = QWidget()
         body.setObjectName("Root")
         lay = QVBoxLayout(body)
-        lay.setContentsMargins(self.PAGE_MARGIN, 0, self.PAGE_MARGIN, self.PAGE_MARGIN)
-        lay.setSpacing(CARD_GAP)
+        lay.setContentsMargins(self.PAGE_MARGIN, 0, self.PAGE_MARGIN, D.SPACE["m"])
+        lay.setSpacing(D.SPACE["l"])  # (groups stand apart by room alone, without boxes)
         scroll.setWidget(body)
         self.stack.addWidget(scroll)
         return lay
@@ -1981,7 +1981,7 @@ class SettingsDialog(_Dialog):
 
         services = self._group(lay, t("Optional services"))
         _, columns = self._row(services)
-        columns.setContentsMargins(D.SPACE["s"], D.SPACE["s"], D.SPACE["s"], D.SPACE["xs"])
+        columns.setSpacing(D.SPACE["xl"])
         self.service_switches = {}
         for key, name, detail in (
                 ("drive", t("iCloud Drive"), t("Sync files in both directions.")),
@@ -1989,17 +1989,18 @@ class SettingsDialog(_Dialog):
                 ("bookmarks", t("Bookmarks"), t("Copy Safari bookmarks to this PC."))):
             toggle = self._switch(getattr(self.s, key + "_enabled"))
             self.service_switches[key] = toggle
-            cell = QVBoxLayout()
+            toggle.state = False  # (three in a row: the knob and its fill say it, without "On" beside each)
+            toggle.setFixedWidth(D.SIZE["toggle"]["width"] + 2 * Toggle.PAD)
+            cell = QHBoxLayout()
             cell.setSpacing(D.SPACE["xs"])
-            label = _label(name, "RowLabel", True)
-            label.setAlignment(Qt.AlignCenter)
+            label = _label(name, "RowLabel")
             label.setBuddy(toggle)
             toggle.setAccessibleName(name)
             toggle.setAccessibleDescription(detail)
             label.setToolTip(detail)
             toggle.setToolTip(detail)
-            cell.addWidget(label)
-            cell.addWidget(toggle, 0, Qt.AlignHCenter)
+            cell.addWidget(label, 1)
+            cell.addWidget(toggle, 0, Qt.AlignVCenter)
             columns.addLayout(cell, 1)
         self._info(services, (t("Disabled services disappear from the panel and tray. Files stay on this PC."),))
 
@@ -2134,7 +2135,7 @@ class SettingsDialog(_Dialog):
         from .settings_parts import ElidedLabel
 
         self.folders_text = ElidedLabel(mode=Qt.ElideRight)
-        self.folders_text.setObjectName("SetTitle")
+        self.folders_text.setObjectName("RowLabel")
         choose = QPushButton(t("Choose folders…"))
         choose.setCursor(Qt.PointingHandCursor)
         choose.clicked.connect(lambda: self._choose_folders() and self.drive_on.isChecked() and self._apply())
@@ -2375,7 +2376,7 @@ class SettingsDialog(_Dialog):
         col.setSpacing(0)
         col.addWidget(_label(APP_NAME, "SetHead"))
         version = _label(t("Version {version}", version=VERSION), "SetSub")
-        version.setFont(_mono_font(D.PX['small']))  # (versions in Cascadia Mono)
+        version.setFont(_number_font(D.PX['small']))
         col.addWidget(version)
         row.addLayout(col, 1)
         check = QPushButton(t("Check for updates"))
@@ -2411,8 +2412,9 @@ class SettingsDialog(_Dialog):
                         lambda: _open_url("https://www.gnu.org/licenses/gpl-3.0.html"))
         self._link_card(links, "search", t("Show the log file"), None, _show_log)
         self._diagnostics(lay)
-        lay.addWidget(_label(t("Skyfold is not made by Apple. It uses the same web services as iCloud.com."),
-                             "Hint", True))
+        apart = _label(t("Skyfold is not made by Apple. It uses the same web services as iCloud.com."), "Hint", True)
+        apart.setContentsMargins(D.SPACE["xs"], 0, 0, 0)  # (under the rows' text)
+        lay.addWidget(apart)
         lay.addStretch(1)
 
     def _diagnostics(self, lay) -> None:
@@ -2774,13 +2776,11 @@ class SettingsDialog(_Dialog):
 
 
 # shared parts of the compact windows (Drive folders, update, Find My) -------------------------
-_MONO = D.FONT["mono"]
+def _number_font(px: float = D.PX["caption"]) -> QFont:
+    """Counts, sizes, times and versions: the app's own font, every digit equally wide."""
+    from .library_frame import count_font
 
-
-def _mono_font(px: float = D.PX["caption"]) -> QFont:
-    """Cascadia Mono for counts, sizes, times and versions (as in the 1.1 design)."""
-    f = QFont()
-    f.setFamilies(_MONO)
+    f = count_font(QFont())
     f.setPixelSize(round(px))
     return f
 
@@ -3005,7 +3005,7 @@ class DriveFoldersDialog(OwnTitleBar, _Dialog):
             files, size = self.sizes.get(it.path, (0, 0))
             if files:
                 node.setText(1, t("{files} files · {size}", files=count_text(files), size=size_text(size)))
-                node.setFont(1, _mono_font(D.PX['caption']))
+                node.setFont(1, _number_font(D.PX['caption']))
                 node.setTextAlignment(1, Qt.AlignRight | Qt.AlignVCenter)
             self._paint_item(node)
             node.addChild(QTreeWidgetItem([t("Loading…"), ""]))  # makes it expandable
@@ -4041,11 +4041,11 @@ class DeviceRow(SoftCard):
 
     @staticmethod
     def _details(dev) -> tuple[str, str]:
-        """The quieter line: model, battery, online and when it was located (numbers and times in
-        Cascadia Mono). Returns it as plain text (screen readers) and as markup."""
+        """The quieter line: model, battery, online and when it was located . Returns it
+        as plain text (screen readers) and as markup."""
         import html
 
-        mono = f"<span style=\"font-family:{D.stack('mono')}\">{{}}</span>"
+        mono = "<span>{}</span>"
         plain: list[str] = []
         rich: list[str] = []
         if dev.model:
@@ -4202,7 +4202,7 @@ class UpdateDialog(OwnTitleBar, _Dialog):
         title = _label(t("Skyfold {version} is available", version=rel.version), "Title", True)
         title.setTextFormat(Qt.PlainText)
         col.addWidget(title)
-        mono = f"<span style=\"font-family:{D.stack('mono')}\">{{}}</span>"
+        mono = "<span>{}</span>"
         have = _label(html.escape(t("You have version {version}.", version="\x00")).replace(
             "\x00", mono.format(html.escape(VERSION))), "Lead", True)
         have.setTextFormat(Qt.RichText)

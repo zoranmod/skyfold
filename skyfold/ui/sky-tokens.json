@@ -343,8 +343,9 @@
         "note": 150,
         "over_capture": 160
       },
-      "window_tint_alpha": {"$comment": "Per theme, over the backdrop that agrees with it and the one that works against it (Light: a dark one).", "light": [190, 238], "dark": [168, 222], "stealth": [188, 228]},
+      "window_tint_alpha": {"$comment": "Per theme, over the backdrop that agrees with it and the one that works against it (Light: a dark one).", "light": [216, 240], "dark": [168, 222], "stealth": [188, 228]},
       "stealth_neutral_backdrop": true,
+      "light_backdrop_colour": 0.3,
       "tint_alpha_bright_max": 215,
       "tint_alpha_cap": 240,
       "tint_light_inverted": true,
@@ -1157,6 +1158,7 @@
       "target_height": 760,
       "service_line": 42,
       "line_alpha": 0.1,
+      "card_lift": {"light": 0.7, "dark": 0.09},
       "history_row": 46,
       "min_list_height": 104,
       "doc_side": 40,

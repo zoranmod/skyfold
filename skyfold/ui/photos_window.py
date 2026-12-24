@@ -1797,7 +1797,7 @@ class PhotosWindow(LibraryDialog):
         hc = self._contrast = contrast_colors()
         fill, ink = (hc["high"], hc["high_text"]) if hc else action_pair(c, "primary")
         self._check_fill, self._check_ink = QColor(fill), QColor(ink)
-        mono = f"font-family:{D.stack('mono')}"
+        mono = f"font-family:{D.stack('text')}"
         self.setStyleSheet(self.frame_style() +
             f"QListWidget#PhotoSide {{background:transparent;border:none;padding:{D.SPACE['xs']}px {D.SPACE['s']}px;outline:0}}"
             f"#PhotoSide::item, #PhotoSide::item:selected, #PhotoSide::item:hover "

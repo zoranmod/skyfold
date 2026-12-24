@@ -402,7 +402,7 @@ class SettingsTabs(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         # the darker strip (Skyshot: black at 30/255 under the column) and a hairline at its right edge
-        p.fillRect(self.rect(), QColor(*D.LAYER['black'][:3], 14 if light else 30))
+        p.fillRect(self.rect(), QColor(*D.LAYER['black'][:3], 5 if light else 30))
         p.fillRect(QRectF(self.width() - 1, 0, 1, self.height()), QColor(*D.LAYER['black_20']) if light else QColor(*D.LAYER['white_20']))
         p.save()
         p.translate(18, 16)
@@ -469,13 +469,10 @@ class SettingsTabs(QWidget):
             p.setPen(QPen(QColor(c["focus_ring"]), D.STROKE["focus"]))
             p.setBrush(Qt.NoBrush)
             p.drawRoundedRect(self.tab_rect(self.current).adjusted(-2, -2, 2, 2), radius + 2, radius + 2)
-        mono = QFont()
-        mono.setFamilies(D.FONT["mono"])
-        mono.setPixelSize(round(TOKENS["type"]["mono"]["size"]))
         # the version only where it fits under the last tab (a short window drew it over the tab;
         # About says it too; design review, finding 15)
         if self.version_shown():
-            p.setFont(mono)
+            p.setFont(small)
             p.setPen(QColor(c.get("muted2", c["muted"])))
             p.drawText(QRectF(22, self.height() - 40, self.side - 30, 20), Qt.AlignLeft | Qt.AlignVCenter,
                        self.version)
