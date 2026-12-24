@@ -52,6 +52,7 @@ def startup(tmp_path, monkeypatch):
         if hasattr(d, 'cancel'):
             QTest.mouseClick(d.cancel, Qt.LeftButton)
         d.deleteLater()
+    c.flyout.hide()  # (left open, it was placed again during another file's tests)
     c.flyout.deleteLater(); c.tray.deleteLater(); app.processEvents()
 
 

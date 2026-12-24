@@ -27,7 +27,7 @@ from . import tokens as D
 from ..config import save_text
 from ..i18n import t
 from ..worker import fmt_time
-from .glow import GlowTile
+from .glow import GlowTile, HoverButton
 from .icons import glyph
 from .theme import service_color
 
@@ -148,7 +148,7 @@ def notice_color(c: dict[str, str], icon: str, tone: str | None) -> str:
     return service_color(c, icon) or c["accent_fg"]
 
 
-class BellButton(QToolButton):
+class BellButton(HoverButton):
     """The bell beside the Settings gear; a small accent badge counts the new notifications."""
 
     def __init__(self, palette: dict[str, str]) -> None:
@@ -161,8 +161,7 @@ class BellButton(QToolButton):
 
     def apply_palette(self, palette: dict[str, str]) -> None:
         self.c = palette
-        self.setIcon(glyph("bell", palette["muted"]))
-        self.update()
+        self.set_glyph("bell", palette, palette["muted"])
 
     def set_count(self, n: int) -> None:
         self.count = max(0, int(n))

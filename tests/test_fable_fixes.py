@@ -19,17 +19,6 @@ def test_the_footer_time_is_short_enough(qapp):  # noqa: F811
     assert len(week) <= 10 and ":" in week  # "Thu 20:17"
 
 
-def test_a_long_footer_value_is_elided_not_cut(qapp):  # noqa: F811
-    from skyfold.ui.panel_parts import FootTime
-
-    f = FootTime()
-    f.resize(40, 34)
-    f.show()
-    f.setText("Last checked\n27.11.2026. 20:17")
-    assert f.value.text().endswith("…") and f.text() == "Last checked\n27.11.2026. 20:17"
-    f.close()
-
-
 def test_a_pass_that_ended_for_a_reason_shows_no_green_tick(qapp):  # noqa: F811
     from skyfold.i18n import t
     from skyfold.ui import flyout, theme

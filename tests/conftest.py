@@ -4,6 +4,7 @@ Some tests open real windows, worker threads and thread-pool tasks. Left to the 
 own teardown, Qt sometimes crashes after all tests have passed, which fails CI at random.
 """
 
+import gc
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -29,6 +30,14 @@ def pytest_configure(config):
     env = pytest.MonkeyPatch()
     config.add_cleanup(env.undo)
     _isolate_profile(Path(session_folder.name), env)
+    gc.disable()  # as the app does: garbage is collected in the main thread only (skyfold.main_gc)
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_runtest_teardown(item):
+    from skyfold.main_gc import collect_if_due
+
+    collect_if_due()
 
 
 def pytest_sessionfinish(session, exitstatus):

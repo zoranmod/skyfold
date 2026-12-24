@@ -1,12 +1,12 @@
-"""The three service rows share one rounded card: the hover (and the keyboard focus ring) take the
-card's shape, straight across between rows and rounded only at the card's own corners. (Each row had
-its own 6 px corners: they showed in the middle of the card and stuck out past its 8 px corners.)
-Made-up data only."""
+"""The service rows stand on the panel itself, with a thin line between them and no card around them:
+the hover and the keyboard focus ring are one rounded shape per row. The header says when Skyfold last
+checked, quietly after the state. Made-up data only."""
 from __future__ import annotations
 
 import pytest
-from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QImage
+from PySide6.QtCore import QPoint, QPointF, QRectF, Qt
+from PySide6.QtGui import QColor, QImage, QRegion
+from PySide6.QtWidgets import QWidget
 
 from skyfold.ui import flyout, theme
 from tests.test_review27_codex_ui_probes import qapp  # noqa: F401
@@ -31,31 +31,15 @@ def panel(qapp, request):  # noqa: F811
     qapp.setStyleSheet(before)
 
 
-def _corner_in(path, rect: QRectF, top: bool) -> bool:
-    y = rect.top() + 0.5 if top else rect.bottom() - 0.5
-    return path.contains(QPointF(rect.left() + 0.5, y)) or path.contains(QPointF(rect.right() - 0.5, y))
-
-
-def test_the_middle_row_is_lit_straight_across(panel):
+def test_every_row_has_the_same_rounded_hover(panel):
     f, _ = panel
-    shape = f.row_drive.shape_in_card()
-    r = QRectF(f.row_drive.rect())
-    # inside the card's edge line on the left and right, but square at all four corners
-    assert shape.contains(QPointF(1.5, 0.5)) and shape.contains(QPointF(1.5, r.height() - 0.5))
-    assert shape.contains(QPointF(r.width() - 1.5, 0.5)) and shape.contains(QPointF(r.width() - 1.5, r.height() - 0.5))
-
-
-def test_the_end_rows_follow_the_cards_corners(panel):
-    f, _ = panel
-    card = f.services_card
-    for row, top in ((f.row_photos, True), (f.row_notes, False)):
-        shape = row.shape_in_card()
-        rr = QRectF(row.rect())
-        assert not _corner_in(shape, rr, top), "the card's rounded corner stays outside the hover"
-        assert _corner_in(shape, rr, not top), "the corners next to the other rows stay square"
-        # never past the card itself
-        card_path = card.card_path().translated(-row.x(), -row.y())
-        assert card_path.contains(shape)
+    for row in (f.row_photos, f.row_drive, f.row_notes):
+        shape, r = row.hover_shape(), QRectF(row.rect())
+        assert shape.boundingRect() == r
+        assert shape.contains(r.center()) and shape.contains(QPointF(1.0, r.center().y()))
+        for x in (0.5, r.width() - 0.5):
+            for y in (0.5, r.height() - 0.5):
+                assert not shape.contains(QPointF(x, y))
 
 
 def test_hover_and_ring_come_from_the_style_sheet(panel):
@@ -65,27 +49,38 @@ def test_hover_and_ring_come_from_the_style_sheet(panel):
     assert row.ringColor == QColor(c["focus_ring"])
 
 
-def test_a_hovered_middle_row_is_lit_into_its_corners(panel, qapp):  # noqa: F811
+def test_a_hovered_row_is_lit_and_a_calm_one_is_bare(panel):
     f, _ = panel
     row = f.row_drive
-    row.setAttribute(Qt.WA_UnderMouse, True)
-    lit = QImage(row.size(), QImage.Format_ARGB32)
-    lit.fill(0)
-    row.render(lit)
-    row.setAttribute(Qt.WA_UnderMouse, False)
-    calm = QImage(row.size(), QImage.Format_ARGB32)
-    calm.fill(0)
-    row.render(calm)
-    # 2 px in from the top-left corner: lit when hovered (a 6 px rounded corner left it unlit)
-    assert lit.pixelColor(2, 1) != calm.pixelColor(2, 1)
+
+    def drawn(under: bool) -> QImage:
+        row.setAttribute(Qt.WA_UnderMouse, under)
+        img = QImage(row.size(), QImage.Format_ARGB32)
+        img.fill(0)
+        row.render(img, QPoint(), QRegion(), QWidget.RenderFlags(0))
+        row.setAttribute(Qt.WA_UnderMouse, False)
+        return img
+
+    y = row.height() // 2
+    assert drawn(False).pixelColor(2, y).alpha() == 0, "no card behind the rows"
+    assert drawn(True).pixelColor(2, y).alpha() > 0
 
 
-def test_last_checked_is_quiet_and_centred(panel):
-    """The footer's "Last checked" over "just now": one quiet style for both lines, centred."""
+def test_the_header_says_when_it_last_checked(panel):
     f, _ = panel
-    lab = f.checked_label
-    cap, val = lab.caption, lab.value
-    assert cap.alignment() & Qt.AlignHCenter and val.alignment() & Qt.AlignHCenter
-    assert val.font().weight() == cap.font().weight()
-    assert val.font().pointSizeF() == cap.font().pointSizeF()
-    assert val.palette().color(val.foregroundRole()) == cap.palette().color(cap.foregroundRole())
+    assert f.state == "idle" and not f.status_when.isHidden() and f.status_when.text().startswith("· ")
+    assert f.status_icon.isHidden(), "all is well: the words say it"
+    f.set_state("syncing", "Downloading")
+    assert f.status_when.isHidden() and not f.status_icon.isHidden()
+
+
+def test_sync_now_keeps_its_place_and_width(panel, qapp):  # noqa: F811
+    f, _ = panel
+    before = f.sync_btn.geometry()
+    assert before.width() > 200
+    f.set_state("syncing", "Downloading")
+    qapp.processEvents()
+    assert f.sync_btn.geometry() == before
+    f.set_state("idle", "")
+    qapp.processEvents()
+    assert f.sync_btn.geometry() == before

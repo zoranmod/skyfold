@@ -60,11 +60,15 @@ $excludeArgs = $exclude | ForEach-Object { "--exclude-module"; $_ }
 # --noupx: PyInstaller packs the DLLs with UPX by itself when it finds one on PATH, and packed files
 # are what antivirus programs distrust most. The files stay as their makers built them.
 try {
+    # The browser extension goes in unpacked: Settings > Bookmarks hands it out to Edge and Chrome.
+    & $py (Join-Path $PSScriptRoot "extension\build.py") | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "The browser extension could not be built. The previous build is unchanged." }
     & $py -m PyInstaller --noconfirm --clean --windowed --onedir --noupx --name Skyfold `
     --icon "$PSScriptRoot\skyfold.ico" --version-file $verFile --collect-submodules pyicloud --collect-data pyicloud `
     --collect-data fido2 --collect-data certifi --collect-data tzdata `
     --add-data "$PSScriptRoot\skyfold\ui\sky-tokens.json;skyfold\ui" `
     --add-data "$PSScriptRoot\skyfold\ui\fonts;skyfold\ui\fonts" `
+    --add-data "$PSScriptRoot\dist\extension\chrome;extension\chrome" `
     @excludeArgs `
     --distpath $stage --workpath (Join-Path $work "build") --specpath $work "$PSScriptRoot\run.py"
     if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed. The previous build is unchanged." }

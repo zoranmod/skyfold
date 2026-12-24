@@ -1646,9 +1646,11 @@ class Controller(QObject):
     def start(self, show: bool) -> None:
         self._browser_link()
         if getattr(sys, "frozen", False):
-            from . import updater
+            from . import browser_extension, updater
 
             updater.remove_unfinished()
+            if not store.packaged():
+                browser_extension.refresh()
         # Start with Windows is never rewritten here: a program that re-adds itself to Run at every
         # start looks like malware to antivirus programs. If the entry points elsewhere (an older
         # copy, or it was removed), Settings shows it off and switching it on writes it again.
@@ -1698,6 +1700,9 @@ def main() -> int:
             pass
     QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     app = QApplication(sys.argv)
+    from .main_gc import keep_in_main_thread
+
+    keep_in_main_thread(app)  # (a window freed by a sync thread could be deleted twice)
     app.setApplicationName(APP_NAME)
     app.setQuitOnLastWindowClosed(False)
     app.setStyle("Fusion")

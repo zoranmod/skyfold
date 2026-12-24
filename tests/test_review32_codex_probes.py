@@ -400,6 +400,7 @@ def test_orphan_wal_must_survive_start_if_preservation_fails(notes_env, tmp_path
     monkeypatch.setattr(config, "_copy_new", copy_blocked)
     monkeypatch.setattr(app, "setup_logging", config.migrate_private_files)
     monkeypatch.setattr(app, "QApplication", ShellApp)
+    monkeypatch.setattr("skyfold.main_gc.keep_in_main_thread", lambda _app: None)  # (needs a real Qt app)
     # This headless startup probe has no Qt font database.
     monkeypatch.setattr("skyfold.ui.typography.install", lambda _shell: True)
     monkeypatch.setattr(app, "QLocalSocket", lambda: SimpleNamespace(

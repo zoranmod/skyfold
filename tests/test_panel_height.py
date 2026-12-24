@@ -159,9 +159,11 @@ def test_long_service_details_stay_on_one_line_and_never_change_the_panels_heigh
         assert row.height() == row_height
         assert row.detail.height() < 2 * row.detail.fontMetrics().lineSpacing()  # one line
         assert "\n" not in row.detail.text()
-    # cut short with "…": the whole line is in the row's tooltip, as plain text
-    assert g.row_photos.detail.clipped()
-    whole = g.row_photos.detail.text()
+    # said in fewer words, never cut in the middle of a number: the whole line is in the row's tooltip,
+    # as plain text
+    whole = g.row_photos._detail_full
+    assert g.row_photos.detail.text() != whole
+    assert not g.row_photos.detail.clipped()
     assert "1,234,567" in whole and whole.endswith("first sync in progress")
     assert html.escape(whole) in g.row_photos.toolTip() and g.row_photos.toolTip().startswith("<qt>")
     assert whole in g.row_photos.accessibleName()

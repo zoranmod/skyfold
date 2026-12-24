@@ -336,7 +336,7 @@ QToolButton#Bar:disabled {{ color: {c['disabled']}; }}
 QToolButton#Bar:focus {{ border: {D.SPACE['xxs']}px solid {c['focus_ring']}; }}
 QToolButton#Bar::menu-indicator {{ image: none; width: 0; }}
 QToolButton#Bar[primary="true"], QToolButton#Bar[wide="true"] {{ font-size: {D.PT['label']}pt; font-weight: 600;
-    padding: 0 {D.SPACE['m']}px; min-width: {D.METRIC['filter']}px; max-width: {D.METRIC['filter']}px; }}
+    padding: 0 {D.SPACE['m']}px; min-width: {D.METRIC['filter']}px; max-width: {D.SIZE['tray_panel']['width']}px; }}
 {tray_action_style(c)}
 QToolButton#Bar[wide="true"]:focus {{ border: {D.SPACE['xxs']}px solid {c['text']}; }}
 QToolButton#Bar[primary="true"]:focus {{ border: {D.SPACE['xxs']}px solid {c['text']}; }}
@@ -379,8 +379,6 @@ QLabel#Big {{ font-family:{D.stack('display')}; font-size: {D.PT['title']}pt; fo
 QLabel#Section {{ font-size: {D.PT['fine']}pt; font-weight: 600; color: {c['muted']}; }}
 QLabel#Small {{ font-size: {D.PT['caption']}pt; }}
 QLabel#Legend {{ font-size: {D.PT['caption']}pt; color: {c['muted']}; }}
-QLabel#FootCap {{ font-size: {D.PT['hint']}pt; color: {c['muted']}; }}
-QLabel#FootVal {{ font-size: {D.PT['hint']}pt; color: {c['muted']}; }}
 QFrame#ActRow {{ background: transparent; border: none; border-radius: {D.RADIUS['control']}px; }}
 QFrame#ActRow[link="true"]:hover {{ background: {c['hover']}; }}
 QFrame#ActRow:focus {{ border: {D.SPACE['xxs']}px solid {c['focus_ring']}; }}
@@ -454,7 +452,7 @@ QLabel#RowSub {{ font-size: {D.PT['amount']}pt; color: {c.get('muted2', c['muted
 QLabel#SectionLabel {{ font-size: {D.PT['body']}pt; font-weight: 600; }}
 QLabel#RowLabel:disabled, QLabel#RowHead:disabled, QLabel#RowSub:disabled,
 QLabel#SectionLabel:disabled {{ color: {c['disabled']}; }}
-QFrame#RowLine {{ background: {c['border']}; border: none; margin: 0 {D.SPACE['m']}px; }}
+QFrame#RowLine {{ background: {c['border']}; border: none; margin: 0 {D.SPACE['xs']}px; }}
 QFrame#SetRow {{ background: transparent; }}
 ClickCard#LinkRow {{ qproperty-fill: transparent; qproperty-stroke: transparent; qproperty-shade: transparent; }}
 ClickCard#LinkRow[hot="true"] {{ qproperty-fill: {c['hover']}; }}

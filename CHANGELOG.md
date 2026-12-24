@@ -7,6 +7,7 @@ All notable changes to Skyfold are listed here. The format follows [Keep a Chang
 ## [1.6.0] - 2026-12-22
 
 ### Added
+- **The browser extension comes with portable Skyfold.** *Settings → Bookmarks → Browser extension* opens its folder and copies the path for *Load unpacked* in Edge or Chrome. Skyfold renews the folder after an update.
 - **iPhone & iPad (experimental).** Review one new Edge or Chrome link and save an HTML file to iCloud Drive. Import it once in Safari, then check both devices. This requires full Drive sync. The file is unencrypted. See [instructions and limitations](docs/favorites.md#iphone-and-ipad).
 - **Safari Favorites (experimental).** An optional encrypted handoff of the Edge or Chrome bookmarks bar to a separate [Mac companion](docs/favorites.md). Compare ordered Favorites and assist with one new link at a time. Safari changes still require an action on the Mac.
 - **Bookmarks window (preview).** Compare profiles, search by site or folder, inspect duplicates and export selected links. With the matching 1.1.0 extension and portable app, connect one folder or all supported personal folders. Review browser changes, undo individual edits and recover missing addresses from saved versions. Smart Sync optionally copies new links in one direction. It checks Safari record identity, holds back returning addresses and checks pending automatic copies again when a browser reconnects. Safari stays read-only.
@@ -21,6 +22,7 @@ All notable changes to Skyfold are listed here. The format follows [Keep a Chang
 - **Quitting** no longer leaves a hidden process behind. A failed update restores the whole previous version. A network folder that can't be reached is no longer called an overlap.
 - **A restored copy of your Photos or Drive folder** starts afresh. Files the copy lacks are downloaded again, and nothing newer in iCloud is deleted or replaced.
 - **Shared Drive folders.** A file moved into a download-only share stays in your iCloud Drive. Temporary files of an interrupted replacement are removed.
+- **A rare crash.** Windows that were closed while a sync was running could be freed twice, which ended Skyfold. Memory is now cleaned up in the main thread only.
 - **Notes pictures.** A disturbance right after a note's page was replaced no longer removes the note's pictures on this PC.
 - **Updates** restore the old version as a whole or not at all, wait for a file that is briefly in use, and start from folders with brackets in the name.
 - **Clearer warnings.** Signing out says that bookmark history and backups are deleted. When the saved choice of Drive folders is damaged, Skyfold says that Drive is off and why.
@@ -47,6 +49,10 @@ All notable changes to Skyfold are listed here. The format follows [Keep a Chang
 - **Updates.** Skyfold reports an incomplete release and checks the package before unpacking. Cancelling an update removes the temporary copy for that attempt. A failed local build keeps the previous settings in place.
 
 ### Changed
+- **Tray panel.** Photos, iCloud Drive, Notes and Bookmarks take one line each, with thin lines instead of cards. The header says how the sync is going and when Skyfold last checked; a status card appears only for a problem, a question or a note. iCloud storage is one line: point at it to see what Photos, Drive and the rest take and what is free. Recent activity gets the room, and the panel is 40 pixels taller. *Hide recent activity* is now in the More menu.
+- **Windows without boxes.** Settings, Activity, Find My and the update window use headings and thin lines instead of cards.
+- **Icons.** The line icons are redrawn in two tones: the outline and a soft fill of the same colour.
+- **The panel's icon buttons** light up under the pointer. The panel's glass had hidden their hover effect.
 - **Typography.** Skyfold and the browser extension now include Inter Regular and SemiBold. Times and technical values retain their monospaced font. No system-wide font installation is needed.
 - **Themes.** Each theme keeps its own look over any wallpaper. Light no longer turns grey over a dark desktop, Dark no longer washes out over a bright one, and Stealth stays neutral and apart from OLED.
 - **Changing a Settings page** is one calm movement: the page fades in, and the chosen tab and the window's height move with it. The background no longer flickers. Rows have a little more room.
@@ -55,9 +61,9 @@ All notable changes to Skyfold are listed here. The format follows [Keep a Chang
 - **Problems are explained.** Click a problem in the tray panel (or its *Details* button) to see what Skyfold was doing, why it most likely happened (for example Apple's server was busy, or the disk is full) and whether you need to do anything.
 - **Uploading photos asks first.** *Settings → Photos → Uploading* says that photos and videos already in the folder and its subfolders are sent too, and turning it on shows the folder and asks, with *Cancel* as the default.
 - **Notifications:** *Off* is now called *Important only*, because sign-in, deletions waiting for your OK and updates still show.
-- **Each Clear says what it clears.** The panel's *Hide* hides recent activity there only; the bell's clears notifications; *Clear all history…* in Activity covers every service and date, also entries the filter hides.
+- **Each Clear says what it clears.** *Hide recent activity* in the More menu empties the panel's list only; the bell's clears notifications; *Clear all history…* in Activity covers every service and date, also entries the filter hides.
 - **The update window shows what changed since your version**, not only in the newest release.
-- **One look.** Service icons in Settings carry their colour; the panel's small buttons are quiet until the pointer is on them; sync-pass cards share one shape in the panel and the Activity window. About opens the settings and data folders. When folders stop syncing, the question lists every one of them. Find My says how old the shown devices are first, and *Play sound* can be sent again. The iCloud Drive folder chooser has *Try again*.
+- **One look.** Service icons in Settings carry their colour; the panel's small buttons are quiet until the pointer is on them; a thin line parts one sync from the next in the panel and the Activity window. About opens the settings and data folders. When folders stop syncing, the question lists every one of them. Find My says how old the shown devices are first, and *Play sound* can be sent again. The iCloud Drive folder chooser has *Try again*.
 - **Keyboard and screen readers.** The focus ring shows from the first Tab in Photos; Photo Info scrolls, can be selected with the keyboard and has *Copy path*; the photo on screen is named.
 - **Safari bookmarks extension** speaks German, and when it can't reach Skyfold it says that Edge, Chrome and Firefox need the portable Skyfold, or to import the HTML file with the Microsoft Store edition.
 - **Website.** It uses the app's colours and bare icons, fits narrow phones, and says clearly that the app sends nothing while the site counts page views.

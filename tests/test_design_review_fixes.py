@@ -69,8 +69,9 @@ def test_without_pending_deletions_the_menu_says_in_sync(qapp):  # noqa: F811
 
 # --- 13. a Drive error stays on the Drive row -------------------------------------------------------------
 
-def _dot(row) -> str:
-    return row.dot.styleSheet()
+def _dot(row) -> bool:
+    """A row's dot is there only when the service needs attention."""
+    return not row.dot.isHidden()
 
 
 def test_a_drive_error_marks_only_the_drive_row(qapp):  # noqa: F811
@@ -81,11 +82,11 @@ def test_a_drive_error_marks_only_the_drive_row(qapp):  # noqa: F811
                  "last_sync": "2026-12-01T08:00:00+00:00"})
     f.set_error_areas(["drive"])
     f.set_state("error", "Drive: couldn't read 2 folders")
-    assert "transparent" in _dot(f.row_photos) and "transparent" in _dot(f.row_notes)
-    assert "transparent" not in _dot(f.row_drive)
+    assert not _dot(f.row_photos) and not _dot(f.row_notes)
+    assert _dot(f.row_drive)
     assert t("Sync problem") in f.row_drive.accessibleName()
     f.set_error_areas([])  # the whole app (e.g. the sync folder is missing): every row
-    assert "transparent" not in _dot(f.row_photos)
+    assert _dot(f.row_photos)
     f.close()
 
 
@@ -153,14 +154,16 @@ def test_a_narrow_service_row_drops_the_size_before_the_counts(qapp):  # noqa: F
     f.close()
 
 
-def test_sync_pass_cards_use_the_card_radius_in_both_places():
+def test_sync_passes_are_parted_by_the_same_line_in_both_places():
     import inspect
 
-    from skyfold.ui import activity_window, flyout, tokens
+    from skyfold.ui import activity_window, flyout, theme, tokens
 
-    assert tokens.RADIUS["card"] == 8 and activity_window._Rows.GAP == tokens.SPACE["s"]
-    for src in (inspect.getsource(flyout), inspect.getsource(activity_window)):
-        assert 'tokens.RADIUS["card"])' in src
+    for mode in ("light", "dark", "oled", "stealth", "oled_stealth"):
+        line = flyout.pass_line(theme.palette(mode))
+        assert abs(line.alphaF() - tokens.COMPONENT["line_alpha"]) < 0.01
+    assert "pass_line(self.c)" in inspect.getsource(flyout.ActivityRow)
+    assert "pass_line(c)" in inspect.getsource(activity_window._Rows)
 
 
 # --- 2. uploads say what they send and ask first ----------------------------------------------------------

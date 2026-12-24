@@ -5,8 +5,8 @@ from __future__ import annotations
 import sys
 
 from PySide6.QtCore import QRect, QRectF, Qt, QVariantAnimation
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import QWidget
+from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen
+from PySide6.QtWidgets import QStyle, QStyleOptionToolButton, QStylePainter, QToolButton, QWidget
 
 from . import tokens as D
 from .icons import glyph
@@ -122,3 +122,85 @@ class GlowTile(QWidget):
         y = (self.height() - self.icon_size) // 2
         self._icon.paint(p, QRect(x, y, self.icon_size, self.icon_size))
         p.end()
+
+
+class HoverButton(QToolButton):
+    """An icon button that lights up under the pointer (Sky design D21): the blue tile fades in over the
+    button's own frame and the icon turns to the tile's ink. Drawn here, so a window's own style sheet
+    (the panel's glass) can't take the effect away."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.glyph_name = ""
+        self.c: dict[str, str] = {}
+        self.ink = ""
+        self._level = 0.0
+        self._anim = QVariantAnimation(self)
+        self._anim.valueChanged.connect(self._set_level)
+
+    def set_glyph(self, name: str, palette: dict[str, str], ink: str) -> None:
+        self.glyph_name, self.c, self.ink = name, palette, ink
+        self.setIcon(glyph(name, ink))
+        self.update()
+
+    def _set_level(self, level) -> None:
+        self._level = float(level)
+        self.update()
+
+    def _light_up(self, on: bool) -> None:
+        self._anim.stop()
+        target = 1.0 if on and self.isEnabled() else 0.0
+        if not animations_on() or not self.isVisible():
+            self._set_level(target)
+            return
+        self._anim.setDuration(D.TOKENS["motion"]["hover_in_ms" if on else "hover_out_ms"])
+        self._anim.setStartValue(self._level)
+        self._anim.setEndValue(target)
+        self._anim.start()
+
+    def enterEvent(self, e) -> None:  # noqa: N802 - Qt naming
+        self._light_up(True)
+        super().enterEvent(e)
+
+    def leaveEvent(self, e) -> None:  # noqa: N802 - Qt naming
+        self._light_up(False)
+        super().leaveEvent(e)
+
+    def hideEvent(self, e) -> None:  # noqa: N802 - Qt naming - (no leave event comes when the panel closes)
+        self._anim.stop()
+        self._set_level(0.0)
+        super().hideEvent(e)
+
+    def paintEvent(self, _e) -> None:  # noqa: N802 - Qt naming
+        p = QStylePainter(self)
+        opt = QStyleOptionToolButton()
+        self.initStyleOption(opt)
+        opt.text = ""
+        opt.icon = QIcon()
+        p.drawComplexControl(QStyle.CC_ToolButton, opt)  # the frame and the focus ring from the style sheet
+        if not self.glyph_name:
+            return
+        p.setRenderHint(QPainter.Antialiasing)
+        level = self._level if self.isEnabled() else 0.0
+        if level > 0:
+            hover = D.TOKENS["hover_tile"]
+            spec = hover["single"]
+            path = QPainterPath()
+            half = D.METRIC["hairline"] / 2
+            path.addRoundedRect(QRectF(self.rect()).adjusted(half, half, -half, -half), D.RADIUS["card"], D.RADIUS["card"])
+            tint = QColor(self.c["lit"])
+            for width, alpha in spec["glow"]:
+                tint.setAlpha(round(alpha * level))
+                p.strokePath(path, QPen(tint, width))
+            light = theme_kind(self.c) == "light"
+            tint.setAlpha(round(spec["fill_alpha"] * level * (hover["fill_scale_light"] if light else 1)))
+            p.fillPath(path, tint)
+            edge = QColor(self.c["lit_edge"])
+            edge.setAlpha(round(spec["edge_alpha"] * level))
+            p.strokePath(path, QPen(edge, D.METRIC["hairline"]))
+            if self.isDown():
+                p.fillPath(path, QColor(*D.LAYER["black_26"]))
+        ink = self.c["disabled"] if not self.isEnabled() else self.c["lit_ink"] if level > 0.5 else self.ink
+        size = self.iconSize().width()
+        x, y = (self.width() - size) // 2, (self.height() - size) // 2
+        glyph(self.glyph_name, ink, size).paint(p, QRect(x, y, size, size))

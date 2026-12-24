@@ -181,7 +181,7 @@ class _ReleaseNotes(QTextBrowser):
         self.setStyleSheet("QTextBrowser { background: transparent; border: none; }")
         self.viewport().setAutoFillBackground(False)
         doc = self.document()
-        doc.setDocumentMargin(D.SPACE['m'])
+        doc.setDocumentMargin(0)
         cur = QTextCursor(doc)
         cur.beginEditBlock()
         block = doc.begin()
@@ -1765,7 +1765,7 @@ class SettingsDialog(_Dialog):
 
     @staticmethod
     def _group(parent: QVBoxLayout, title: str | None = None) -> QVBoxLayout:
-        """A card of rows (hairlines between them) under an optional short title; returns the layout the
+        """A group of rows (hairlines between them, no box around them) under an optional short title; returns the layout the
         rows go in (its widget, layout.parentWidget(), the card, turns the group on and off)."""
         box = QWidget()
         outer = QVBoxLayout(box)
@@ -1775,7 +1775,7 @@ class SettingsDialog(_Dialog):
             lbl = _label(title, "SectionLabel")
             lbl.setContentsMargins(D.SPACE['xs'], 0, 0, 0)
             outer.addWidget(lbl)
-        card = SoftCard()
+        card = SoftCard(bare=True)
         card.setObjectName("SetCard")
         rows = QVBoxLayout(card)
         rows.setContentsMargins(0, 0, 0, 0)
@@ -1795,7 +1795,7 @@ class SettingsDialog(_Dialog):
         row.setObjectName("SetRow")
         row.setMinimumHeight(min_height)
         lay = QHBoxLayout(row)
-        lay.setContentsMargins(D.METRIC['glyph'], D.METRIC['compact_pad'], D.SPACE['m'], D.METRIC['compact_pad'])
+        lay.setContentsMargins(D.SPACE['xs'], D.METRIC['compact_pad'], D.SPACE['xs'], D.METRIC['compact_pad'])
         lay.setSpacing(CARD_GAP)
         group.addWidget(row)
         return row, lay
@@ -1859,7 +1859,7 @@ class SettingsDialog(_Dialog):
     def _info(self, group, lines, icon: str = "info") -> QFrame:
         """A row of things worth knowing: a few short lines in the quieter text."""
         row, lay = self._row(group)
-        lay.setContentsMargins(D.METRIC['glyph'], D.METRIC['gutter'], D.SPACE['m'], D.METRIC['gutter'])
+        lay.setContentsMargins(D.SPACE['xs'], D.METRIC['compact_pad'], D.SPACE['xs'], D.METRIC['compact_pad'])
         col = QVBoxLayout()
         col.setSpacing(D.METRIC['inset'])
         lines = list(lines)
@@ -1885,7 +1885,7 @@ class SettingsDialog(_Dialog):
         if sub:
             card.setAccessibleDescription(sub)
         row = QHBoxLayout(card)
-        row.setContentsMargins(D.METRIC['glyph'], D.METRIC['compact_pad'], D.SPACE['m'], D.METRIC['compact_pad'])
+        row.setContentsMargins(D.SPACE['xs'], D.METRIC['compact_pad'], D.SPACE['xs'], D.METRIC['compact_pad'])
         row.setSpacing(CARD_GAP)
         col = QVBoxLayout()
         col.setSpacing(D.METRIC['hairline'])
@@ -1974,7 +1974,7 @@ class SettingsDialog(_Dialog):
             from .flyout import StorageBar
 
             _, v = self._row(acc)
-            v.setContentsMargins(D.METRIC["glyph"], D.SPACE["s"], D.METRIC["glyph"], D.SPACE["m"])
+            v.setContentsMargins(D.SPACE["xs"], D.SPACE["s"], D.SPACE["xs"], D.SPACE["xs"])
             bar = StorageBar(self.c, large=True)
             bar.set(self.storage.get("used", 0), self.storage["total"], list(self.storage.get("parts", [])))
             v.addWidget(bar)
@@ -2198,6 +2198,13 @@ class SettingsDialog(_Dialog):
         self.bookmarks_dir = self._folder_card(
             fold, self.s.bookmarks_dir, t("Choose a folder for the bookmarks file"),
             t("“Safari Bookmarks.html” updates every 6 hours and when you click Sync now."))
+        if not store.packaged():  # (the Store edition can't connect to the extension)
+            self.extension_btn = QPushButton(t("Open folder"))
+            self.extension_btn.setCursor(Qt.PointingHandCursor)
+            self.extension_btn.clicked.connect(self._open_extension)
+            self._setting(fold, "globe", t("Browser extension"),
+                          t("Comes with Skyfold, for Edge and Chrome. Open folder also shows the steps."),
+                          self.extension_btn)
         how = self._group(lay, t("Import the HTML file"))
         self._setting(how, "globe", "Chrome",
                       t("Bookmarks and lists → Import bookmarks and settings → Import Bookmarks from HTML file."))
@@ -2214,6 +2221,28 @@ class SettingsDialog(_Dialog):
                             "in the extension. Then open Bookmarks in the panel."),
                           t("Deleted bookmarks, tab groups and the Reading List are left out.")))
         lay.addStretch(1)  # (the folder stays usable while Bookmarks is off)
+
+    def _open_extension(self) -> None:
+        """The extension's folder, ready to load: its path is on the clipboard and File Explorer shows it."""
+        import os
+        import subprocess
+
+        from .. import browser_extension
+
+        try:
+            folder = browser_extension.install()
+            QApplication.clipboard().setText(str(folder))
+            subprocess.Popen([os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "explorer.exe"),
+                              "/select,", str(folder)])
+        except OSError:
+            warn(self, t("Browser extension"), t("Couldn't open the extension's folder. Try again."))
+            return
+        inform(self, t("Browser extension"),
+               t("1. In the browser, open edge://extensions or chrome://extensions.\n"
+                 "2. Turn on Developer mode.\n"
+                 "3. Click “Load unpacked”, paste the folder’s path and choose the folder. The path is already "
+                 "copied.\n\n"
+                 "Firefox only keeps extensions signed by Mozilla. Until Skyfold’s is signed, import the HTML file there."))
 
     def drive_estimate(self) -> int | None:
         """Apple's "Docs" storage category: iCloud Drive plus app documents (a slight overestimate)."""
@@ -2331,7 +2360,7 @@ class SettingsDialog(_Dialog):
 
     def _build_about(self) -> None:
         lay = self._page(t("About"), "info")
-        head = SoftCard()
+        head = SoftCard(bare=True)
         head.setObjectName("SetCard")
         about = QVBoxLayout(head)
         about.setContentsMargins(0, 0, 0, 0)
@@ -2339,7 +2368,7 @@ class SettingsDialog(_Dialog):
         top = QWidget()
         row = QHBoxLayout(top)
         about.addWidget(top)
-        row.setContentsMargins(D.SPACE["l"], D.SPACE["s"], D.SPACE["l"], D.SPACE["s"])
+        row.setContentsMargins(D.SPACE["xs"], D.SPACE["s"], D.SPACE["xs"], D.SPACE["s"])
         row.setSpacing(D.SPACE['l'])
         row.addWidget(_logo(44))
         col = QVBoxLayout()
@@ -2394,10 +2423,10 @@ class SettingsDialog(_Dialog):
         from .settings_parts import IconLabel
 
         group = self._group(lay, t("Connection diagnostics"))
-        card = SoftCard()
+        card = SoftCard(bare=True)
         card.setObjectName("SetCard")
         outer = QVBoxLayout(card)
-        outer.setContentsMargins(D.SPACE["l"], D.SPACE["s"], D.SPACE["l"], D.SPACE["s"])
+        outer.setContentsMargins(D.SPACE["xs"], D.SPACE["s"], D.SPACE["xs"], D.SPACE["s"])
         outer.setSpacing(D.SPACE["s"])
         top = QHBoxLayout()
         top.setSpacing(D.SPACE['l'])
@@ -3172,8 +3201,11 @@ class _FitScroll(QScrollArea):
         self.viewport().setAutoFillBackground(False)
         content.setAutoFillBackground(False)
 
+    # (Qt may still ask while the window is being taken down, when the content is already gone)
     def _content_height(self) -> int:
         w = self.widget()
+        if w is None:
+            return 0
         lay = w.layout()
         width = self.viewport().width() if self.isVisible() else w.sizeHint().width()
         if lay is not None and lay.hasHeightForWidth():
@@ -3181,7 +3213,8 @@ class _FitScroll(QScrollArea):
         return w.sizeHint().height()
 
     def sizeHint(self) -> QSize:  # noqa: N802
-        return QSize(self.widget().sizeHint().width(), self._content_height())
+        w = self.widget()
+        return super().sizeHint() if w is None else QSize(w.sizeHint().width(), self._content_height())
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802
         return QSize(super().minimumSizeHint().width(), min(self.LEAST, self._content_height()))
@@ -3957,19 +3990,19 @@ class FolderSetupDialog(OwnTitleBar, _Dialog):
 
 # Find My ------------------------------------------------------------------------------------
 class DeviceRow(SoftCard):
-    """One device as a card: its icon on a tile tinted with the accent, the name, the battery and when
-    it was located on a quieter line, and its two actions as small buttons."""
+    """One device as a row: its icon, the name, the battery and when it was located on a quieter line,
+    and its two actions as small buttons."""
 
     def __init__(self, dev, palette: dict[str, str], get_api) -> None:
-        super().__init__()
+        super().__init__(bare=True)
         from .panel_parts import TintTile
 
         self.setObjectName("Device")
         self.setMinimumHeight(D.METRIC['preview'])
         self.dev, self.c, self.get_api = dev, palette, get_api
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(D.METRIC['glyph'], D.SPACE['m'], D.METRIC['glyph'], D.SPACE['m'])
-        lay.setSpacing(D.METRIC['glyph'])
+        lay.setContentsMargins(0, D.SPACE['m'], 0, D.SPACE['m'])
+        lay.setSpacing(D.SPACE['s'])
         self._tile = TintTile(36, 9)
         tl = QVBoxLayout(self._tile)
         tl.setContentsMargins(0, 0, 0, 0)
@@ -4185,9 +4218,9 @@ class UpdateDialog(OwnTitleBar, _Dialog):
         outer.addWidget(body, 1)
         lay.addWidget(_label(t("What's new"), "GroupLabel"))
         lay.addSpacing(D.SPACE['xs'])
-        card = SoftCard()
+        card = SoftCard(bare=True)
         cl = QVBoxLayout(card)
-        cl.setContentsMargins(D.METRIC['inset'], D.METRIC['inset'], D.METRIC['inset'], D.METRIC['inset'])
+        cl.setContentsMargins(0, 0, 0, 0)
         self.notes = _ReleaseNotes()
         # links in the release notes: only https pages open (in the browser); a file or network
         # path written into them (the notes aren't covered by the build attestation) never does

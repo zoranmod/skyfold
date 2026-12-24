@@ -172,55 +172,6 @@ class Thumbs(QObject):
                 loader.deleteLater()
 
 
-class FootTime(QWidget):
-    """Beside the panel's main button: a small caption over its value ("Last checked" over
-    "just now", "Started" over "22:04"), both in the same quiet text, centred in the space left of
-    the button and on the buttons' height. (A bold value, left-aligned, stood out from the panel.)"""
-
-    def __init__(self, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        from PySide6.QtWidgets import QVBoxLayout
-
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(0)
-        self.caption, self.value = QLabel(), QLabel()
-        self.caption.setObjectName("FootCap")
-        self.value.setObjectName("FootVal")
-        lay.addStretch(1)
-        for lbl in (self.caption, self.value):
-            lbl.setTextFormat(Qt.PlainText)
-            lbl.setAlignment(Qt.AlignCenter)
-            lbl.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
-            lay.addWidget(lbl)
-        lay.addStretch(1)
-
-    def setText(self, text: str) -> None:  # noqa: N802 - "caption\nvalue", as the label it replaces
-        cap, _, val = (text or "").partition("\n")
-        self._full = (cap, val)
-        self._elide()
-        self.value.setVisible(bool(val))
-
-    def _elide(self) -> None:
-        """Never cut off mid-character: wider than the space, it ends in "…" (the whole is its tooltip)."""
-        cap, val = getattr(self, "_full", ("", ""))
-        width = max(1, self.contentsRect().width()) if self.isVisible() else 1 << 20
-        self.caption.setText(self.caption.fontMetrics().elidedText(cap, Qt.ElideRight, width))
-        shown = self.value.fontMetrics().elidedText(val, Qt.ElideRight, width)
-        self.value.setText(shown)
-        from .safe_text import plain_tip
-
-        self.setToolTip(plain_tip(val) if shown != val else "")
-
-    def resizeEvent(self, e) -> None:  # noqa: N802
-        super().resizeEvent(e)
-        self._elide()
-
-    def text(self) -> str:
-        cap, val = getattr(self, "_full", ("", ""))
-        return cap + ("\n" + val if val else "")
-
-
 class TwoLineLabel(QLabel):
     """A label that shows at most two lines and ends the second with "…"; text() is still the
     whole text, which is also its tooltip. The status card keeps one height this way."""
@@ -390,9 +341,10 @@ class SoftCard(QFrame):
     sheets draw rounded backgrounds with jagged corners, so the colours come from the style sheet
     (qproperty-fill / -stroke / -shade on SoftCard) and the card paints itself."""
 
-    def __init__(self, radius: float = D.RADIUS["card"]) -> None:
+    def __init__(self, radius: float = D.RADIUS["card"], bare: bool = False) -> None:
         super().__init__()
         self.radius = radius
+        self.bare = bare  # a group of rows standing on the window itself: no fill, no edge (D27)
         self._fill = QColor(*D.LAYER['black_0'])
         self._stroke = QColor(*D.LAYER['black_0'])
         self._shade = QColor(*D.LAYER['black_0'])
@@ -440,6 +392,8 @@ class SoftCard(QFrame):
 
     def paint_card(self, p: QPainter) -> None:
         """The card itself, in its own coordinates (also drawn again by library_frame.PaneCorners)."""
+        if self.bare:
+            return
         p.setRenderHint(QPainter.Antialiasing)
         path = self.card_path()
         if self._shade.alpha():  # a faint shadow along the bottom edge, outside the card only

@@ -38,8 +38,8 @@
 - **Apple Notes, read and searched on the PC.** Click *Notes* in the tray panel for a Notes window with your folders, your notes and the note itself, with its checklists, tables, pictures and scans. Search finds words in the text of your notes too, with or without accents, and you can zoom the text, sort the list and fill the screen. Every unlocked note is also saved as a web page in the same folders as in Notes, plus a `Notes.html` library you can open in any browser. One-way (iCloud → PC) and read-only.
 - **Bookmarks.** Read your Safari bookmarks on the PC, compare browser profiles and review changes. Skyfold's iCloud access to Safari is read-only. The optional browser organizer uses portable Skyfold and the matching extension.
 - **Find My.** See your devices, their battery levels and last-seen times, open a map or **Play sound**. Apple may ask you to sign in again to use Find My.
-- **iCloud storage** at a glance in the tray panel.
-- **Activity at a glance.** The tray panel's recent activity shows each sync pass together, and each service's card says when it was last checked. *All activity* opens the last 90 days: what was downloaded, uploaded and deleted, by service and by day, with the totals.
+- **iCloud storage** at a glance in the tray panel. Point at it to see what Photos, Drive and the rest take.
+- **Activity at a glance.** The tray panel's recent activity shows each sync pass together, and each service's line says when it was last checked. *All activity* opens the last 90 days: what was downloaded, uploaded and deleted, by service and by day, with the totals.
 - **Problems explained.** Click a problem in the tray panel to see what Skyfold was doing, why it most likely happened (Apple's server busy, the connection dropped, the disk full…) and whether you need to do anything. When Apple is only busy, Skyfold tries again by itself before it shows anything.
 - **Deletion safeguards.** Large deletions in Photos and iCloud Drive wait for your approval. If your sync folder or its drive is unavailable, Skyfold waits for it to come back.
 - **Updates itself.** Skyfold tells you when a new version is out, shows what's new, and updates with one click (your settings and files stay as they are). The Microsoft Store copy is kept up to date by the Store.
@@ -93,7 +93,15 @@
    - **Firefox** → Ctrl+Shift+O → *Import and Backup* → *Import Bookmarks from HTML…*
 4. Your bookmarks appear in a **Safari Bookmarks** folder, with the same folders and order as in Safari. Deleted bookmarks, tab groups and the Reading List are left out.
 
-**Automatic refresh in Edge.** Install [Skyfold – Safari Bookmarks](https://microsoftedge.microsoft.com/addons/detail/ggcdepiimncfgfelhikkbjpdfikmfhdj) from Edge Add-ons. The [extension](extension/) reads the last copy that Skyfold saved on your PC. It checks every 30 minutes and when you click *Update now*. For the latest bookmarks, click **Sync now** in Skyfold first. Look for **Safari Bookmarks** under *Other favorites*. If you use the Microsoft Store version of Skyfold, use the HTML file instead. The extension requires the portable version.
+**Automatic refresh in Edge and Chrome.** The extension comes with the portable Skyfold, so no store is needed:
+
+1. In Skyfold, open **Settings → Bookmarks → Browser extension** and click **Open folder**. This also copies the folder's path.
+2. In the browser, open `edge://extensions` or `chrome://extensions` and turn on **Developer mode**.
+3. Click **Load unpacked**, paste the path and choose the folder.
+
+Skyfold renews that folder when it updates itself; restart the browser afterwards. Some browsers remind you at times that a developer-mode extension is on. Firefox only keeps extensions signed by Mozilla, and Skyfold's isn't signed yet, so use the HTML file there.
+
+In Edge you can instead install [Skyfold – Safari Bookmarks](https://microsoftedge.microsoft.com/addons/detail/ggcdepiimncfgfelhikkbjpdfikmfhdj) from Edge Add-ons. The [extension](extension/) reads the last copy that Skyfold saved on your PC. It checks every 30 minutes and when you click *Update now*. For the latest bookmarks, click **Sync now** in Skyfold first. Look for **Safari Bookmarks** under *Other favorites*. If you use the Microsoft Store version of Skyfold, use the HTML file instead. The extension requires the portable version.
 
 **Changes in the browser do not go back to Safari.** Skyfold needs *Access iCloud Data on the Web* (see Requirements).
 
@@ -102,7 +110,7 @@
 
 ### Organize browser bookmarks (preview)
 
-This needs the portable Skyfold 1.6.0 or newer and version 1.1.0 or newer of the extension. Edge Add-ons gets that version separately, so your browser may still have 1.0.0 for a while. The older extension keeps refreshing the Safari copy and can't connect a folder. Try the organizer on a separate folder first and keep a backup of your bookmarks. It has been tested with synthetic data in Edge, Chromium and Firefox. Chrome, Brave, Vivaldi, Opera and Opera GX are selectable but still need individual release checks. The Microsoft Store app cannot connect to the extension.
+This needs the portable Skyfold 1.6.0 or newer and version 1.1.0 or newer of the extension. That version comes with Skyfold (see above). Edge Add-ons gets it separately and may still have 1.0.0 for a while. The older extension keeps refreshing the Safari copy and can't connect a folder. Try the organizer on a separate folder first and keep a backup of your bookmarks. It has been tested with synthetic data in Edge, Chromium and Firefox. Chrome, Brave, Vivaldi, Opera and Opera GX are selectable but still need individual release checks. The Microsoft Store app cannot connect to the extension.
 
 1. Turn on **Bookmarks** in **Settings → General**. You can also toggle Notes and iCloud Drive here. Disabled services disappear from the panel and tray menu.
 2. In the extension choose **Manage a folder in Skyfold**. Name this profile and choose one folder, or explicitly confirm **All personal folders** if offered. Repeat for each profile. The organizer pauses the Safari mirror in that profile. The mirror folder, managed items and non-HTTP(S) links are excluded.

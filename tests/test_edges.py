@@ -176,7 +176,8 @@ def test_every_glass_sheet_ends_with_the_solid_focus_rules():
     source = Path(theme.__file__).parent
     for name in ("dialogs.py", "flyout.py", "library_frame.py"):
         text = (source / name).read_text(encoding="utf-8")
-        assert "border-color: {g['stroke2']}" in text.replace("border-color:{", "border-color: {"), name
+        if name != "flyout.py":  # (the panel's buttons have no edge at rest)
+            assert "border-color: {g['stroke2']}" in text.replace("border-color:{", "border-color: {"), name
         assert "focus_rules(" in text, name
 
 

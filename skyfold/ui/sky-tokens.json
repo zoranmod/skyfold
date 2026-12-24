@@ -592,6 +592,7 @@
     "title_text_left": 46,
     "icon_grid": 20,
     "icon_stroke": 1.6,
+    "icon_soft": 0.18,
     "icon_button": 32,
     "toggle": {
       "width": 40,
@@ -617,7 +618,7 @@
     },
     "tray_panel": {
       "width": 376,
-      "height": 720,
+      "height": 760,
       "padding": 16
     },
     "menu": {
@@ -1153,7 +1154,10 @@
       "strip": 5,
       "short": 560,
       "card_gap": 3,
-      "target_height": 720,
+      "target_height": 760,
+      "service_line": 42,
+      "line_alpha": 0.1,
+      "history_row": 46,
       "min_list_height": 104,
       "doc_side": 40,
       "chevron": 26,

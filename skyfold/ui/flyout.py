@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QSizePolicy,
     QToolButton,
+    QToolTip,
     QVBoxLayout,
     QWidget,
 )
@@ -31,7 +32,7 @@ from . import placement, tokens
 from .icons import STATE_COLORS, glyph
 from .panel_parts import (CenteredButton, LogoTile, RowScroll, SoftCard, StateBadge, Thumbs, TintTile, TwoLineLabel,
                           rounded, tint)
-from .glow import GlowTile, animations_on
+from .glow import GlowTile, HoverButton, animations_on
 from .safe_text import plain_tip
 from .settings_parts import ElidedLabel
 from .theme import OLED, monochrome, service_color, state_color
@@ -291,8 +292,8 @@ class StorageRing(QWidget):
 
 
 class StorageBar(QFrame):
-    """iCloud storage: "88 of 200 GB", one thin bar split into Photos / Drive / Other, and a legend.
-    Click (or Enter) for the details line. The only place in the panel that uses category colours."""
+    """iCloud storage: "88 of 200 GB" beside one thin bar split into Photos / Drive / Other.
+    Pointing at it shows what takes the room; a click (or Enter) keeps that open. The only place in the panel that uses category colours."""
 
     def __init__(self, palette: dict[str, str], large: bool = False) -> None:
         super().__init__()
@@ -304,21 +305,26 @@ class StorageBar(QFrame):
         self.setFocusPolicy(Qt.StrongFocus)
         self.setCursor(Qt.PointingHandCursor)
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(D.SPACE['xs'], D.METRIC['marker'], D.SPACE['xs'], D.METRIC['marker'])
+        lay.setContentsMargins(D.METRIC['inset'], D.METRIC['marker'], D.METRIC['inset'], D.METRIC['marker'])
         lay.setSpacing(D.METRIC['inset'])
         head = QHBoxLayout()
+        lay.addLayout(head)  # (first, so everything put in it belongs to this widget from the start)
         self.title = QLabel(t("iCloud storage"))
         self.title.setObjectName("Hint")
         self.amount = QLabel("")
         self.amount.setObjectName("Amount")
-        head.addWidget(self.title)
-        head.addStretch(1)
-        head.addWidget(self.amount)
-        lay.addLayout(head)
-        self.bar = QWidget()
+        self.bar = QWidget(self)
         self.bar.setFixedHeight(D.METRIC['inset'])
         self.bar.paintEvent = self._paint_bar  # type: ignore[method-assign]
-        lay.addWidget(self.bar)
+        head.addWidget(self.title)
+        if large:
+            head.addStretch(1)
+        else:  # the panel: one line; the parts and what is free open with a click
+            head.setSpacing(D.SPACE['m'])
+            head.addWidget(self.bar, 1, Qt.AlignVCenter)
+        head.addWidget(self.amount)
+        if large:
+            lay.addWidget(self.bar)
         self.legend = QLabel("")
         self.legend.setObjectName("Legend")
         self.legend.setTextFormat(Qt.RichText)
@@ -328,6 +334,7 @@ class StorageBar(QFrame):
         self.details.setWordWrap(True)
         lay.addWidget(self.details)
         self.details.hide()
+        self.legend.setVisible(large)
         if large:
             lay.setContentsMargins(0, 0, 0, 0)
             lay.setSpacing(D.METRIC['gutter'])
@@ -371,8 +378,24 @@ class StorageBar(QFrame):
         text = t("iCloud storage") + ": " + heard + ". " + ", ".join(
             f"{label} {size(n)}" for label, n, _ in self.parts if n)
         self.setAccessibleName(text)
-        self.setToolTip(self.details.text())
+        if not self.large:
+            self.setToolTip(self._split())
         self.bar.update()
+
+    def _split(self) -> str:
+        """What takes the room, one line each, with what is free under it."""
+        def line(mark: str, label: str, n: int) -> str:
+            return (f'<tr><td>{mark}</td><td style="padding-left:{D.SPACE["s"]}px">{label}</td>'
+                    f'<td align="right" style="padding-left:{D.SPACE["xl"]}px"><b>{storage_text(n)}</b></td></tr>')
+
+        rows = [line(f'<span style="color:{self.c[key]}">●</span>', label, n) for label, n, key in self.parts if n]
+        rows.append(line("", t("Free"), max(0, self.total - self.used)))
+        return "<table cellspacing='0'>" + "".join(rows) + "</table>"
+
+    def enterEvent(self, e) -> None:  # noqa: N802 - at once, without the usual wait for a tooltip
+        if not self.large and self.total and self.details.isHidden():
+            QToolTip.showText(self.mapToGlobal(QPoint(D.SPACE["l"], self.height() - D.SPACE["l"])), self.toolTip(), self)
+        super().enterEvent(e)
 
     def _paint_bar(self, _e) -> None:
         p = QPainter(self.bar)
@@ -399,7 +422,9 @@ class StorageBar(QFrame):
     def _toggle(self) -> None:
         if self.large:
             return
-        self.details.setVisible(not self.details.isVisible())
+        show = self.details.isHidden()
+        self.details.setVisible(show)
+        self.legend.setVisible(show)
         top = self.window()
         if hasattr(top, "_size_list"):
             QTimer.singleShot(0, top, top._size_list)
@@ -431,12 +456,11 @@ class _RowDetail(ElidedLabel):
 
 
 class ServiceRow(QAbstractButton):
-    """One service in the services group: icon tile, name, one line of detail, a chevron. A coloured
-    dot appears only when the service needs attention.
+    """One service: icon, name, its counts and when it was last checked, on one line. A coloured dot
+    appears only when the service needs attention.
 
-    The row paints its own hover and focus ring, in the shape of the card it sits in: straight across
-    between rows, rounded only where the card itself is rounded. (A style sheet gave every row its own
-    rounded corners, which showed in the middle of the card and stuck out past the card's corners.)
+    The rows stand on the panel itself with a thin line between them, no card around them. Each paints
+    its own hover and focus ring: one rounded shape, as wide as the panel's content.
     The colours come from the style sheet: qproperty-hoverFill and qproperty-ringColor."""
 
     def _get_hover_fill(self) -> QColor:
@@ -464,45 +488,42 @@ class ServiceRow(QAbstractButton):
         self.setCursor(Qt.PointingHandCursor)
         self.setFocusPolicy(Qt.StrongFocus)  # Tab reaches it; Enter or Space opens it, like a button
         self.glyph_name = glyph_name
-        self.setMinimumHeight(D.METRIC['service_row'])
+        self.setMinimumHeight(D.COMPONENT['service_line'])
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(D.SPACE['m'], D.METRIC['badge'], D.SPACE['m'], D.METRIC['badge'])
-        lay.setSpacing(D.SPACE['m'])
+        lay.setContentsMargins(D.SPACE['xxs'], D.SPACE['xs'], D.SPACE['s'], D.SPACE['xs'])
+        lay.setSpacing(D.SPACE['xs'])
         self.icon = GlowTile(glyph_name, palette, service_color(palette, glyph_name) or palette["muted"],
                              size=D.SIZE["icon_button"], icon=D.SIZE["icon_grid"])
-        col = QVBoxLayout()
-        col.setSpacing(D.SPACE['xxs'])
         self.name = QLabel(name)
         self.name.setObjectName("RowTitle")
         self._checked = ""
         self.detail = _RowDetail()
         self.detail.setObjectName("Muted")
-        col.addWidget(self.name)
-        col.addWidget(self.detail)
-        self.dot = QLabel()
+        self.dot = QLabel()  # only there while something is wrong: the counts get its room otherwise
         self.dot.setFixedSize(D.SPACE['s'], D.SPACE['s'])
-        self.chevron = QLabel()
-        self.chevron.setFixedSize(D.METRIC['glyph'], D.METRIC['glyph'])
         self.when = QLabel()  # when the service was last checked, short ("23:17"), as the activity's times
         self.when.setObjectName("ActWhen")
         lay.addWidget(self.icon, 0, Qt.AlignVCenter)
-        lay.addLayout(col, 1)
-        lay.addWidget(self.when, 0, Qt.AlignVCenter)
+        lay.addWidget(self.name, 0, Qt.AlignVCenter)
+        lay.addSpacing(D.SPACE['s'])
+        lay.addWidget(self.detail, 1, Qt.AlignVCenter)
         lay.addWidget(self.dot, 0, Qt.AlignVCenter)
-        lay.addWidget(self.chevron, 0, Qt.AlignVCenter)
+        lay.addWidget(self.when, 0, Qt.AlignVCenter)
         self.apply_palette(palette)
 
     def apply_palette(self, palette: dict[str, str]) -> None:
         self.c = palette
         self.icon.set_palette(palette, service_color(palette, self.glyph_name) or palette["muted"])
-        self.chevron.setPixmap(glyph("chevron", palette.get("muted2", palette["muted"]), D.METRIC['glyph']).pixmap(QSize(D.METRIC['glyph'], D.METRIC['glyph'])))
 
-    def set(self, detail: str, state: str | None, checked: str = "", when: str = "", shorter: str = "") -> None:
+    def set(self, detail: str, state: str | None, checked: str = "", when: str = "",
+            shorter: str | tuple = "") -> None:
         """detail: the one quiet line; checked: when it was last checked (tooltip and screen readers);
-        when: the same, short, shown at the right; shorter: the line without its last part (the size),
-        shown when the whole one doesn't fit, so the counts are never cut in the middle ("86.4 …")."""
+        when: the same, short, shown at the right; shorter: the line in fewer words, one or more, the longest
+        first (without the size, then without the videos): the first that fits is shown, so a count is never
+        cut in the middle ("86.4 …")."""
         self._checked = checked
-        self._detail_full, self._detail_short = detail, shorter
+        self._detail_full = detail
+        self._detail_short = (shorter,) if isinstance(shorter, str) else tuple(shorter)
         self.when.setText(when)
         self.when.setVisible(bool(when))
         self.detail.setText(detail)
@@ -510,17 +531,19 @@ class ServiceRow(QAbstractButton):
         flag = f", {t('Sync problem')}" if state == "error" else ""  # (the dot alone is colour only)
         self.setAccessibleName(f"{self.name.text()}: {detail}" + (f", {checked}" if checked else "") + flag)
         if state in (None, "idle", "syncing"):  # nothing to flag: the row stays quiet
-            self.dot.setStyleSheet("background: transparent;")
+            self.dot.hide()
         else:
             self.dot.setStyleSheet(f"background: {state_color(self.c, state)}; border-radius: {D.RADIUS['menu_item']}px;")
+            self.dot.show()
 
     def _fit_detail(self) -> None:
         """The whole line where it fits; else the shorter one (design review, finding 40)."""
-        full, shorter = getattr(self, "_detail_full", None), getattr(self, "_detail_short", "")
+        full = getattr(self, "_detail_full", None)
         if full is not None:
             self.detail.setText(full)
-            if shorter and self.detail.clipped():
-                self.detail.setText(shorter)
+            for shorter in self._detail_short:
+                if shorter and self.detail.clipped():
+                    self.detail.setText(shorter)
         self._tip()
 
     def _tip(self) -> None:
@@ -536,17 +559,11 @@ class ServiceRow(QAbstractButton):
     def sizeHint(self) -> QSize:  # noqa: N802
         return self.layout().sizeHint().expandedTo(self.minimumSize())
 
-    def shape_in_card(self) -> QPainterPath:
-        """Where the hover goes: this row's part of the card, just inside the card's edge line."""
+    def hover_shape(self) -> QPainterPath:
+        """Where the hover and the focus ring go."""
         mine = QPainterPath()
-        mine.addRect(QRectF(self.rect()))
-        card = self.parentWidget()
-        if not isinstance(card, SoftCard):
-            return mine
-        inner = QPainterPath()
-        r = max(card.radius - 1.0, 0.0)
-        inner.addRoundedRect(QRectF(card.rect()).adjusted(1, 1, -1, -2), r, r)
-        return mine.intersected(inner.translated(-self.x(), -self.y()))
+        mine.addRoundedRect(QRectF(self.rect()), D.RADIUS["card"], D.RADIUS["card"])
+        return mine
 
     def paintEvent(self, e) -> None:  # noqa: N802
         hover = self.underMouse() and self._hover_fill.alpha()
@@ -555,7 +572,7 @@ class ServiceRow(QAbstractButton):
             return
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        path = self.shape_in_card()
+        path = self.hover_shape()
         if hover:
             p.fillPath(path, self._hover_fill)
         if ring:  # 2 px inside the shape: a 4 px line along its edge, clipped to the inside half
@@ -627,6 +644,13 @@ def reveal(target: str) -> None:
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(p)))
 
 
+def pass_line(c: dict[str, str]) -> QColor:
+    """The thin line between two sync passes, on the panel's glass and in the Activity window."""
+    line = QColor(c["text"])
+    line.setAlphaF(D.COMPONENT["line_alpha"])
+    return line
+
+
 class ActivityRow(QFrame):
     """Activity entry: glyph, the file name with what happened to it (and where) on a second muted line,
     and the time. Entries about a
@@ -647,8 +671,8 @@ class ActivityRow(QFrame):
             self.setProperty("link", True)
             self.setCursor(Qt.PointingHandCursor)
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(D.SPACE['xs'], D.METRIC['compact_pad'], D.SPACE['xs'], D.METRIC['compact_pad'])
-        lay.setSpacing(D.SPACE['m'])
+        lay.setContentsMargins(D.SPACE['xxs'], D.METRIC['compact_pad'], D.SPACE['s'], D.METRIC['compact_pad'])
+        lay.setSpacing(D.SPACE['xs'])
         self.tile = TintTile(32, 9)  # drawn smoothly (a style sheet's rounded corners are jagged)
         self.tile.setObjectName("FileTile")
         self.thumbed = False
@@ -784,29 +808,19 @@ class ActivityRow(QFrame):
         self.icon.setPixmap(rounded(img, 32, 8, max(1.0, self.devicePixelRatioF())))
 
     def set_group(self, start: bool, divider: bool, end: bool = True) -> None:
-        """Entries of one sync pass go together on a card of their own (as in Activity), with the
-        time on the pass's newest entry only."""
+        """Entries of one sync pass go together, with a thin line above the pass (as in Activity) and
+        the time on its newest entry only."""
         if (start, divider, end) != (self.group_start, self.divider, getattr(self, "group_end", True)):
             self.group_start, self.divider, self.group_end = start, divider, end
             self.refresh()
             self.update()
 
-    CARD_GAP = D.COMPONENT["card_gap"]  # each side of the gap between two cards, inside the rows so every row keeps one height (the
-    # panel's compact variant of space.s: 6 px between two cards, where the Activity window has 8)
-
     def paintEvent(self, e) -> None:  # noqa: N802
-        from .activity_window import group_card
-
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        top = self.CARD_GAP if self.group_start else 0
-        bottom = self.CARD_GAP if getattr(self, "group_end", True) else 0
-        layer = QColor(self.c.get("text", D.INK['muted']))
-        layer.setAlphaF(0.055)
-        p.fillPath(group_card(QRectF(self.rect()).adjusted(0, top, 0, -bottom), self.group_start,
-                              getattr(self, "group_end", True), tokens.RADIUS["card"]), layer)
-        p.end()
         super().paintEvent(e)
+        if self.divider:  # drawn inside the row, so every row keeps one height
+            p = QPainter(self)
+            p.fillRect(QRectF(D.SPACE["s"], 0, self.width() - 2 * D.SPACE["s"], D.METRIC["hairline"]), pass_line(self.c))
+            p.end()
 
     def refresh(self) -> None:
         self.when.setText(_short_time(self.ts) if self.group_start else "")
@@ -916,11 +930,13 @@ class Flyout(QWidget):
         self._scroll.setWidget(body)
         outer.addWidget(self._scroll, 1)
         root = QVBoxLayout(body)
-        root.setContentsMargins(D.SPACE['m'], D.SPACE['m'], D.SPACE['m'], D.SPACE['s'])
+        # (8 px, and 8 more inside every row: the hover reaches past the text on both sides)
+        root.setContentsMargins(D.SPACE['s'], D.SPACE['l'], D.SPACE['s'], D.SPACE['s'])
         root.setSpacing(D.SPACE['s'])
 
         # header
         head = QHBoxLayout()
+        head.setContentsMargins(D.SPACE['s'], 0, 0, 0)
         # the brand mark: the cloud in the accent colour on its tint, glowing under the pointer
         logo = LogoTile(36)  # the app's own icon, as on the taskbar
         self._brand = logo
@@ -945,15 +961,21 @@ class Flyout(QWidget):
 
         self._spin_clock = QElapsedTimer()  # the angles follow the clock, not the number of frames
         self._spin_base: QPixmap | None = None
-        self.status_line = QLabel("")
-        self.status_line.setTextFormat(Qt.PlainText)
+        self.status_line = ElidedLabel("", Qt.ElideRight)  # (its whole text in a tooltip when cut)
         self.status_line.setObjectName("StatusLine")
+        self.status_line.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Preferred)
+        self.status_when = ElidedLabel("", Qt.ElideRight)  # "· checked just now", quiet, after it
+        self.status_when.setObjectName("StatusLine")
+        self.status_when.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Preferred)
+        self.status_icon.hide()  # (idle until told otherwise)
         status.addWidget(self.status_icon, 0, Qt.AlignVCenter)
-        status.addWidget(self.status_line, 1)
+        status.addWidget(self.status_line)
+        status.addWidget(self.status_when)
+        status.addStretch(1)
         titles.addWidget(app_title)
         titles.addLayout(status)
-        self.gear = QToolButton()
-        self.gear.setIcon(glyph("gear", palette["muted"]))
+        self.gear = HoverButton()
+        self.gear.set_glyph("gear", palette, palette["muted"])
         self.gear.setIconSize(QSize(D.METRIC['lead'], D.METRIC['lead']))
         self.gear.setFixedSize(D.METRIC['field'], D.METRIC['field'])
         self.gear.setToolTip(t("Settings"))
@@ -979,6 +1001,14 @@ class Flyout(QWidget):
         head.addWidget(self.bell, 0, Qt.AlignVCenter)
         head.addWidget(self.gear, 0, Qt.AlignVCenter)
         root.addLayout(head)
+        self.head_bar = QProgressBar()  # how far a pass is, right under the header; its place stays kept
+        self.head_bar.setTextVisible(False)
+        self.head_bar.setRange(0, 1000)
+        keep = self.head_bar.sizePolicy()
+        keep.setRetainSizeWhenHidden(True)
+        self.head_bar.setSizePolicy(keep)
+        self.head_bar.hide()
+        root.addWidget(self.head_bar)
 
         # status card (when it says "Sign-in required", clicking it signs in)
         flyout = self
@@ -1009,8 +1039,7 @@ class Flyout(QWidget):
         cl = QVBoxLayout(card)
         cl.setContentsMargins(D.SPACE['m'], D.SPACE['s'], D.SPACE['m'], D.SPACE['s'])
         cl.setSpacing(D.SPACE['s'])
-        # one height in every state, the same as a service row below it: the panel never moves, and the
-        # room goes to the recent activity
+        # one height whenever it is there: the list below makes the room, the panel never moves
         card.setFixedHeight(D.METRIC['service_row'])
         row = QHBoxLayout()
         row.setSpacing(D.SPACE['m'])
@@ -1067,11 +1096,10 @@ class Flyout(QWidget):
         root.addWidget(self.update_banner)
 
         # services
-        services = SoftCard()
-        services.setObjectName("Card")
-        self.services_card = services
+        services = QWidget()
+        self.services_box = services
         sl = QVBoxLayout(services)
-        sl.setContentsMargins(0, 0, 0, D.SPACE['xxs'])  # (room for the card's edge and its shadow)
+        sl.setContentsMargins(0, 0, 0, 0)
         sl.setSpacing(0)
         self.row_photos = ServiceRow("photo", t("Photos"), palette)
         self.row_drive = ServiceRow("folder", t("iCloud Drive"), palette)
@@ -1087,10 +1115,16 @@ class Flyout(QWidget):
                 sep = QFrame()
                 sep.setObjectName("Sep")
                 self._service_lines[name] = sep
-                sl.addWidget(sep)
+                line = QHBoxLayout()  # as wide as the text, not as the hover
+                line.setContentsMargins(D.SPACE['s'], 0, D.SPACE['s'], 0)
+                line.addWidget(sep)
+                sl.addLayout(line)
                 sep.hide()
                 row.hide()
             sl.addWidget(row)
+        names = max(row.name.sizeHint().width() for row in self._services.values())
+        for row in self._services.values():
+            row.name.setMinimumWidth(names)  # the counts start in one column
         root.addWidget(services)
 
         self.storage_bar = StorageBar(palette)
@@ -1099,23 +1133,11 @@ class Flyout(QWidget):
 
         # activity
         sec = QHBoxLayout()
-        sec.setContentsMargins(D.SPACE['xs'], D.METRIC['inset'], D.SPACE['xs'], 0)
+        sec.setContentsMargins(D.SPACE['s'], D.METRIC['inset'], D.SPACE['s'], 0)
         lbl = QLabel(t("Recent activity"))
-        lbl.setObjectName("ListHead")
+        lbl.setObjectName("RowTitle")
         self.last_sync = QLabel("")
         self.last_sync.setObjectName("Hint")
-        # "Hide": the list is emptied here only; the history in All activity and the files stay
-        # (each Clear says what it clears; design review, finding 23)
-        self.clear_btn = QPushButton(t("Hide"))
-        self.clear_btn.setObjectName("ListLink")
-        self.clear_btn.setCursor(Qt.PointingHandCursor)
-        self.clear_btn.setAccessibleName(t("Hide recent activity"))
-        self.clear_btn.setToolTip(t("Hides these entries here. The history in All activity and your files stay."))
-        self.clear_btn.clicked.connect(self._clear_activity)
-        keep = self.clear_btn.sizePolicy()
-        keep.setRetainSizeWhenHidden(True)  # its line is as tall without it: an empty list, the same panel
-        self.clear_btn.setSizePolicy(keep)
-        self.clear_btn.hide()
         self.all_btn = QPushButton(t("All activity"))
         self.all_btn.setObjectName("ListLink")
         self.all_btn.setCursor(Qt.PointingHandCursor)
@@ -1124,8 +1146,6 @@ class Flyout(QWidget):
         sec.addWidget(lbl)
         sec.addStretch(1)
         sec.addWidget(self.all_btn)
-        sec.addSpacing(D.METRIC['gutter'])
-        sec.addWidget(self.clear_btn)
         self.last_sync.hide()  # each service row now shows its own "checked …" time
         root.addLayout(sec)
         self.list = RowScroll()  # one wheel notch, one row
@@ -1155,10 +1175,10 @@ class Flyout(QWidget):
         bar = QFrame()
         bar.setObjectName("BottomBar")
         bl = QHBoxLayout(bar)
-        bl.setContentsMargins(D.SPACE['m'], D.METRIC['gutter'], D.SPACE['m'], D.METRIC['gutter'])
-        bl.setSpacing(D.SPACE['s'])
+        bl.setContentsMargins(D.SPACE['l'], D.METRIC['gutter'], D.SPACE['m'], D.METRIC['gutter'])
+        bl.setSpacing(D.SPACE['xs'])
 
-        def bar_button(text: str, slot, tip: str = "", kind=QToolButton) -> QToolButton:
+        def bar_button(text: str, slot, tip: str = "", kind=HoverButton) -> QToolButton:
             b = kind()
             b.setObjectName("Bar")
             b.setToolButtonStyle(Qt.ToolButtonIconOnly)
@@ -1170,17 +1190,15 @@ class Flyout(QWidget):
             bl.addWidget(b)
             return b
 
-        from .panel_parts import FootTime
-
-        self.checked_label = FootTime()  # "Last checked" over "just now"; "Started" over "22:04"
-        self.checked_label.setMinimumWidth(0)
-        self.checked_label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        bl.addWidget(self.checked_label, 1)
         self.sync_btn = bar_button(t("Sync now"), self._on_sync_clicked, kind=CenteredButton)
         self.sync_btn.setProperty("primary", True)
         self.sync_btn.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
         self.sync_btn.setIconSize(QSize(D.SPACE['l'], D.SPACE['l']))
-        self.sync_btn.setFixedSize(D.METRIC['input'], D.METRIC['field'])  # Stop takes Sync now's place: the same size, the same spot
+        # as wide as the buttons beside it leave; Stop takes Sync now's place: the same size, the same spot
+        self.sync_btn.setFixedHeight(D.METRIC['field'])
+        self.sync_btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        bl.setStretchFactor(self.sync_btn, 1)
+        bl.addSpacing(D.SPACE['xs'])
         self.open_btn = bar_button(t("Open folder"), self._open_folder_menu)  # (iCloud Drive's, when it syncs)
         self.folder_btn = bar_button(t("Find My"), self.findMy, t("Find My devices…"))  # (name kept: other code refers to it)
         self.more_btn = bar_button(t("More"), self._more_menu)
@@ -1212,7 +1230,7 @@ class Flyout(QWidget):
             f"QFrame#BottomBar {{ background: {g['foot']}; border-top: {D.METRIC['hairline']}px solid {g['stroke']}; }}"
             f"ServiceRow#Row {{ qproperty-hoverFill: {g['hover']}; }}"
             f"QFrame#ActRow[link=\"true\"]:hover {{ background: {g['hover']}; }}"
-            f"QToolButton#Bar {{ background: {g['control']}; border-color: {g['stroke2']}; }}"
+            "QToolButton#Bar { background: transparent; border-color: transparent; }"
             + tray_action_style(self.c)
             + f"QFrame#Sep {{ background: {g['stroke']}; }}"
             # last: the keyboard focus in its solid colours (the see-through edges above tinted it)
@@ -1237,14 +1255,16 @@ class Flyout(QWidget):
                          t("Resume syncing") if self.paused else t("Pause all syncing"), self.togglePause.emit)
         pause.setEnabled(self.state not in ("auth", "setup"))
         menu.set_glyph(pause, "play" if self.paused else "pause")  # (quieter while it can't be used)
+        if self._activity_rows():
+            # the list is emptied here only: the history in All activity and the files stay
+            menu.add("clock", t("Hide recent activity"), self._clear_activity)
         menu.exec(self.more_btn.mapToGlobal(self.more_btn.rect().topRight())
                   - QPoint(menu.sizeHint().width(), menu.sizeHint().height() + 4))
 
     def _bar_icons(self) -> None:
-        self.open_btn.setIcon(glyph("folder", self.c["text"]))
-        self.web_btn.setIcon(glyph("globe", self.c["text"]))
-        self.folder_btn.setIcon(glyph("pin", self.c["text"]))
-        self.more_btn.setIcon(glyph("more", self.c["text"]))
+        for button, name in ((self.open_btn, "folder"), (self.web_btn, "globe"), (self.folder_btn, "pin"),
+                             (self.more_btn, "more")):
+            button.set_glyph(name, self.c, self.c["muted"])
 
     def _open_folder_menu(self) -> None:
         """Opens the iCloud Drive folder straight away (the photos folder while Drive isn't synced):
@@ -1256,7 +1276,7 @@ class Flyout(QWidget):
         """Called when Windows switches light/dark: re-tint the hand-drawn icons."""
         self.c = palette
         self._glass_style()
-        self.gear.setIcon(glyph("gear", palette["muted"]))
+        self.gear.set_glyph("gear", palette, palette["muted"])
         self.bell.apply_palette(palette)
         if self.notices_page is not None:
             self.notices_page.apply_palette(palette)
@@ -1331,8 +1351,6 @@ class Flyout(QWidget):
             self._progress_args = None
         self.state = state
         self.state_text = text
-        if hasattr(self, "checked_label"):
-            self._footer_time()
         self.dot.set_state(self._dot_state())
         self.status_title.setText(STATE_TITLES.get(state, state))
         line = ("" if text.rstrip(".…") == STATE_TITLES.get(state, "").rstrip(".…")
@@ -1349,13 +1367,14 @@ class Flyout(QWidget):
         self.status_text.setText(line, text if state in ("setup", "auth") and line and line != text else "")
         self.status_text.setVisible(bool(self.status_text.text()))
         self._dot_tip()
-        self.status_card.setVisible(True)  # always there, one height: the panel never jumps
         self.status_card.setCursor(Qt.PointingHandCursor if state == "auth" else Qt.ArrowCursor)
         syncing = state == "syncing"
-        self.bar.hide()  # the badge's ring shows the progress
+        self.bar.hide()  # the header's thin bar shows the progress
         self.bar_label.hide()
         if not syncing:
             self._progress = None
+        if self._progress_args is None:
+            self.head_bar.hide()
         self._render_hero()
         self._render_services()
         self.auth_banner.hide()  # the status card and the main button already say "Sign in"
@@ -1380,8 +1399,16 @@ class Flyout(QWidget):
         if self._progress_args is not None:
             self.set_progress(*self._progress_args)
 
+    def _card_needed(self) -> bool:
+        """The status card is there only when it has something the header can't say in one line: a problem,
+        a question, or why a pass ended. All is well, syncing and paused are in the header."""
+        state = self._dot_state()
+        return state in ("error", "auth", "setup", "attention", "offline") or (
+            state == "note" and bool(self._idle_note_lines()[1]))
+
     def _render_hero(self) -> None:
         """The status card: its badge, and a quiet second line when all is well."""
+        self.status_card.setVisible(self._card_needed())
         if self.state != "syncing" and self.status_text.objectName() != "HeroText":
             self.status_text.setObjectName("HeroText")
             self.status_text.style().unpolish(self.status_text)
@@ -1437,6 +1464,8 @@ class Flyout(QWidget):
         else:
             pix = _status_dot(color, max(1.0, self.devicePixelRatioF()))
         self.status_icon.setPixmap(pix)
+        self.status_icon.setVisible(state != "idle" or bool(self._idle_note()))  # all is well: the words say it
+        self._status_time()
         if icon == "sync" and animations_on():
             self._spin_base = pix
             if not self._spin_clock.isValid():
@@ -1448,7 +1477,8 @@ class Flyout(QWidget):
             self._spin_base = None
             self._spin_angle = 0.0
             self._spin_clock.invalidate()
-        self.status_line.setText(title)
+        if self._progress_args is None or self.state != "syncing":  # (else the header keeps its progress)
+            self.status_line.setText(title)
         self.status_line.setStyleSheet(f"color: {color};")
 
     def _spin_tick(self) -> None:
@@ -1480,6 +1510,10 @@ class Flyout(QWidget):
         self.bar.setValue(int(1000 * min(done, total) / total))
         self._progress = min(done, total) / total
         self.badge.set_state("syncing", self._progress)
+        self.head_bar.setValue(self.bar.value())
+        self.head_bar.show()
+        if text:
+            self.status_line.setText(text)
         if self.status_text.objectName() != "HeroMono":
             self.status_text.setObjectName("HeroMono")  # the numbers: "812 of 1,284 · 4.2 MB/s · ~3 min"
             self.status_text.style().unpolish(self.status_text)
@@ -1543,7 +1577,7 @@ class Flyout(QWidget):
         if layout_changed:
             # A closed panel can be opened immediately after a Settings change. Recompute both
             # layout hints now, before show_at reserves activity space for the old number of rows.
-            self.services_card.layout().activate()
+            self.services_box.layout().activate()
             self._body.layout().invalidate()
             if self.isVisible():
                 self._size_list()
@@ -1567,7 +1601,10 @@ class Flyout(QWidget):
         from ..ui_text import count_text as n
         detail = t("{photos} photos · {videos} videos · {size}", photos=n(s.get("photos", 0)),
                    videos=n(s.get("videos", 0)), size=fmt_bytes(s.get("bytes", 0)))
-        shorter = t("{photos} photos · {videos} videos", photos=n(s.get("photos", 0)), videos=n(s.get("videos", 0)))
+        shorter = (t("{photos} photos · {videos} videos", photos=n(s.get("photos", 0)), videos=n(s.get("videos", 0))),
+                   t("{n} photos", n=n(s.get("photos", 0))))
+        first = t("first sync in progress")
+        first = first[:1].upper() + first[1:]
         when = s.get("last_sync")
 
         def checked(ts) -> str:
@@ -1578,7 +1615,7 @@ class Flyout(QWidget):
 
         if not when:
             detail += " · " + t("first sync in progress")
-            shorter = ""
+            shorter = first
         waiting = {"auth": t("Waiting for sign-in"), "setup": t("Not set up yet")}.get(self.state)
         if waiting and not when:
             detail, shorter = waiting, ""
@@ -1591,7 +1628,7 @@ class Flyout(QWidget):
             shorter = t("{n} files", n=n(s.get("drive_files", 0)))
             if not when:
                 detail += " · " + t("first sync in progress")
-                shorter = ""
+                shorter = first
             if waiting and not when:
                 detail, shorter = waiting, ""
             self.row_drive.set(detail, self._row_state("drive"), checked(when), short(when), shorter)
@@ -1615,19 +1652,21 @@ class Flyout(QWidget):
         else:
             self.row_bookmarks.set("", None)
 
-    def _footer_time(self) -> None:
-        """Beside the main button: when Skyfold last checked, or, while syncing, when this pass began."""
+    def _status_time(self) -> None:
+        """After the state in the header: when Skyfold last checked. While syncing the progress stands
+        there; when this pass began is in the tooltip."""
         ts = getattr(self, "_last_sync_ts", None)
+        syncing = self.state == "syncing"
+        shown = bool(ts) and self._dot_state() in ("idle", "paused")
+        self.status_when.setText("· " + t("checked {when}", when=_footer_when(ts)) if shown else "")
+        self.status_when.setVisible(shown)
         started = getattr(self, "_started", None)
-        if self.state == "syncing" and started:
-            self.checked_label.setText(t("Started") + "\n" + started)
-        else:
-            self.checked_label.setText(t("Last checked") + "\n" + _footer_when(ts) if ts else "")
+        self.status_icon.setToolTip(t("Started") + " " + started if syncing and started else "")
 
     def refresh_times(self) -> None:
         ts = getattr(self, "_last_sync_ts", None)
         self.last_sync.setText(t("Last check: {when}", when=fmt_time(ts)) if ts else "")
-        self._footer_time()
+        self._status_time()
         if self.state == "idle":
             self._render_hero()
         self._render_services()
@@ -1703,7 +1742,6 @@ class Flyout(QWidget):
         self._regroup()
         self.list.show()
         self.empty.hide()
-        self.clear_btn.show()
         # after styles are applied, so heights are exact. (Every deferred call here names the panel as its
         # context: one still waiting when the panel was destroyed is dropped instead of raising
         # "Internal C++ object (Flyout) already deleted" in whatever runs the event loop next.)
@@ -1779,7 +1817,6 @@ class Flyout(QWidget):
             row.deleteLater()
         self.list.hide()
         self.empty.show()
-        self.clear_btn.hide()
         self._size_list()  # the empty-list line takes the list's place, at its height
 
     def _size_list(self) -> None:
@@ -1794,7 +1831,7 @@ class Flyout(QWidget):
             lay.activate()
             height += (lay.totalHeightForWidth(width) if lay.hasHeightForWidth() else row.sizeHint().height()) + 1
         self._fit_width()
-        self.services_card.show()
+        self.services_box.show()
         self.list.setFixedHeight(max(height, self.MIN_LIST_HEIGHT if rows else 1) + 2)
         # One height in every state: the list (or the empty-list line) fills what the rest leaves.
         # (Whether the list is the one shown is asked of the list itself, not isVisible(): that is also
@@ -1806,7 +1843,7 @@ class Flyout(QWidget):
         if not listed:
             self.empty.setFixedHeight(self.MIN_LIST_HEIGHT)  # a set height: what the layout counts for it
         other = self._needed_height() - filler.height()
-        fill = max(self.MIN_LIST_HEIGHT, self.TARGET_HEIGHT - other)
+        card = 0 if self.status_card.isHidden() else self.status_card.height() + self._body.layout().spacing()
         # whole rows only, never one cut in half: the list is a whole number of rows tall (measured,
         # since the row height follows the font and the display scale). A row's own set height, not its
         # size hint: that is smaller for an entry without a second line, and the panel then came out
@@ -1815,10 +1852,15 @@ class Flyout(QWidget):
         step = max(30, probe.minimumHeight())
         if not rows:
             probe.deleteLater()
-        shown = max(2, round(fill / step)) * step  # (the nearest whole number of rows: 3, not 2.9 cut to 2)
+        # the panel's height is the one without the status card (the nearest whole number of rows: 3, not 2.9
+        # cut to 2); when the card is there, the list gives up whole rows and the rest lies under it
+        usual = max(2, round((self.TARGET_HEIGHT - other + card) / step)) * step
+        fill = usual - card if card else usual
+        shown = max(self.MIN_ROWS, fill // step) * step
         filler.setFixedHeight(shown)  # the same height with or without entries
-        room = self._limit() - (self._needed_height() - filler.height())
-        if filler.height() > room:  # the list gives way first; below that the panel content scrolls
+        self._list_pad.setFixedHeight(max(0, fill - shown))
+        room = self._limit() - (self._needed_height() - filler.height() - self._list_pad.height())
+        if filler.height() + self._list_pad.height() > room:  # the list gives way first; below that the panel content scrolls
             # (whole rows here too: the room left on a small screen is any number of pixels, e.g. 80 for
             # 45 px rows on a 640 px screen at 125 %, and the list took exactly that, the last row cut)
             filler.setFixedHeight(max(self.MIN_ROWS, room // step) * step)
@@ -1866,10 +1908,10 @@ class Flyout(QWidget):
             # A very narrow screen keeps the icon and the accessible name.
             self.sync_btn.setToolButtonStyle(Qt.ToolButtonTextBesideIcon if w >= 300 else Qt.ToolButtonIconOnly)
         self.sync_btn.ensurePolished()
-        # The style sheet gives one width with its padding and border, whatever the label says: Sync now and
-        # Stop share it, so the button never jumps, and "Synchronisieren" has room.
-        self.sync_btn.setFixedWidth(max(D.METRIC['input'], self.sync_btn.sizeHint().width()) if w >= 300
-                                    else D.METRIC['input'])
+        # It takes all the room the icon buttons leave, whatever its label says: Sync now and Stop share
+        # it, so the button never jumps, and "Synchronisieren" has room.
+        self.sync_btn.setMinimumWidth(D.METRIC['input'])
+        self.sync_btn.setMaximumWidth(w if w >= 300 else D.METRIC['input'])
 
     def _needed_height(self) -> int:
         lay = self._body.layout()

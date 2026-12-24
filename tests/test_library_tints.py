@@ -44,7 +44,7 @@ def test_library_selection_has_a_quiet_fill_and_solid_marker(qapp, mode, monkeyp
     win.notes = win.folders
     win._terms = lambda: ()
     for delegate, x in ((photos.SideDelegate(win), 1), (notes._FolderDelegate(win), 1),
-                        (notes._NoteDelegate(win), 1), (activity._Rows(win), 15)):
+                        (notes._NoteDelegate(win), 1), (activity._Rows(win), 1)):
         if isinstance(delegate, activity._Rows):
             entry = activity.Entry(1, "", "download", "Work", "", "notes", "", 1)
             model.setData(idx, ("entry", (entry, True, True, True)), activity.ROLE)
@@ -58,7 +58,6 @@ def test_library_selection_has_a_quiet_fill_and_solid_marker(qapp, mode, monkeyp
         if hc:
             assert bg == hc["high"]
         else:
-            # Activity additionally paints its translucent group card beneath the row.
             tint = theme.selection_tint(c)
             assert tint.alpha() <= bg.alpha() < 100
             assert bg != hover.pixelColor(180, 12) and bg != both.pixelColor(180, 12)

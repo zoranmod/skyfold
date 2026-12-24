@@ -4,11 +4,12 @@
 
 ### New
 - **Problems are explained.** Click a problem in the tray panel to see what Skyfold was doing, why it most likely happened and whether you need to do anything.
-- **Bookmarks window (preview, portable version).** Compare Safari with your browser, search, find duplicates, edit and undo. **Smart Sync** can copy new Safari bookmarks to the browser by itself and, if you choose it, edits and deletions too. It needs version 1.1.0 of the browser extension, which comes to Edge Add-ons separately. Skyfold only reads Safari and never writes to it.
+- **Bookmarks window (preview, portable version).** Compare Safari with your browser, search, find duplicates, edit and undo. **Smart Sync** can copy new Safari bookmarks to the browser by itself and, if you choose it, edits and deletions too. The extension for Edge and Chrome now comes with Skyfold: *Settings → Bookmarks → Browser extension*. Skyfold only reads Safari and never writes to it.
 - **One new link to your iPhone or iPad (experimental)**, with a file you import in Safari.
 - **Switch services on and off.** iCloud Drive, Notes and Bookmarks have switches in Settings → General. What is off leaves the panel and the tray menu.
 
 ### Changed
+- **A roomier tray panel.** Services take one line each without boxes around them, the state is in the header, and recent activity gets most of the space. Point at iCloud storage to see what takes the room. Settings, Activity and Find My follow the same look. The icons are redrawn in two tones, and the buttons light up under the pointer.
 - **Uploading photos asks first** and says that files already in the folder are sent too.
 - **Clearer words.** The tray says *Waiting for your OK* when a deletion needs your decision. Notifications can be *Important only*. Every *Clear* says what it clears.
 - **The update window shows everything new since your version**, not only the newest release.

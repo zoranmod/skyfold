@@ -196,23 +196,6 @@ def arrange(entries: list[Entry], now: datetime | None = None) -> list[tuple[str
 ROLE = Qt.UserRole + 1
 
 
-def group_card(rect: QRectF, starts: bool, ends: bool, radius: float):
-    """One row's part of its sync pass's card: rounded corners only at the pass's first and last
-    entry, straight where the card goes on into the next row."""
-    from PySide6.QtGui import QPainterPath
-
-    path = QPainterPath()
-    path.addRoundedRect(rect, radius, radius)
-    half = rect.height() / 2
-    if not starts:
-        square = QPainterPath()
-        square.addRect(QRectF(rect.left(), rect.top(), rect.width(), half))
-        path = path.united(square)
-    if not ends:
-        square = QPainterPath()
-        square.addRect(QRectF(rect.left(), rect.top() + half, rect.width(), rect.height() - half))
-        path = path.united(square)
-    return path
 _LIVE: list = []  # reads under way (kept here, not by the window: a window is never freed by a pool thread)
 
 
@@ -260,17 +243,14 @@ class _Rows(QStyledItemDelegate):
     def clear(self) -> None:
         self._glyphs.clear()
 
-    GAP = tokens.SPACE["s"]  # between one sync pass's card and the next (space.s)
-
     def sizeHint(self, option, index) -> QSize:  # noqa: N802
         kind, data = index.data(ROLE) or ("entry", None)
         if kind == "day":
             return QSize(option.rect.width(), D.METRIC['field'])
-        _e, starts, first, _ends = data
-        return QSize(option.rect.width(), 46 + (self.GAP if starts and not first else 0))
+        return QSize(option.rect.width(), D.COMPONENT["history_row"])
 
     def paint(self, p: QPainter, option, index) -> None:
-        from .flyout import ACTIVITY_GLYPH, file_glyph, split_activity
+        from .flyout import ACTIVITY_GLYPH, file_glyph, pass_line, split_activity
 
         c = self.owner.c
         kind, data = index.data(ROLE) or ("entry", None)
@@ -286,23 +266,19 @@ class _Rows(QStyledItemDelegate):
             f.setWeight(QFont.DemiBold)
             p.setFont(f)
             p.setPen(hc["text"] if hc else QColor(c["muted"]))
-            p.drawText(r.adjusted(16, 10, -16, 0), Qt.AlignLeft | Qt.AlignVCenter, str(data))
+            p.drawText(r.adjusted(D.SPACE['s'], 10, -D.SPACE['s'], 0), Qt.AlignLeft | Qt.AlignVCenter, str(data))
             p.restore()
             return
-        e, starts, first, ends = data
-        if starts and not first:
-            r = r.adjusted(0, self.GAP, 0, 0)  # (the gap above the next sync pass's card)
-        # each sync pass is a card of its own: rounded at its first and last entry
-        card = group_card(QRectF(r.adjusted(10, 0, -10, 0)), starts, ends, tokens.RADIUS["card"])
-        layer = QColor(c["text"])
-        layer.setAlphaF(0.055)
+        e, starts, first, _ends = data
+        edge = D.SPACE["s"]
+        if starts and not first:  # a thin line above the next sync pass
+            p.fillRect(QRectF(r.left() + edge, r.top(), r.width() - 2 * edge, D.METRIC["hairline"]),
+                       hc["text"] if hc else pass_line(c))
         p.setPen(Qt.NoPen)
-        if not hc:
-            p.fillPath(card, layer)
         selected = option.state & QStyle.State_Selected
         hot = option.state & QStyle.State_MouseOver
-        pad, inset = D.METRIC["glyph"], D.METRIC["marker"]
-        row = QRectF(r.adjusted(pad, inset, -pad, -inset))
+        inset = D.METRIC["marker"]
+        row = QRectF(r.adjusted(0, inset, 0, -inset))
         text = hc["high_text" if selected or hot else "text"] if hc else QColor(c["text"])
         secondary = text if hc or selected else QColor(c["muted"])
         if hot:
@@ -325,31 +301,31 @@ class _Rows(QStyledItemDelegate):
         name = "error" if e.kind == "error" else (ACTIVITY_GLYPH.get(e.kind) or file_glyph(title, e.kind))
         size = D.METRIC["icon"]
         icon = self.glyph(name, text.name() if hc else colour)
-        icon.paint(p, QRect(r.left() + size, r.top() + (r.height() - size) // 2, size, size))
+        icon.paint(p, QRect(r.left() + edge, r.top() + (r.height() - size) // 2, size, size))
         mono = count_font(option.font)
         time_w = QFontMetrics(mono).horizontalAdvance("00:00") + 8
         when = e.local_time()
         if starts and when:  # (the time once per pass, on its newest entry)
             p.setFont(mono)
             p.setPen(secondary)
-            p.drawText(QRect(r.right() - 16 - time_w, r.top(), time_w, r.height()),
+            p.drawText(QRect(r.right() - edge - time_w, r.top(), time_w, r.height()),
                        Qt.AlignRight | Qt.AlignVCenter, when.strftime("%H:%M"))
-        left = r.left() + 52
-        width = r.right() - 16 - time_w - 12 - left
+        left = r.left() + edge + size + D.SPACE["m"]
+        width = r.right() - edge - time_w - 12 - left
         f = QFont(option.font)
         f.setPixelSize(D.PX['body'])
         p.setFont(f)
         p.setPen(text)
         sub = detail or service_name(e.area)
         # two lines: the name over what happened; one line: in the middle of the row's height
-        line = QRect(left, r.top() + 5, width, 20) if sub else QRect(left, r.top(), width, r.height())
+        line = QRect(left, r.top() + 4, width, 20) if sub else QRect(left, r.top(), width, r.height())
         p.drawText(line, Qt.AlignLeft | Qt.AlignVCenter,
                    QFontMetrics(f).elidedText(title.replace("\n", " "), Qt.ElideMiddle, width))
         if sub:
             f.setPixelSize(D.PX['caption'])
             p.setFont(f)
             p.setPen(secondary)
-            p.drawText(QRect(left, r.top() + 24, width, 17), Qt.AlignLeft | Qt.AlignVCenter,
+            p.drawText(QRect(left, r.top() + 23, width, 17), Qt.AlignLeft | Qt.AlignVCenter,
                        QFontMetrics(f).elidedText(sub, Qt.ElideMiddle, width))
         p.restore()
 
@@ -358,10 +334,10 @@ class _Number(SoftCard):
     """One of the totals: a figure over what it counts."""
 
     def __init__(self, label: str) -> None:
-        super().__init__(8)
+        super().__init__(bare=True)
         self.setObjectName("LibraryPane")
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(D.SPACE['m'], D.METRIC['gutter'], D.SPACE['m'], D.METRIC['gutter'])
+        lay.setContentsMargins(D.SPACE['s'], D.SPACE['xs'], D.SPACE['s'], D.SPACE['xs'])
         lay.setSpacing(0)
         self.value = QLabel("–")
         f = self.value.font()
@@ -445,10 +421,10 @@ class ActivityDialog(LibraryDialog):
             numbers.addWidget(w, 1)
         body.addLayout(numbers)
 
-        self.pane = SoftCard(D.RADIUS["card"])
+        self.pane = SoftCard(bare=True)
         self.pane.setObjectName("LibraryPane")
         pl = QVBoxLayout(self.pane)
-        pl.setContentsMargins(D.METRIC['hairline'], D.METRIC['hairline'], D.METRIC['hairline'], D.METRIC['hairline'])
+        pl.setContentsMargins(0, 0, 0, 0)
         self.stack = QStackedWidget()
         self.list = QListWidget()
         self.list.setAccessibleName(t("Activity"))

@@ -30,3 +30,16 @@ def test_storage_bar_shows_the_plan_size(qapp):
     assert bar.amount.text() == "87.7 / 200 GB"  # (1.1: as the design writes it; the unit once)
     assert "87.7 GB of 200 GB" in bar.accessibleName()  # (read out in words)
     assert "214" not in bar.accessibleName()
+
+
+def test_pointing_at_the_storage_shows_what_takes_the_room(qapp):  # noqa: F811
+    from skyfold.ui import flyout, theme
+
+    bar = flyout.StorageBar(theme.palette("light"))
+    bar.set(74 * 1024**3, 200 * 1024**3, [("Photos", 38 * 1024**3, "photos"), ("Drive", 29 * 1024**3, "docs"),
+                                         ("Other", 7 * 1024**3, "warn")])
+    tip = bar.toolTip()
+    for words in ("Photos", "38 GB", "Drive", "29 GB", "Other", "7 GB", "126 GB"):
+        assert words in tip
+    assert bar.bar.parent() is bar  # one owner from the start (it was freed twice)
+    bar.deleteLater()
