@@ -37,11 +37,11 @@ NOTES
 MORE
 • Safari bookmarks as a bookmarks file that Firefox, Chrome and Edge import, kept up to date.
 • Find My: your devices with battery and last-seen time, and Play sound.
-• Your storage at a glance in the tray panel.
+• Your storage at a glance in the tray panel: point at it to see what Photos, Drive and the rest take.
 • Problems explained: why something most likely went wrong and whether you need to do anything.
 • Activity at a glance: each sync pass together in the tray, and the last 90 days in one window with the totals.
 • In English or German.
-• Light, Dark, OLED, Stealth and OLED Stealth themes, in the style of Windows 11.
+• A calm, clean look with Light, Dark, OLED, Stealth and OLED Stealth themes, in the style of Windows 11.
 
 BUILT TO BE SAFE
 • Nothing is deleted permanently: deleted files go to the Recycle Bin or "Recently Deleted".
@@ -82,13 +82,15 @@ Your iCloud Photos, iCloud Drive and Apple Notes in real folders on your PC, syn
 
 ## What's new in this version (max 1,500 characters; 1.6.0)
 
-Safer syncing and clearer explanations.
+A new look, safer syncing and clearer explanations.
 
+• New look: a roomier tray panel, redrawn icons, and thin lines instead of boxes. Point at your storage to see what takes the room.
 • Important for Drive: a folder renamed in upper or lower case only (docs to Docs) is no longer mistaken for a deleted one.
 • Problems are explained: click one in the tray panel to see why it most likely happened and what to do.
 • When the server is busy, a photo deletion is tried again quietly instead of showing an error.
 • Word, Excel, ZIP and other note attachments are saved.
 • Uploading photos asks first and says which folder is sent.
+• Photos: the title and date are readable over any photo.
 • Drive, Notes and Bookmarks can be switched on and off in Settings > General.
 • Everything fits on small screens, also at 150% and 200%, and in German.
 • Smoother Settings, and themes that keep their look over any wallpaper.

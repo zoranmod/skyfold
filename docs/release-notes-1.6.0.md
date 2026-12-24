@@ -4,7 +4,7 @@
 
 ### New
 - **Problems are explained.** Click a problem in the tray panel to see what Skyfold was doing, why it most likely happened and whether you need to do anything.
-- **Bookmarks window (preview, portable version).** Compare Safari with your browser, search, find duplicates, edit and undo. **Smart Sync** can copy new Safari bookmarks to the browser by itself and, if you choose it, edits and deletions too. The extension for Edge and Chrome now comes with Skyfold: *Settings → Bookmarks → Browser extension*. Skyfold only reads Safari and never writes to it.
+- **Bookmarks window (preview, portable version).** Compare Safari with your browser, search, find duplicates, edit and undo. **Smart Sync** can copy new Safari bookmarks to the browser by itself and, if you choose it, edits and deletions too. The extension for Edge and Chrome now comes with Skyfold: *Settings → Bookmarks → Browser extension*. Skyfold only reads Safari and never writes to it. [How bookmark sync works](https://github.com/zoranmod/skyfold/blob/main/docs/bookmarks.md).
 - **One new link to your iPhone or iPad (experimental)**, with a file you import in Safari.
 - **Switch services on and off.** iCloud Drive, Notes and Bookmarks have switches in Settings → General. What is off leaves the panel and the tray menu.
 
@@ -14,6 +14,7 @@
 - **Clearer words.** The tray says *Waiting for your OK* when a deletion needs your decision. Notifications can be *Important only*. Every *Clear* says what it clears.
 - **The update window shows everything new since your version**, not only the newest release.
 - **Calmer Settings and truer themes.** Pages change in one smooth movement, and each theme keeps its look over any wallpaper. Skyfold now uses the Inter font.
+- **Photos.** The title and the date lie on a small plate of their own, so you can read them over any photo.
 - **Keyboard and screen readers** work better in Photos and in the tray panel.
 
 ### Fixed

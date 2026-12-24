@@ -4,9 +4,10 @@ All notable changes to Skyfold are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
-## [1.6.0] - 2026-12-22
+## [1.6.0] - 2026-12-25
 
 ### Added
+- **A guide to bookmark sync.** [How bookmark sync works](docs/bookmarks.md) shows which way bookmarks travel, when a change arrives and what Skyfold leaves for you to decide.
 - **The browser extension comes with portable Skyfold.** *Settings → Bookmarks → Browser extension* opens its folder and copies the path for *Load unpacked* in Edge or Chrome. Skyfold renews the folder after an update.
 - **iPhone & iPad (experimental).** Review one new Edge or Chrome link and save an HTML file to iCloud Drive. Import it once in Safari, then check both devices. This requires full Drive sync. The file is unencrypted. See [instructions and limitations](docs/favorites.md#iphone-and-ipad).
 - **Safari Favorites (experimental).** An optional encrypted handoff of the Edge or Chrome bookmarks bar to a separate [Mac companion](docs/favorites.md). Compare ordered Favorites and assist with one new link at a time. Safari changes still require an action on the Mac.
@@ -51,7 +52,7 @@ All notable changes to Skyfold are listed here. The format follows [Keep a Chang
 ### Changed
 - **Tray panel.** Photos, iCloud Drive, Notes and Bookmarks take one line each, with thin lines instead of cards. The header says how the sync is going and when Skyfold last checked; a status card appears only for a problem, a question or a note. iCloud storage is one line: point at it to see what Photos, Drive and the rest take and what is free. Recent activity gets the room, and the panel is 40 pixels taller. *Hide recent activity* is now in the More menu.
 - **Windows without boxes.** Settings, Activity, Find My and the update window use headings and thin lines instead of cards.
-- **iCloud storage in Settings** shows the iCloud storage with one clear figure and the parts under the bar. Its numbers use Cascadia Mono, like the other sizes, times and counts.
+- **iCloud storage in Settings** has one clear figure and the parts under the bar. Its numbers use Cascadia Mono, like the other sizes, times and counts.
 - **Dropdowns** have one rounded edge. The blue line under the open field and the square line around the list are gone; the keyboard focus is a ring.
 - **Photos.** The title and the date lie on a plate of their own, like the bars at the bottom, so they are readable over any photo.
 - **Bookmarks.** Compare, Duplicates, History and the swap button have their own signs, and the browsers' marks line up with them.

@@ -36,7 +36,7 @@
 - **Albums as folders.** Every album you made in Photos also appears under `Albums\`, as hard links that take **no extra disk space** (on a drive without hard links, such as a FAT or exFAT USB drive, they are full copies).
 - **iCloud Drive, two-way.** Sync your whole Drive or just the folders you choose. Changes include new files, edits, moves, renames and deletions. If a file changed on both sides, Skyfold keeps both copies. Folders others share with you are download-only by default.
 - **Apple Notes, read and searched on the PC.** Click *Notes* in the tray panel for a Notes window with your folders, your notes and the note itself, with its checklists, tables, pictures and scans. Search finds words in the text of your notes too, with or without accents, and you can zoom the text, sort the list and fill the screen. Every unlocked note is also saved as a web page in the same folders as in Notes, plus a `Notes.html` library you can open in any browser. One-way (iCloud → PC) and read-only.
-- **Bookmarks.** Read your Safari bookmarks on the PC, compare browser profiles and review changes. Skyfold's iCloud access to Safari is read-only. The optional browser organizer uses portable Skyfold and the matching extension.
+- **Safari bookmarks.** Read them on the PC as a file that Chrome, Edge and Firefox import, or let the browser extension keep them up to date. The **Bookmarks window** (preview) compares Safari with your browsers, finds duplicates, undoes changes and can copy new Safari bookmarks by itself with **Smart Sync**. Safari is only read. See [how bookmark sync works](docs/bookmarks.md).
 - **Find My.** See your devices, their battery levels and last-seen times, open a map or **Play sound**. Apple may ask you to sign in again to use Find My.
 - **iCloud storage** at a glance in the tray panel. Point at it to see what Photos, Drive and the rest take.
 - **Activity at a glance.** The tray panel's recent activity shows each sync pass together, and each service's line says when it was last checked. *All activity* opens the last 90 days: what was downloaded, uploaded and deleted, by service and by day, with the totals.
@@ -78,7 +78,7 @@
   <img src="docs/screenshots/bookmarks-window.png" width="880" alt="The Bookmarks window (preview): Safari compared with a folder in Edge, with (made-up) bookmarks that only one of them has">
 </p>
 <p>
-  <img src="docs/screenshots/activity.png" width="600" alt="The Activity window: downloaded, uploaded and deleted files and problems for the last 7 days, and the changes by day, each sync pass on a card of its own">
+  <img src="docs/screenshots/activity.png" width="600" alt="The Activity window: downloaded, uploaded and deleted files and problems for the last 7 days, and the changes by day, with a thin line between one sync pass and the next">
 </p>
 
 <a id="safari-bookmarks-in-firefox-or-chrome"></a>
@@ -110,22 +110,26 @@ In Edge you can instead install [Skyfold – Safari Bookmarks](https://microsoft
 
 ### Organize browser bookmarks (preview)
 
-This needs the portable Skyfold 1.6.0 or newer and version 1.1.0 or newer of the extension. That version comes with Skyfold (see above). Edge Add-ons gets it separately and may still have 1.0.0 for a while. The older extension keeps refreshing the Safari copy and can't connect a folder. Try the organizer on a separate folder first and keep a backup of your bookmarks. It has been tested with synthetic data in Edge, Chromium and Firefox. Chrome, Brave, Vivaldi, Opera and Opera GX are selectable but still need individual release checks. The Microsoft Store app cannot connect to the extension.
+Want Safari's new bookmarks next to your own? Connect a folder of your browser to Skyfold's **Bookmarks** window. **[How bookmark sync works](docs/bookmarks.md)** explains every step, when a change arrives and what Skyfold leaves for you to decide.
 
-1. Turn on **Bookmarks** in **Settings → General**. You can also toggle Notes and iCloud Drive here. Disabled services disappear from the panel and tray menu.
-2. In the extension choose **Manage a folder in Skyfold**. Name this profile and choose one folder, or explicitly confirm **All personal folders** if offered. Repeat for each profile. The organizer pauses the Safari mirror in that profile. The mirror folder, managed items and non-HTTP(S) links are excluded.
-3. Open **Bookmarks** from the tray. Compare two sources, inspect differences and review additions. In a browser profile, right-click a bookmark for actions or use double-click or Enter to edit it. **Save** queues an addition, edit or move. Deleting a bookmark requires confirmation. The row shows the pending change until the browser checks in. Safari stays read-only. The browser's own sync may propagate these edits to other devices. A missing bookmark never causes an automatic deletion.
-4. Use **History & undo** to check results or cancel a queued change. The extension checks after edits and about once a minute while the browser is running. A closed browser must reconnect. This interval does not change the six-hour Safari refresh. If a result is uncertain, inspect the browser before trying again.
+<p>
+  <img src="docs/screenshots/bookmarks-smart.png" width="880" alt="Turning on Smart Sync from Safari to a folder in Edge: new bookmarks only, or edits and deletions too">
+</p>
 
-**Smart Sync** is optional and directional. It copies new unique addresses into the chosen destination folder (Other Bookmarks for the whole profile). Existing differences, duplicates, batches over 25 new links, edits and deletions need review. Skyfold checks Safari edits and returning addresses against its saved snapshot and rechecks queued copies against the latest local export when the browser reconnects. After upgrading from an older cache, the first complete export establishes a new baseline for automatic copies. Review differences manually. If Safari itself brings back an old address, Smart Sync leaves a new link with the same name in the same folder for you to review. A copy with a different name that Skyfold never saw before can't be told from a new bookmark. Safari remains read-only.
+1. Install the extension that comes with Skyfold (above). This needs the portable Skyfold 1.6.0 and version 1.1.0 of the extension. Edge Add-ons may still have 1.0.0 for a while, and the Microsoft Store version of Skyfold can't connect to an extension.
+2. Click the extension's icon, choose **Manage a folder in Skyfold**, pick a folder and click **Connect folder**. Start with a test folder and export a backup of your bookmarks first. The automatic *Safari Bookmarks* folder is paused in that profile.
+3. In the tray panel open **Bookmarks → Compare**, with Safari on the left and your browser on the right. Tick what you want and choose **Review changes**.
+4. Turn on **Smart Sync** if new Safari bookmarks should be copied by themselves.
 
-**Edits and deletions from Safari** are a separate choice when you turn on Smart Sync from Safari. They only reach links that Smart Sync added and you have not changed in the browser. An edit is carried when two Safari reads in a row show it. A deletion waits at least 24 hours and three reads. If more than 5 links, or a quarter of them, disappear within a day, they stay in the browser and the window says how many. Moves between Safari folders are not carried. Undo any change in **History & undo**.
+| In Safari you… | Smart Sync in the browser |
+|---|---|
+| add a bookmark | copies it after the next read of Safari (every 6 hours, or **Sync now**) |
+| edit one | carries the edit after two reads in a row show it, if you chose *edits and deletions* |
+| delete one | removes it after at least 24 hours and three reads, if you chose *edits and deletions* |
 
-**iPhone & iPad (experimental).** For one new Edge or Chrome bookmark, open **Bookmarks → iPhone & iPad**. No extension or Mac is required for this route. Review one link, save the unencrypted import file to your synced iCloud Drive folder, then import it on **one device only**. Check both devices afterwards. [Read the steps and limits first](docs/favorites.md#iphone-and-ipad). This does not enable automatic writes to Safari.
+Edits and deletions reach only the links that Smart Sync added and you haven't changed in the browser. If many links disappear at once, they stay. Every change is in **History & undo**, and **Backups** keeps up to ten earlier versions. **Safari itself is only read.** It has been tested with made-up bookmarks in Edge, Chromium and Firefox; Chrome, Brave, Vivaldi, Opera and Opera GX can be chosen but still need their own checks.
 
-**Safari Favorites (development preview).** A separate opt-in [Mac companion](docs/favorites.md) compares the Edge or Chrome bookmarks bar with the actual Safari Favorites folder. Skyfold sends encrypted snapshots through full iCloud Drive sync. This requires a matching initial tree, a Mac with Safari’s bookmark editor open and a manual drag for a single new link. It does not provide unattended or two-way Safari sync.
-
-**Backups** offers up to ten previous versions of each connected browser selection. Review missing addresses before restoring them. Existing links stay in place. If a folder is gone, check the proposed destination. **Disconnect folder**, switching off Bookmarks, changing Apple accounts or signing out clears local organizer history when cleanup succeeds. Export important links to a new HTML file first. See the [extension privacy policy](extension/PRIVACY.md).
+**Experimental:** send [one new link to your iPhone or iPad](docs/favorites.md#iphone-and-ipad) with a file you import in Safari, or compare your bookmarks bar with Safari's Favorites through a [Mac companion](docs/favorites.md). Neither is automatic two-way sync.
 
 ## Why not iCloud for Windows?
 
@@ -224,7 +228,7 @@ To uninstall the portable version, turn off *Start with Windows* and *Safari boo
 - **Notes are read-only on the PC.** Edit them on your iPhone, iPad or Mac. Skyfold lists locked notes by title. When it sees that a note has become locked, it tries to remove its own unchanged page and attachments directly, bypassing the Recycle Bin. If a file is busy, removal can take another pass. Check the Recycle Bin for modified pages and review any manual copies and backups separately.
 - **Folders others share with you** are download-only by default. In *Settings → iCloud Drive → Shared with you* you can opt into sending changes. Deleting a file there deletes it for everyone. You cannot restore it from your Recently Deleted. Removing the top-level shared folder on this PC downloads it again.
 - **A file you shared individually** becomes a new document when you edit it on the PC. Other people may lose access and need a new invitation. Edit these files on an Apple device or share the folder instead.
-- **Safari bookmarks go one way** from Safari to an HTML file or your browser. There is no write-back from your browser. See [how to refresh bookmarks](#safari-bookmarks-in-chrome-edge-and-firefox).
+- **Safari bookmarks go one way** from Safari to an HTML file or your browser. There is no write-back from your browser. See [how bookmark sync works](docs/bookmarks.md).
 - **Advanced Data Protection:** Skyfold needs *Access iCloud Data on the Web* to be on. Without it, Apple doesn't let Skyfold read your data.
 - **Messages, calls, contacts, calendars, passwords and Lost Mode** aren't included. For lost devices, use iCloud.com.
 - Skyfold uses the same web services as iCloud.com. If Apple changes them, something may stop working until Skyfold is updated.

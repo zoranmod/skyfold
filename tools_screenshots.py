@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtGui import QFontDatabase  # noqa: E402
-from PySide6.QtWidgets import QApplication, QTreeWidgetItem  # noqa: E402
+from PySide6.QtWidgets import QApplication, QPushButton, QTreeWidgetItem  # noqa: E402
 
 app = QApplication([])
 from skyfold import config as _config, i18n  # noqa: E402,F401  (config picks a language when loaded: first)
@@ -545,7 +545,11 @@ def bookmarks_window() -> None:
             ("Camera guide", "camera.example.net"), ("City library", "library.example.com")]),
         profile("edge", "Edge", "Personal", "From Safari", both + [
             ("Desk lamp ideas", "lamps.example.com"), ("Board games", "games.example.org")])],
-        history=[], smart=[["safari", "edge"]])
+        history=[dict(token=str(i), profile="edge", kind=kind, time=stamp - ago, preview=None, status="done", title=title,
+                      undoable=True) for i, (kind, title, ago) in enumerate((
+                          ("add", "Weekend hikes", 420), ("update", "Bread for beginners", 5400),
+                          ("add", "Piano practice", 90000), ("delete", "Old recipe page", 176000)))],
+        smart=[["safari", "edge"]])
 
     class MadeUp:
         def snapshot(self):
@@ -553,10 +557,26 @@ def bookmarks_window() -> None:
 
     w = BookmarksWindow(organizer=MadeUp(), palette=c)
     w.resize(1180, 752)
-    end = time.monotonic() + 3  # (the profiles are read in the background)
-    while time.monotonic() < end:
-        app.processEvents()
+
+    def settle(end: float) -> None:
+        while time.monotonic() < end:
+            app.processEvents()
+
+    settle(time.monotonic() + 3)  # (the profiles are read in the background)
     save(w, "bookmarks-window.png")
+    data["smart"] = []  # (turning Smart Sync on: the choice between new links and later changes too)
+    w.refresh()
+    settle(time.monotonic() + 2)
+    w._smart()
+    settle(time.monotonic() + 1)
+    save(w, "bookmarks-smart.png")
+    w.show()
+    next(b for b in w.findChildren(QPushButton) if b.isVisible() and b.text() == i18n.t("Back")).click()
+    settle(time.monotonic() + 1)
+    w.nav.setCurrentItem(next(w.nav.item(i) for i in range(w.nav.count()) if w.nav.item(i).data(Qt.UserRole) == ("history", None)))
+    w._navigate(w.nav.currentItem())
+    settle(time.monotonic() + 1)
+    save(w, "bookmarks-history.png")
 
 
 SHOTS = [("flyout-light", lambda: flyout("light")), ("flyout-dark", lambda: flyout("dark")),
