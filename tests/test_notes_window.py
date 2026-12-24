@@ -995,7 +995,7 @@ def test_the_size_bar_follows_the_wheel_and_names_its_buttons(qapp, library):
                             Qt.NoButton, Qt.ControlModifier, Qt.NoScrollPhase, False)
         QApplication.sendEvent(w.reader.viewport(), wheel)
         assert pump(qapp, lambda: pill.percent.text() == "110%")  # Ctrl + wheel: the percentage follows
-        assert pill.percent._font().families()[0] == "Inter"  # a number, in the app's own font
+        assert pill.percent._font().families()[0] == "Cascadia Mono"  # a number, in the app's number font
         assert (pill.minus.accessibleName(), pill.plus.accessibleName()) == ("Smaller text", "Larger text")
         assert pill.percent.accessibleName() == "Normal size (now 110%)" and "Ctrl 0" in pill.percent.toolTip()
         assert "Ctrl +" in pill.plus.toolTip() and "Ctrl \u2212" in pill.minus.toolTip()

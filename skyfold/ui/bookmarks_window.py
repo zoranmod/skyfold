@@ -12,7 +12,7 @@ from itertools import chain
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from PySide6.QtCore import QAbstractTableModel, QModelIndex, QRect, QSignalBlocker, Qt, QTimer, QUrl
+from PySide6.QtCore import QAbstractTableModel, QModelIndex, QRect, QSize, QSignalBlocker, Qt, QTimer, QUrl
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QKeySequence, QPainter, QPen, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFileDialog, QHBoxLayout, QHeaderView,
                                QLineEdit, QListWidget, QListWidgetItem, QPushButton, QSizePolicy, QSpacerItem,
@@ -326,8 +326,8 @@ class _Source(Combo):
         edge = D.METRIC["hairline"]
         r = self.rect().adjusted(edge, edge, -edge, -edge)
         p.setBrush(QColor(c["hover"] if self.underMouse() else c["surface"]))
-        p.setPen(QPen(QColor(c["focus_ring"] if self.hasFocus() else c["border"]),
-                      D.METRIC["outline"] if self.hasFocus() else D.METRIC["hairline"]))
+        p.setPen(QPen(QColor(c["focus_ring"] if self.focus_shown() else c["border"]),
+                      D.METRIC["outline"] if self.focus_shown() else D.METRIC["hairline"]))
         p.drawRoundedRect(r, D.RADIUS["card"], D.RADIUS["card"])
         gap, size = D.SPACE["m"], D.METRIC["xxl"]
         arrow = D.METRIC["glyph"]
@@ -558,6 +558,7 @@ class BookmarksWindow(LibraryDialog):
         self.split.setHandleWidth(D.SPACE["xs"])
         self.nav = QListWidget()
         self.nav.setObjectName("OrganizerNav")
+        self.nav.setIconSize(QSize(D.SIZE["icon_grid"], D.SIZE["icon_grid"]))  # (the browsers' marks as large as the signs)
         self.nav.setItemDelegate(_Navigation(self.nav))
         self.nav.setAccessibleName(t("Bookmark views"))
         self.nav.setMinimumWidth(D.METRIC["input"])
@@ -645,7 +646,7 @@ class BookmarksWindow(LibraryDialog):
         self.menu.setToolTip(t("Toggle sidebar"))
         self.left = _Source(self, t("First profile"))
         self.right = _Source(self, t("Second profile"))
-        self.swap = _button("⇄", self._swap)
+        self.swap = _button("", self._swap)
         self.swap.setAccessibleName(t("Swap profiles"))
         self.swap.setToolTip(t("Swap profiles"))
         self.smart = _button(t("Smart Sync"), self._smart)
@@ -1158,17 +1159,17 @@ class BookmarksWindow(LibraryDialog):
             self.nav.setFocus()
 
     def _nav_entries(self):
-        yield "compare", None, "sync", t("Compare")
+        yield "compare", None, "compare", t("Compare")
         yield "all", None, "bookmark", t("All bookmarks")
         yield "recent", None, "clock", t("Recently changed")
-        yield "duplicates", None, "layout", t("Duplicates")
-        yield "history", None, "shield", t("History & undo")
+        yield "duplicates", None, "copies", t("Duplicates")
+        yield "history", None, "history", t("History & undo")
         for key, profile in self.profiles.items():
             yield "profile", key, "cloud" if key == "safari" else "globe", _name(profile)
         if hasattr(self.api, "mobile_import"):
             yield "mobile", None, "device", t("iPhone & iPad")
         if hasattr(self.api, "favorites"):
-            yield "favorites", None, "sync", t("Safari Favorites")
+            yield "favorites", None, "star", t("Safari Favorites")
 
     def _profile_icon(self, key):
         browser = self.profiles[key]["browser"]
@@ -2179,6 +2180,7 @@ class BookmarksWindow(LibraryDialog):
         self.bookmark_icon = glyph("bookmark", theme.service_color(c, "bookmark") or c["accent_fg"])
         self.menu.setIcon(glyph("layout", c["text"]))
         self.reload.setIcon(glyph("sync", c["text"]))
+        self.swap.setIcon(glyph("swap", c["text"]))
         self.check_colors = theme.action_pair(c, "primary")
         tint = theme.selection_tint(c)
         selection = f"rgba{tint.getRgb()}"

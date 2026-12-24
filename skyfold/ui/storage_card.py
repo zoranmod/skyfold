@@ -108,7 +108,6 @@ class StorageCard(QWidget):
         f.setFamilies(D.FONT[role])
         f.setPixelSize(round(px))
         f.setWeight(QFont.DemiBold if bold else QFont.Normal)
-        f.setFeature(QFont.Tag("tnum"), 1)  # (digits equally wide: the sizes line up)
         return f
 
     def paintEvent(self, _e) -> None:  # noqa: N802
@@ -121,22 +120,28 @@ class StorageCard(QWidget):
         left, width = D.SPACE["l"], self.width() - 2 * D.SPACE["l"]
         y = D.SPACE["l"]
         head = QRectF(left, y, width, D.SPACE["xxl"] - D.SPACE["xs"])
-        big = self._font("display", D.TOKENS["type"]["title"]["size"], True)
+        big = self._font("mono", D.TOKENS["type"]["title"]["size"], True)
         p.setFont(big)
         p.setPen(QColor(c["text"]))
         used = storage_text(self.used)
         p.drawText(head, Qt.AlignLeft | Qt.AlignVCenter, used)
         beside = head.adjusted(p.fontMetrics().horizontalAdvance(used) + D.SPACE["s"], 0, 0, 0)
-        p.setFont(self._font("text", D.TOKENS["type"]["label"]["size"]))
         p.setPen(QColor(c["muted"]))
-        p.drawText(beside, Qt.AlignLeft | Qt.AlignVCenter, t("of {total} used", total=storage_text(self.total)))
+        before, _, after = t("of {total} used", total="\0").partition("\0")
+        words, number = (self._font(role, D.TOKENS["type"]["label"]["size"]) for role in ("text", "mono"))
+        for font, text in ((words, before), (number, storage_text(self.total)), (words, after)):
+            p.setFont(font)
+            p.drawText(beside, Qt.AlignLeft | Qt.AlignVCenter, text)
+            beside.setLeft(beside.left() + p.fontMetrics().horizontalAdvance(text))
+        p.setFont(number)
         if self.total:
             p.drawText(head, Qt.AlignRight | Qt.AlignVCenter, f"{round(100 * self.used / self.total)}%")
         y += D.SPACE["xxl"]
         paint_parts(p, QRectF(left, y, width, D.SPACE["s"]), self.parts, self.total, c)
         y += D.SPACE["s"] + D.SPACE["m"]
         row, dot = D.METRIC["list_row"], D.SPACE["s"]
-        name, size = (self._font("text", D.TOKENS["type"]["label"]["size"], bold) for bold in (False, True))
+        name = self._font("text", D.TOKENS["type"]["label"]["size"])
+        size = self._font("mono", D.TOKENS["type"]["label"]["size"], True)
         for label, n, key in self.lines():
             if not key:  # what is free, under a thin line
                 line = QColor(c["text"])

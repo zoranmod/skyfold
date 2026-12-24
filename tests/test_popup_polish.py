@@ -135,3 +135,37 @@ def test_compare_select_swap_and_disconnection(app, mode, same_label):
     finally:
         win.clear()
         app.processEvents()
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_a_dropdown_has_one_rounded_edge_and_no_line_under_the_field(app, mode):
+    host = QWidget()
+    host.c = theme.palette(mode)
+    host.setStyleSheet(theme.stylesheet(host.c) + theme.focus_rules(host.c))
+    box = dialogs.Combo(host)
+    box.addItems(["Skyfold cards", "Windows notifications", "Important only"])
+    box.resize(200, box.height())
+    host.show()
+    try:
+        QTest.mouseClick(box, Qt.LeftButton)
+        app.processEvents()
+        popup = box.view().window()
+        margins = popup.contentsMargins()
+        assert popup.frameWidth() == 0 and margins.left() == margins.top() == 0
+        shot = QImage(popup.size(), QImage.Format_ARGB32)
+        shot.fill(Qt.transparent)
+        popup.render(shot)
+        assert shot.pixelColor(0, 0).alpha() < 40  # (the corner outside the rounded edge stays clear)
+        box.hidePopup()
+        app.processEvents()
+        assert not box.focus_shown()
+        middle, foot = box.width() // 2, box.height() - 2
+        field = box.grab().toImage()
+        assert field.pixelColor(middle, foot) == field.pixelColor(middle, 3)  # (its own fill, no line)
+        QTest.keyClick(box, Qt.Key_Down)  # the keyboard still gets a clear ring
+        app.processEvents()
+        if box.hasFocus():
+            assert box.focus_shown()
+    finally:
+        host.close()
+        host.deleteLater()

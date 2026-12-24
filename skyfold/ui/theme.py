@@ -262,7 +262,7 @@ def focus_rules(c: dict[str, str]) -> str:
         f" {{ border: {D.SPACE['xxs']}px solid {text}; }}"
         # (text-only links have no frame in the app's sheet: none here either)
         "QPushButton#Link:focus, QPushButton#ListLink:focus { border: none; text-decoration: underline; }"
-        f"QLineEdit:focus, QSpinBox:focus, QComboBox:focus, QComboBox:on {{ border-bottom: {D.SPACE['xxs']}px solid {accent}; }}")
+        f"QLineEdit:focus, QSpinBox:focus {{ border-bottom: {D.SPACE['xxs']}px solid {accent}; }}")
 
 
 def use_app_theme(c: dict[str, str]) -> str:
@@ -345,17 +345,17 @@ QToolButton#Bar[primary="true"]:focus {{ border: {D.SPACE['xxs']}px solid {c['te
 QFrame#FileTile {{ background: transparent; border: none; }}
 QLabel#RowTitle {{ font-size: {D.PT['label']}pt; font-weight: 600; }}
 QLabel#ActTitle {{ font-size: {D.PT['body']}pt; font-weight: 400; }}
-QLabel#ActWhen {{ font-size: {D.PT['time']}pt; color: {c.get('muted2', c['muted'])}; }}
+QLabel#ActWhen {{ font-family:{D.stack('mono')}; font-size: {D.PT['time']}pt; color: {c.get('muted2', c['muted'])}; }}
 QLabel#ListHead {{ font-size: {D.PT['caption']}pt; font-weight: 600; color: {c.get('muted2', c['muted'])}; }}
 QPushButton#ListLink {{ background: transparent; border: none; color: {c['accent_fg']}; font-size: {D.PT['secondary']}pt; font-weight: 600;
     padding: 0; min-height: 0; }}
 QPushButton#ListLink:hover {{ text-decoration: underline; }}
 QLabel#PanelTitle {{ font-family:{D.stack('display')}; font-size: {D.PT['panel']}pt; font-weight: 600; }}
 QLabel#HeroTitle {{ font-family:{D.stack('display')}; font-size: {D.PT['body']}pt; font-weight: 600; }}
-QLabel#Amount {{ font-size: {D.PT['amount']}pt; font-weight: 600; color: {c['muted']}; }}
+QLabel#Amount {{ font-family:{D.stack('mono')}; font-size: {D.PT['amount']}pt; font-weight: 600; color: {c['muted']}; }}
 QLabel#StatusLine {{ font-size: {D.PT['caption']}pt; color: {c['muted']}; }}
 QLabel#HeroText {{ font-size: {D.PT['amount']}pt; color: {c['muted']}; }}
-QLabel#HeroMono {{ font-size: {D.PT['amount']}pt; color: {c['muted']}; }}
+QLabel#HeroMono {{ font-family:{D.stack('mono')}; font-size: {D.PT['amount']}pt; color: {c['muted']}; }}
 QLabel#Lead {{ font-size: {D.PT['body']}pt; color: {c['muted']}; }}
 QLabel#HeroBig {{ font-family:{D.stack('display')}; font-size: {D.PT['hero']}pt; font-weight: 600; }}
 QLabel#OptionTitle {{ font-size: {D.PT['label']}pt; font-weight: 600; }}
@@ -422,7 +422,8 @@ QLineEdit, QSpinBox, QComboBox {{ background: {c['surface']}; border: {D.METRIC[
     selection-background-color: {c['accent']}; selection-color: {c['accent_text']}; }}
 QLineEdit {{ placeholder-text-color: {c['muted']}; }}
 QLineEdit:hover, QSpinBox:hover, QComboBox:hover {{ background: {c['surface2']}; }}
-QLineEdit:focus, QSpinBox:focus, QComboBox:focus, QComboBox:on {{ border-bottom: {D.SPACE['xxs']}px solid {c['accent']}; }}
+QLineEdit:focus, QSpinBox:focus {{ border-bottom: {D.SPACE['xxs']}px solid {c['accent']}; }}
+QComboBox:on {{ background: {c['surface2']}; }}
 QLineEdit:disabled, QSpinBox:disabled, QComboBox:disabled {{ color: {c['disabled']}; background: {c['surface2']};
     border-color: {c['border']}; }}
 QSpinBox::up-button, QSpinBox::down-button {{ width: 0; border: none; }}
@@ -437,7 +438,7 @@ QListWidget {{ background: transparent; border: none; outline: none; }}
 QListWidget::item {{ padding: {D.METRIC['inset']}px {D.SPACE['xs']}px; border-bottom: {D.METRIC['hairline']}px solid {c['border']}; }}
 QListWidget#Nav {{ font-size: {D.PT['body']}pt; }}
 QLabel#StorageHead {{ font-size: {D.PT['body']}pt; color: {c['muted']}; }}
-QLabel#StorageBig {{ font-family:{D.stack('display')}; font-size: {D.PT['title']}pt; font-weight: 600; }}
+QLabel#StorageBig {{ font-family:{D.stack('mono')}; font-size: {D.PT['title']}pt; font-weight: 600; }}
 QLabel#PageTitle {{ font-family:{D.stack('display')}; font-size: {D.PT['page']}pt; font-weight: 600; padding-bottom: {D.SPACE['xxs']}px; }}
 QLabel#GroupLabel {{ font-size: {D.PT['body']}pt; font-weight: 600; }}
 QLabel#SetTitle {{ font-size: {D.PT['body']}pt; font-weight: 600; }}
@@ -450,7 +451,7 @@ QLabel#SetTitle:disabled, QLabel#SetHead:disabled, QLabel#GroupLabel:disabled, Q
 QLabel#InfoLine:disabled {{ color: {c['disabled']}; }}
 QLabel#TabTitle {{ font-family:{D.stack('display')}; font-size: {D.PT['title']}pt; font-weight: 600; }}
 QLabel#RowLabel {{ font-size: {D.PT['body']}pt; }}
-QLabel#PartValue {{ font-size: {D.PT['body']}pt; font-weight: 600; }}
+QLabel#PartValue {{ font-family:{D.stack('mono')}; font-size: {D.PT['body']}pt; font-weight: 600; }}
 QLabel#RowHead {{ font-family:{D.stack('display')}; font-size: {D.PT['card']}pt; font-weight: 600; }}
 QLabel#RowSub {{ font-size: {D.PT['amount']}pt; color: {c.get('muted2', c['muted'])}; }}
 QLabel#SectionLabel {{ font-size: {D.PT['body']}pt; font-weight: 600; }}

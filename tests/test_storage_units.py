@@ -52,6 +52,10 @@ def test_pointing_at_the_storage_shows_what_takes_the_room(qapp):
     assert [(name, flyout.storage_text(n)) for name, n, _ in card.lines()] == [
         ("Photos", "38 GB"), ("Drive", "29 GB"), ("Other", "7 GB"), ("Free", "126 GB")]
     assert not card.grab().isNull()
+    big = flyout.StorageBar(theme.palette("light"), large=True)
+    big.set(bar.used, bar.total, [])
+    assert "Cascadia Mono" in big.title.text() and "200 GB" in big.title.text() and "126 GB" in big.amount.text()
+    big.deleteLater()
     qapp.sendEvent(bar, QEvent(QEvent.Leave))
     assert not card.isVisible()
     qapp.sendEvent(bar, QEnterEvent(at, at, at))

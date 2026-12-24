@@ -34,7 +34,7 @@ def test_drive_folders_is_glass_with_a_card_mono_sizes_and_a_footer(app):
         assert isinstance(d.tree.parentWidget(), SoftCard)  # the tree on a rounded card
         d.add_children(None, [SimpleNamespace(path="Desktop"), SimpleNamespace(path="Documents")])
         docs = d.tree.topLevelItem(1)
-        assert docs.font(1).families()[0] == "Inter" and docs.text(1)
+        assert "Cascadia Mono" in docs.font(1).families() and docs.text(1)
         assert not docs.icon(0).isNull()
         foot = _footer(d)
         names = {b.text(): b.objectName() for b in foot.findChildren(QPushButton)}
@@ -64,8 +64,8 @@ def test_update_window_reads_well_and_keeps_its_buttons(app):
         body = heading.next()
         it = body.begin()
         assert it.fragment().charFormat().fontPointSize() == pytest.approx(10.5)  # 14 px
-        version = next(lb for lb in d.findChildren(QLabel) if dialogs.VERSION in lb.text())
-        assert "font-family" not in version.text()
+        version = next(lb for lb in d.findChildren(QLabel) if "Cascadia Mono" in lb.text())
+        assert dialogs.VERSION in version.text()
     finally:
         d.close()
         app.setPalette(theme.qpalette(theme.LIGHT))
@@ -84,8 +84,8 @@ def test_find_my_rows_are_cards_with_small_buttons(app, monkeypatch):
         assert row.map_btn.isEnabled() and row.sound_btn.isEnabled()
         assert row.map_btn.maximumHeight() <= 30  # small: 28 px and its edge
         assert "<b>Phone</b>" in row.accessibleName() and "50%" in row.accessibleName()
-        detail = next(lb for lb in row.findChildren(QLabel) if "50%" in lb.text())
-        assert "font-family" not in detail.text() and "<b>" not in detail.text()
+        detail = next(lb for lb in row.findChildren(QLabel) if "Cascadia Mono" in lb.text())
+        assert "50%" in detail.text() and "<b>" not in detail.text()
         name = next(lb for lb in row.findChildren(QLabel) if lb.objectName() == "SetTitle")
         assert name.textFormat() == Qt.PlainText  # a name from iCloud is never read as markup
         assert _footer(d) is not None

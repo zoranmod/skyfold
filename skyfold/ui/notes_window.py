@@ -109,7 +109,7 @@ def _px_font(base: QFont, px: float, weight=None, families: list[str] | None = N
     return f
 
 
-NUMBERS = D.FONT["text"]
+NUMBERS = D.FONT["mono"]
 DISPLAY = D.FONT["display"]
 
 

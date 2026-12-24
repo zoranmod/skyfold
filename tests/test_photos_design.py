@@ -105,7 +105,7 @@ def test_viewer_buttons_have_the_designs_sizes(qapp, made_up):
         for b in (w.v_fav, w.v_info, w.v_del, w.v_more):
             assert (b.width(), b.height()) == (34, 34)
         assert w.back.height() == 30 and w.back.text()
-        assert "Cascadia Mono" not in w.styleSheet() and w.v_time.objectName() == "PhotosDateSub"  # (one font)
+        assert "Cascadia Mono" in w.styleSheet() and w.v_time.objectName() == "PhotosDateSub"  # (mono, quiet)
         for b in (w.prev, w.next):
             assert (b.width(), b.height()) == (40, 40)
     finally:
@@ -146,5 +146,24 @@ def test_the_panes_corners_stay_round_over_the_photos(qapp, made_up, glass):
         corner = pane.mapTo(w, pane.rect().bottomLeft())
         tint = img.pixelColor(corner)  # outside the rounded corner: the window's see-through tint, no photo
         assert tint.alpha() < 255
+    finally:
+        w.close()
+
+
+def test_the_title_lies_on_a_plate_as_wide_as_its_text(qapp, made_up):
+    w = window(qapp, made_up)
+    try:
+        for width in (1100, 620):
+            w.resize(width, 700)
+            qapp.processEvents()
+            (plate, _), *others = w.header.plates()
+            for label in (w.title, w.subtitle):
+                text = label.fontMetrics().horizontalAdvance(label.shown_text())
+                assert plate.left() <= w.fold.x() and plate.right() >= label.x() + text
+                assert plate.top() <= label.y() + 4 and plate.bottom() >= label.geometry().bottom()
+            assert plate.right() < w.select_btn.x() and len(others) == 2  # (Select and the search have theirs)
+        long = "A very long album name " * 8
+        w.title.setText(long)
+        assert w.header.plates()[0][0].right() < w.select_btn.x()
     finally:
         w.close()

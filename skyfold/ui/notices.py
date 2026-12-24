@@ -233,7 +233,7 @@ def _is_today(ts: str) -> bool:
 
 class NoticeRow(QFrame):
     """One notification in the list, as the panel's activity rows: a 32 px tile tinted with its colour,
-    the title (600), the text (12.5 px), the short time on the right, and the
+    the title (600), the text (12.5 px), the short time in Cascadia Mono on the right, and the
     buttons that still apply as quiet links."""
 
     def __init__(self, notice: Notice, palette: dict[str, str], resolve: Resolver) -> None:

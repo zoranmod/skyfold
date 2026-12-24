@@ -225,6 +225,8 @@ class _FitLabel(QLabel):
         shown = self.fontMetrics().elidedText(self._whole, Qt.ElideRight, max(0, self.width()))
         if shown != QLabel.text(self):
             QLabel.setText(self, shown)
+            if self.parentWidget() is not None:
+                self.parentWidget().update()  # (the title's plate is as wide as its text)
 
 
 class _QuietButton(QToolButton):
@@ -407,7 +409,9 @@ class _OverlayBar(QScrollBar):
 
 
 class _HeaderBand(QWidget):
-    """The title over the photos: the material fading out downwards, so the photos pass softly under it."""
+    """The title over the photos, on a floating plate like the bars at the bottom. (The material faded
+    out downwards here: the date lay on the bare photos and could hardly be read.) Select and the
+    search get the same ground, so they are as clear over any photo."""
 
     def __init__(self, win: "PhotosWindow", parent: QWidget) -> None:
         super().__init__(parent)
@@ -416,11 +420,23 @@ class _HeaderBand(QWidget):
     def paintEvent(self, _e) -> None:  # noqa: N802
         u = _ui(self)
         p = QPainter(self)
-        g = QLinearGradient(0, 0, 0, self.height())
-        g.setColorAt(0, u["head"])
-        g.setColorAt(0.55, _alpha(u["head"], u["head"].alphaF() * 0.62))  # (eased: the title stays clear)
-        g.setColorAt(1, _alpha(u["head"], 0))
-        p.fillRect(self.rect(), g)
+        for r, radius in self.plates():
+            _shadow(p, r, radius, D.SPACE["s"], D.METRIC["hairline"], u["shadow1"])
+            _round(p, r, u["head"], u["stroke2"], radius)
+
+    def plates(self) -> list[tuple[QRectF, float]]:
+        """The title's plate (as wide as its text), then one under each control that is shown."""
+        win, pad = self.win, D.SPACE["xs"]
+        r = QRectF(win.fold.geometry()).adjusted(-pad, 0, pad, 0)
+        r.setTop(D.METRIC['inset'])
+        r.setBottom(win.subtitle.geometry().bottom() + D.METRIC['inset'])
+        if not win.title.isHidden():
+            wide = max(w.fontMetrics().horizontalAdvance(w.shown_text()) for w in (win.title, win.subtitle))
+            r.setRight(min(win.title.x() + wide + D.SPACE["m"], win.title.geometry().right() + 1.0))
+        out = [(r, float(D.RADIUS["brand_tile"]))]
+        out += [(QRectF(w.geometry()).adjusted(0, 0, 0, -1 if w is not win.search_field else 0), float(D.RADIUS["control"]))
+                for w in (win.select_btn, win.search_btn, win.search_field) if not w.isHidden()]
+        return out
 
     def wheelEvent(self, e) -> None:  # noqa: N802
         inner = self.win.inner.currentWidget()
@@ -1797,7 +1813,7 @@ class PhotosWindow(LibraryDialog):
         hc = self._contrast = contrast_colors()
         fill, ink = (hc["high"], hc["high_text"]) if hc else action_pair(c, "primary")
         self._check_fill, self._check_ink = QColor(fill), QColor(ink)
-        mono = f"font-family:{D.stack('text')}"
+        mono = f"font-family:{D.stack('mono')}"
         self.setStyleSheet(self.frame_style() +
             f"QListWidget#PhotoSide {{background:transparent;border:none;padding:{D.SPACE['xs']}px {D.SPACE['s']}px;outline:0}}"
             f"#PhotoSide::item, #PhotoSide::item:selected, #PhotoSide::item:hover "

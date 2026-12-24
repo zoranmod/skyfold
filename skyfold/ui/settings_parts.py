@@ -472,7 +472,10 @@ class SettingsTabs(QWidget):
         # the version only where it fits under the last tab (a short window drew it over the tab;
         # About says it too; design review, finding 15)
         if self.version_shown():
-            p.setFont(small)
+            mono = QFont()
+            mono.setFamilies(D.FONT["mono"])
+            mono.setPixelSize(round(TOKENS["type"]["mono"]["size"]))
+            p.setFont(mono)
             p.setPen(QColor(c.get("muted2", c["muted"])))
             p.drawText(QRectF(22, self.height() - 40, self.side - 30, 20), Qt.AlignLeft | Qt.AlignVCenter,
                        self.version)

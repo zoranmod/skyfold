@@ -53,12 +53,18 @@ ICONS: dict[str, str] = {
     "palette": '<path d="M10 2.8a7.2 7.2 0 1 0 0 14.4c1 0 1.5-.8 1.2-1.6-.5-1.2.2-2.3 1.5-2.3h1.7a2.8 2.8 0 0 0 2.8-2.8c0-4.3-3.2-7.7-7.2-7.7z"/><circle cx="6.5" cy="9" r=".9"/><circle cx="9" cy="6" r=".9"/><circle cx="12.6" cy="6.6" r=".9"/>',
     "speed": '<path d="M3.5 14a6.5 6.5 0 1 1 13 0"/><path d="M10 14l3.2-4.2"/>',
     "window": '<rect x="2.5" y="3.5" width="15" height="13" rx="3"/><path d="M2.5 7.5h15"/>',
+    "compare": '<rect x="2.5" y="3.5" width="6" height="13" rx="2"/><rect x="11.5" y="3.5" width="6" height="13" rx="2"/><path d="M4.9 7.2h1.2M4.9 10h1.2M13.9 7.2h1.2M13.9 10h1.2"/>',
+    "copies": '<rect x="7" y="7" width="10" height="10" rx="2.5"/><path d="M13 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/>',
+    "history": '<path d="M4.1 6.2A7 7 0 1 1 3 10M3.7 3v3.4h3.4M10 6.3V10l2.6 1.6"/>',
+    "star": '<path d="M10 2.9l2.2 4.5 4.9.7-3.55 3.45.85 4.9L10 14.1l-4.4 2.35.85-4.9L2.9 8.1l4.9-.7z"/>',
+    "swap": '<path d="M3.5 6.6H16M13 3.6l3 3-3 3M16.5 13.4H4M7 10.4l-3 3 3 3"/>',
     "layout": '<rect x="3" y="3" width="14" height="14" rx="3"/><path d="M3 8h14M8 8v9"/>',
 }
 FILLED = {"more", "play"}  # (dots and the triangle read better filled)
 # Two-tone (Sky design D27): the closed shape, always an icon's first element, gets a soft fill of its own colour.
 SOFT = {"photo", "note", "bookmark", "gear", "pin", "stop", "info", "error", "warning", "clock", "bell", "globe", "trash",
-        "search", "shield", "heart", "cloud", "device", "file", "palette", "window", "layout"}
+        "search", "shield", "heart", "cloud", "device", "file", "palette", "window", "layout",
+        "compare", "copies", "star"}
 SOFT_SHAPE = {"folder": '<path d="M2.5 9.2h15V15a2 2 0 0 1-2 2h-11a2 2 0 0 1-2-2z"/>',  # the front of the folder
               "sliders": '<circle cx="13" cy="6" r="2"/><circle cx="7" cy="14" r="2"/>'}
 

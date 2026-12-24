@@ -17,11 +17,10 @@ from .window_chrome import OwnTitleBar
 
 
 def count_font(base: QFont) -> QFont:
-    """Numbers in the app's own font, every digit equally wide, so they line up under each other."""
+    """Counts, sizes and times in Cascadia Mono (the owner's choice)."""
     font = QFont(base)
-    font.setFamilies(D.FONT["text"])
+    font.setFamilies(D.FONT["mono"])
     font.setPixelSize(D.PX['caption'])
-    font.setFeature(QFont.Tag("tnum"), 1)
     return font
 
 

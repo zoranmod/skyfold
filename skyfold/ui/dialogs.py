@@ -887,6 +887,34 @@ class Combo(QComboBox):
         self.setFixedHeight(D.SIZE["control_height"])
         self.setCursor(Qt.PointingHandCursor)
         make_popup_round(view.window())
+        self._keys = False
+
+    def focus_shown(self) -> bool:
+        """The focus ring is for the keyboard: after a click the field looks as before."""
+        return self._keys and self.hasFocus() and not self.view().isVisible()
+
+    def focusInEvent(self, e) -> None:  # noqa: N802
+        if e.reason() not in (Qt.PopupFocusReason, Qt.ActiveWindowFocusReason):  # (back from its own list)
+            self._keys = e.reason() in (Qt.TabFocusReason, Qt.BacktabFocusReason, Qt.ShortcutFocusReason)
+        super().focusInEvent(e)
+
+    def keyPressEvent(self, e) -> None:  # noqa: N802
+        self._keys = True
+        super().keyPressEvent(e)
+        self.update()
+
+    def mousePressEvent(self, e) -> None:  # noqa: N802
+        self._keys = False
+        super().mousePressEvent(e)
+
+    def paintEvent(self, e) -> None:  # noqa: N802
+        super().paintEvent(e)
+        if self.focus_shown():
+            p = QPainter(self)
+            p.setRenderHint(QPainter.Antialiasing)
+            w = D.STROKE["focus"]
+            p.setPen(QPen(QColor(_palette_of(self)["focus_ring"]), w))
+            p.drawRoundedRect(QRectF(self.rect()).adjusted(w / 2, w / 2, -w / 2, -w / 2), D.RADIUS["control"], D.RADIUS["control"])
 
     def showPopup(self) -> None:  # noqa: N802
         from PySide6.QtGui import QFontMetrics
@@ -914,6 +942,7 @@ class Combo(QComboBox):
         pop = view.window()
         if not pop.isVisible() or pop is self.window():
             return
+        pop.setFrameShape(QFrame.NoFrame)  # (the style's square line lay around the rounded list)
         pop.setMinimumSize(0, 0)
         pop.setMaximumSize(room.size())
         pop.setGeometry(bounds)
@@ -2777,7 +2806,7 @@ class SettingsDialog(_Dialog):
 
 # shared parts of the compact windows (Drive folders, update, Find My) -------------------------
 def _number_font(px: float = D.PX["caption"]) -> QFont:
-    """Counts, sizes, times and versions: the app's own font, every digit equally wide."""
+    """Cascadia Mono for counts, sizes, times and versions."""
     from .library_frame import count_font
 
     f = count_font(QFont())
@@ -4041,11 +4070,11 @@ class DeviceRow(SoftCard):
 
     @staticmethod
     def _details(dev) -> tuple[str, str]:
-        """The quieter line: model, battery, online and when it was located . Returns it
-        as plain text (screen readers) and as markup."""
+        """The quieter line: model, battery, online and when it was located (numbers and times in
+        Cascadia Mono). Returns it as plain text (screen readers) and as markup."""
         import html
 
-        mono = "<span>{}</span>"
+        mono = f"<span style=\"font-family:{D.stack('mono')}\">{{}}</span>"
         plain: list[str] = []
         rich: list[str] = []
         if dev.model:
@@ -4202,7 +4231,7 @@ class UpdateDialog(OwnTitleBar, _Dialog):
         title = _label(t("Skyfold {version} is available", version=rel.version), "Title", True)
         title.setTextFormat(Qt.PlainText)
         col.addWidget(title)
-        mono = "<span>{}</span>"
+        mono = f"<span style=\"font-family:{D.stack('mono')}\">{{}}</span>"
         have = _label(html.escape(t("You have version {version}.", version="\x00")).replace(
             "\x00", mono.format(html.escape(VERSION))), "Lead", True)
         have.setTextFormat(Qt.RichText)

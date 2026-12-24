@@ -382,6 +382,9 @@ class StorageBar(QFrame):
     def _render(self) -> None:
         size = storage_text
 
+        def mono(n: int) -> str:  # (the numbers in Cascadia Mono, the words around them in Inter)
+            return f"<span style=\"font-family:{D.stack('mono')}\">{size(n)}</span>"
+
         heard = t("{used} of {total}", used=size(self.used), total=size(self.total))
         used, total = size(self.used), size(self.total)
         if used.rpartition(" ")[2] == total.rpartition(" ")[2]:  # "74 / 200 GB": the unit once
@@ -389,11 +392,11 @@ class StorageBar(QFrame):
         self.amount.setText(f"{used} / {total}")
         if self.large:
             self.big.setText(size(self.used))
-            self.title.setText(t("of {total} used", total=size(self.total)))
+            self.title.setText(t("of {total} used", total=mono(self.total)))
             for (name, value), (label, n, key) in zip(self.shares, self.parts):
                 name.setText(f'<span style="color:{self.c[key]};font-size:{D.PT["dot"]}pt">●</span>&nbsp; {label}')
                 value.setText(size(n))
-            self.amount.setText(t("{free} free", free=size(max(0, self.total - self.used))))
+            self.amount.setText(t("{free} free", free=mono(max(0, self.total - self.used))))
         self.legend.setText("&nbsp;&nbsp;&nbsp;&nbsp;".join(
             f'<span style="color:{self.c[key]};font-size:{D.PT['dot']}pt">●</span>&nbsp;{label}&nbsp;<b>{size(n)}</b>'
             for label, n, key in self.parts if n))

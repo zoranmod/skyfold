@@ -51,7 +51,10 @@ All notable changes to Skyfold are listed here. The format follows [Keep a Chang
 ### Changed
 - **Tray panel.** Photos, iCloud Drive, Notes and Bookmarks take one line each, with thin lines instead of cards. The header says how the sync is going and when Skyfold last checked; a status card appears only for a problem, a question or a note. iCloud storage is one line: point at it to see what Photos, Drive and the rest take and what is free. Recent activity gets the room, and the panel is 40 pixels taller. *Hide recent activity* is now in the More menu.
 - **Windows without boxes.** Settings, Activity, Find My and the update window use headings and thin lines instead of cards.
-- **Numbers in the same font.** Sizes, times, counts and versions use Inter like the rest of the app. Settings shows the iCloud storage with one clear figure and the parts under the bar.
+- **iCloud storage in Settings** shows the iCloud storage with one clear figure and the parts under the bar. Its numbers use Cascadia Mono, like the other sizes, times and counts.
+- **Dropdowns** have one rounded edge. The blue line under the open field and the square line around the list are gone; the keyboard focus is a ring.
+- **Photos.** The title and the date lie on a plate of their own, like the bars at the bottom, so they are readable over any photo.
+- **Bookmarks.** Compare, Duplicates, History and the swap button have their own signs, and the browsers' marks line up with them.
 - **A cleaner Light theme.** Settings and the tray panel stay light and neutral over a colourful desktop instead of taking its colour. Tooltips follow the theme.
 - **Icons.** The line icons are redrawn in two tones: the outline and a soft fill of the same colour.
 - **The panel's icon buttons** light up under the pointer. The panel's glass had hidden their hover effect.

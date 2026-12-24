@@ -25,7 +25,7 @@ from skyfold import config as _config, i18n  # noqa: E402,F401  (config picks a 
 i18n.set_language(os.environ.get("SKYFOLD_SHOT_LANG", "en"))  # before any texts are made; de: the German layout
 # (SegoeIcons / segmdl2: Windows' icon fonts, for the caption buttons of Photos and Notes)
 for f in ("SegUIVar.ttf", "segoeui.ttf", "segoeuib.ttf", "seguisb.ttf", "seguisym.ttf", "seguiemj.ttf",
-          "SegoeIcons.ttf", "segmdl2.ttf"):
+          "SegoeIcons.ttf", "segmdl2.ttf", "CascadiaMono.ttf"):
     p = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts" / f
     if p.exists():
         QFontDatabase.addApplicationFont(str(p))
