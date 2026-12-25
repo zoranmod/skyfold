@@ -1,6 +1,6 @@
 # Skyfold – Safari Bookmarks extension privacy
 
-The extension communicates only with the portable Skyfold app on the same Windows PC through browser native messaging. It does not contact Apple or other internet services, load remote code, track usage or include advertising. Skyfold itself uses your iCloud account to read Safari bookmarks. The extension cannot write back to Safari.
+The extension communicates only with the portable Skyfold app on the same Windows PC through browser native messaging. It does not contact Apple or other internet services, load remote code, track usage or include advertising. Firefox itself looks for new versions of the extension on Skyfold's website (zoranmod.github.io), as it does for every extension; Edge and Chrome do this only for a copy from their stores. Skyfold itself uses your iCloud account to read Safari bookmarks. The extension cannot write back to Safari.
 
 ## Default Safari copy
 

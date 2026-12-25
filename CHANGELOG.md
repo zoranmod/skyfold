@@ -8,7 +8,7 @@ All notable changes to Skyfold are listed here. The format follows [Keep a Chang
 
 ### Added
 - **A guide to bookmark sync.** [How bookmark sync works](docs/bookmarks.md) shows which way bookmarks travel, when a change arrives and what Skyfold leaves for you to decide.
-- **The browser extension comes with portable Skyfold.** *Settings → Bookmarks → Browser extension* opens its folder and copies the path for *Load unpacked* in Edge or Chrome. Skyfold renews the folder after an update.
+- **The browser extension comes with portable Skyfold.** *Settings → Bookmarks → Browser extension* installs it in Firefox with the copy signed by Mozilla, or opens its folder and copies the path for *Load unpacked* in Edge or Chrome. Firefox keeps it up to date by itself; for Edge and Chrome Skyfold renews the folder after an update. The extension has the new logo.
 - **iPhone & iPad (experimental).** Review one new Edge or Chrome link and save an HTML file to iCloud Drive. Import it once in Safari, then check both devices. This requires full Drive sync. The file is unencrypted. See [instructions and limitations](docs/favorites.md#iphone-and-ipad).
 - **Safari Favorites (experimental).** An optional encrypted handoff of the Edge or Chrome bookmarks bar to a separate [Mac companion](docs/favorites.md). Compare ordered Favorites and assist with one new link at a time. Safari changes still require an action on the Mac.
 - **Bookmarks window (preview).** Compare profiles, search by site or folder, inspect duplicates and export selected links. With the matching 1.1.0 extension and portable app, connect one folder or all supported personal folders. Review browser changes, undo individual edits and recover missing addresses from saved versions. Smart Sync optionally copies new links in one direction. It checks Safari record identity, holds back returning addresses and checks pending automatic copies again when a browser reconnects. Safari stays read-only.
@@ -50,6 +50,7 @@ All notable changes to Skyfold are listed here. The format follows [Keep a Chang
 - **Updates.** Skyfold reports an incomplete release and checks the package before unpacking. Cancelling an update removes the temporary copy for that attempt. A failed local build keeps the previous settings in place.
 
 ### Changed
+- **An all-new look.** Every window was gone through in detail and follows one clean design: more room, thin lines instead of boxes, redrawn icons, and the same buttons, menus and spacing everywhere. [Before and now](README.md#a-new-look).
 - **Tray panel.** Photos, iCloud Drive, Notes and Bookmarks take one line each, with thin lines instead of cards. The header says how the sync is going and when Skyfold last checked; a status card appears only for a problem, a question or a note. iCloud storage is one line: point at it to see what Photos, Drive and the rest take and what is free. Recent activity gets the room, and the panel is 40 pixels taller. *Hide recent activity* is now in the More menu.
 - **Windows without boxes.** Settings, Activity, Find My and the update window use headings and thin lines instead of cards.
 - **iCloud storage in Settings** has one clear figure and the parts under the bar. Its numbers use Cascadia Mono, like the other sizes, times and counts.

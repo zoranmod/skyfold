@@ -2229,11 +2229,11 @@ class SettingsDialog(_Dialog):
             fold, self.s.bookmarks_dir, t("Choose a folder for the bookmarks file"),
             t("“Safari Bookmarks.html” updates every 6 hours and when you click Sync now."))
         if not store.packaged():  # (the Store edition can't connect to the extension)
-            self.extension_btn = QPushButton(t("Open folder"))
+            self.extension_btn = QPushButton(t("Install…"))
             self.extension_btn.setCursor(Qt.PointingHandCursor)
             self.extension_btn.clicked.connect(self._open_extension)
             self._setting(fold, "globe", t("Browser extension"),
-                          t("Comes with Skyfold, for Edge and Chrome. Open folder also shows the steps."),
+                          t("Comes with Skyfold, for Edge, Chrome and Firefox. Install shows the steps."),
                           self.extension_btn)
         how = self._group(lay, t("Import the HTML file"))
         self._setting(how, "globe", "Chrome",
@@ -2253,6 +2253,37 @@ class SettingsDialog(_Dialog):
         lay.addStretch(1)  # (the folder stays usable while Bookmarks is off)
 
     def _open_extension(self) -> None:
+        """Firefox installs the signed copy; Edge and Chrome load the extension from its folder."""
+        from .. import browser_extension
+
+        if browser_extension.signed() is not None:
+            which = choose(self, t("Browser extension"), t("Skyfold only reads Safari. The extension brings the bookmarks "
+                                                           "to your browser."),
+                           [("cancel", t("Cancel"), "cancel"), ("firefox", "Firefox", ""),
+                            ("chromium", t("Edge or Chrome"), "primary")],
+                           heading=t("Which browser?"), kind="info", icon="globe")
+            if which == "firefox":
+                return self._firefox_extension()
+            if which != "chromium":
+                return
+        self._load_extension()
+
+    def _firefox_extension(self) -> None:
+        from .. import browser_extension
+
+        try:
+            found = browser_extension.open_in_firefox()
+        except OSError:
+            warn(self, t("Browser extension"), t("Couldn't open the extension in Firefox. Try again."))
+            return
+        if not found:
+            warn(self, t("Browser extension"), t("Firefox wasn't found on this PC. Install it, then try again."))
+            return
+        inform(self, t("Browser extension"),
+               t("Firefox asks whether to add “Skyfold – Safari Bookmarks”. Choose Add. "
+                 "Then click its icon in the toolbar. Firefox keeps it up to date."))
+
+    def _load_extension(self) -> None:
         """The extension's folder, ready to load: its path is on the clipboard and File Explorer shows it."""
         import os
         import subprocess
@@ -2271,8 +2302,7 @@ class SettingsDialog(_Dialog):
                t("1. In the browser, open edge://extensions or chrome://extensions.\n"
                  "2. Turn on Developer mode.\n"
                  "3. Click “Load unpacked”, paste the folder’s path and choose the folder. The path is already "
-                 "copied.\n\n"
-                 "Firefox only keeps extensions signed by Mozilla. Until Skyfold’s is signed, import the HTML file there."))
+                 "copied."))
 
     def drive_estimate(self) -> int | None:
         """Apple's "Docs" storage category: iCloud Drive plus app documents (a slight overestimate)."""

@@ -1,0 +1,18 @@
+{
+  "addons": {
+    "safari-bookmarks@skyfold": {
+      "updates": [
+        {
+          "version": "1.1.0",
+          "update_link": "https://github.com/zoranmod/skyfold/raw/v1.6.0/extension/signed/skyfold-safari-bookmarks.xpi",
+          "update_hash": "sha256:53c36f46fde9204d7213850b66b33e1ed15f657a53356e66d8f84345f292dd33",
+          "applications": {
+            "gecko": {
+              "strict_min_version": "128.0"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

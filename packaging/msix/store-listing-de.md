@@ -77,9 +77,9 @@ Deine iCloud-Fotos, dein iCloud Drive und deine Apple Notizen in echten Ordnern 
 
 ## Neuigkeiten in dieser Version (max 1,500 characters; 1.6.0)
 
-Neues Aussehen, sicherere Synchronisierung und klarere Erklärungen.
+Ein ganz neues Aussehen. Wir sind jedes Fenster im Detail durchgegangen und haben Skyfold ein klares Design gegeben: ruhig, einheitlich und hochwertig, mit mehr Platz und weniger Ablenkung. Wir hoffen, es gefällt dir so gut wie uns.
 
-• Neues Aussehen: ein luftigeres Panel im Infobereich, neu gezeichnete Symbole und feine Linien statt Kästen. Zeige auf deinen Speicher und sieh, was den Platz belegt.
+• Ein luftigeres Panel im Infobereich, neu gezeichnete Symbole und feine Linien statt Kästen. Zeige auf deinen Speicher und sieh, was den Platz belegt.
 • Wichtig für Drive: Ein Ordner, bei dem nur Groß- und Kleinschreibung geändert wurde (docs zu Docs), gilt nicht mehr als gelöscht.
 • Probleme werden erklärt: Klicke im Infobereich darauf und sieh, warum es wahrscheinlich passiert ist und was du tun kannst.
 • Ist der Server ausgelastet, wird das Löschen eines Fotos still wiederholt, statt einen Fehler zu zeigen.

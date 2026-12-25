@@ -82,9 +82,9 @@ Your iCloud Photos, iCloud Drive and Apple Notes in real folders on your PC, syn
 
 ## What's new in this version (max 1,500 characters; 1.6.0)
 
-A new look, safer syncing and clearer explanations.
+An all-new look. We went through every window in detail and gave Skyfold one clean design: calm, uniform and premium, with more room and less clutter. We hope you like it as much as we do.
 
-• New look: a roomier tray panel, redrawn icons, and thin lines instead of boxes. Point at your storage to see what takes the room.
+• A roomier tray panel, redrawn icons, and thin lines instead of boxes. Point at your storage to see what takes the room.
 • Important for Drive: a folder renamed in upper or lower case only (docs to Docs) is no longer mistaken for a deleted one.
 • Problems are explained: click one in the tray panel to see why it most likely happened and what to do.
 • When the server is busy, a photo deletion is tried again quietly instead of showing an error.

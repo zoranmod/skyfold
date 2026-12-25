@@ -47,6 +47,7 @@ def test_the_package_brings_the_extension():
     text = (Path(__file__).parents[1] / "build.ps1").read_text(encoding="utf-8")
     assert text.index("extension\\build.py") < text.index("-m PyInstaller")
     assert "dist\\extension\\chrome;extension\\chrome" in text
+    assert "extension\\signed\\skyfold-safari-bookmarks.xpi;extension\\signed" in text
 
 
 @pytest.mark.parametrize("mode", ["dark", "light", "stealth"])
@@ -95,8 +96,17 @@ def test_open_folder_copies_the_path_and_shows_the_folder(qapp, places, monkeypa
     monkeypatch.setattr(dialogs, "warn", lambda *a, **k: warned.append(a))
     steps = []
     monkeypatch.setattr(dialogs, "inform", lambda _p, _title, text, **k: steps.append(text))
+    answers = ["cancel", "firefox", "chromium", "chromium"]
+    monkeypatch.setattr(be, "signed", lambda: folder / be.XPI)
+    monkeypatch.setattr(dialogs, "choose", lambda *a, **k: answers.pop(0))
+    opened = []
+    monkeypatch.setattr(be, "open_in_firefox", lambda: opened.append(1) or True)
     d = dialogs.SettingsDialog(Settings(), theme.DARK)
     try:
+        d.extension_btn.click()
+        assert not shown and not steps  # Cancel: nothing happens
+        d.extension_btn.click()
+        assert opened == [1] and "Choose Add" in steps.pop() and not shown
         d.extension_btn.click()
         assert QApplication.clipboard().text() == str(folder)
         assert shown and shown[0][-1] == str(folder) and (folder / "manifest.json").is_file()
@@ -113,3 +123,45 @@ def test_open_folder_copies_the_path_and_shows_the_folder(qapp, places, monkeypa
 
 
 from tests.test_review27_codex_ui_probes import qapp  # noqa: E402,F401
+
+
+def test_the_copy_for_firefox_is_the_same_extension_signed_by_mozilla():
+    """A change to the extension needs a new version signed at addons.mozilla.org (extension/signed)."""
+    import zipfile
+    from pathlib import Path
+
+    root = Path(__file__).parents[1]
+    with zipfile.ZipFile(root / "extension" / "signed" / be.XPI) as z:
+        names = set(z.namelist())
+        assert {"META-INF/mozilla.rsa", "META-INF/manifest.mf"} <= names
+        ours = json.loads((root / "extension" / "manifest.firefox.json").read_text(encoding="utf-8"))
+        assert json.loads(z.read("manifest.json")) == ours
+        for name in ("background.js", "organizer.js", "popup.html", "popup.js", "_locales/en/messages.json",
+                     "_locales/de/messages.json"):
+            have, want = z.read(name), (root / "extension" / name).read_bytes()
+            assert have.replace(b"\r\n", b"\n") == want.replace(b"\r\n", b"\n"), name
+    updates = json.loads((root / "site" / "firefox-updates.json").read_text(encoding="utf-8"))
+    newest = updates["addons"][ours["browser_specific_settings"]["gecko"]["id"]]["updates"][-1]
+    from hashlib import sha256
+
+    assert newest["version"] == ours["version"] and newest["update_link"].endswith("/extension/signed/" + be.XPI)
+    assert newest["update_hash"] == "sha256:" + sha256((root / "extension" / "signed" / be.XPI).read_bytes()).hexdigest()
+
+
+def test_firefox_gets_the_signed_copy_from_a_place_that_stays(tmp_path, monkeypatch):
+    signed, exe, private = tmp_path / be.XPI, tmp_path / "Mozilla Firefox" / "firefox.exe", tmp_path / "private"
+    exe.parent.mkdir()
+    exe.write_bytes(b"")
+    signed.write_bytes(b"signed")
+    started = []
+    monkeypatch.setattr(be, "PRIVATE_DIR", private)
+    monkeypatch.setattr(be, "signed", lambda: signed)
+    monkeypatch.setattr(be.subprocess, "Popen", lambda command: started.append(command))
+    monkeypatch.setattr(be, "_firefox", lambda: None)
+    assert be.open_in_firefox() is False and not started
+    monkeypatch.setattr(be, "_firefox", lambda: exe)
+    assert be.open_in_firefox() is True
+    assert started == [[str(exe), str(private / be.XPI)]] and (private / be.XPI).read_bytes() == b"signed"
+    monkeypatch.setattr(be, "signed", lambda: None)
+    with pytest.raises(FileNotFoundError):
+        be.open_in_firefox()

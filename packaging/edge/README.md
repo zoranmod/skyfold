@@ -30,10 +30,10 @@ How it works
 • The free, open-source Skyfold app for Windows reads your Safari bookmarks from your own iCloud account (read-only).
 • This extension gets them from Skyfold on your PC through the browser's native messaging. It never connects to the internet.
 • By default it manages only the "Safari Bookmarks" folder it creates.
-• Optional: choose "Manage a folder in Skyfold" and connect one of your own folders. In Skyfold's Bookmarks window you can then compare it with Safari, review additions, edits and deletions, and undo them. The automatic Safari copy is paused while a folder is connected.
+• Optional: choose "Manage a folder in Skyfold" and connect one of your own folders. In Skyfold's Bookmarks window you can then compare it with Safari, review additions, edits and deletions, and undo them. Smart Sync can add new Safari bookmarks to it by itself. The automatic Safari copy is paused while a folder is connected.
 
 Requirements
-• The portable version of Skyfold for Windows from https://github.com/zoranmod/skyfold. The Microsoft Store edition supports HTML import instead.
+• The portable version of Skyfold for Windows from https://github.com/zoranmod/skyfold. Connecting a folder needs Skyfold 1.6.0 or newer. The Microsoft Store edition supports HTML import instead.
 • In Skyfold, turn on Settings → Bookmarks → Safari bookmarks and choose "Sync now".
 
 Good to know
@@ -44,6 +44,30 @@ Good to know
 **Category:** Productivity
 **Website:** https://github.com/zoranmod/skyfold
 **Support:** https://github.com/zoranmod/skyfold/issues
+
+## Store listing (German)
+
+**Name:** Skyfold – Safari Bookmarks
+
+**Description:**
+Du nutzt Safari auf iPhone, iPad oder Mac und Edge unter Windows? Diese Erweiterung zeigt deine Safari-Lesezeichen in Edge: im Ordner „Safari Bookmarks“ unter „Weitere Favoriten“, mit denselben Ordnern und in derselben Reihenfolge wie in Safari.
+
+Die Erweiterung prüft die Kopie auf diesem PC alle 30 Minuten, beim Start von Edge und wenn du auf „Jetzt aktualisieren“ klickst. Für die neuesten Änderungen wähle vorher in Skyfold „Synchronisieren“. Beide Zeiten siehst du in der Erweiterung.
+
+So funktioniert es
+• Die kostenlose Open-Source-App Skyfold für Windows liest deine Safari-Lesezeichen aus deinem eigenen iCloud-Account (nur lesend).
+• Diese Erweiterung bekommt sie von Skyfold auf deinem PC, über das Native Messaging des Browsers. Sie verbindet sich nie mit dem Internet.
+• Normalerweise verwaltet sie nur den Ordner „Safari Bookmarks“, den sie selbst anlegt.
+• Optional: Verbinde einen eigenen Ordner mit Skyfold. Im Lesezeichen-Fenster von Skyfold vergleichst du ihn mit Safari, prüfst neue, geänderte und gelöschte Lesezeichen und machst Änderungen rückgängig. Smart Sync kann neue Safari-Lesezeichen selbst hinzufügen. Solange ein Ordner verbunden ist, pausiert die automatische Safari-Kopie.
+
+Voraussetzungen
+• Die portable Version von Skyfold für Windows von https://github.com/zoranmod/skyfold. Zum Verbinden eines Ordners brauchst du Skyfold 1.6.0 oder neuer. Die Version aus dem Microsoft Store unterstützt stattdessen den HTML-Import.
+• Schalte in Skyfold unter Einstellungen → Lesezeichen die Safari-Lesezeichen ein und wähle „Synchronisieren“.
+
+Gut zu wissen
+• Änderungen in Edge gehen nicht zurück zu Safari. Ändert sich Safari, ersetzt die Erweiterung alles in ihrem Ordner. Bewahre eigene Favoriten außerhalb auf.
+• Die Leseliste und Tabgruppen sind nicht enthalten.
+• Nicht mit Apple verbunden. Safari, iCloud, iPhone, iPad und Mac sind Marken von Apple Inc.
 
 ## Notes for certification (paste into "Notes for certification")
 

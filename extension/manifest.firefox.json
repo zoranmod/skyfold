@@ -14,6 +14,7 @@
     "gecko": {
       "id": "safari-bookmarks@skyfold",
       "strict_min_version": "128.0",
+      "update_url": "https://zoranmod.github.io/skyfold/firefox-updates.json",
       "data_collection_permissions": { "required": ["none"], "optional": ["bookmarksInfo"] }
     }
   }

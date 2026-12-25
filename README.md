@@ -47,6 +47,17 @@
 
 > **Skyfold is a public beta.** Skyfold asks before deleting more photos or Drive files than your limit. Keep a backup of important files, especially if you enable changes in folders shared with you. Deleting a file there affects everyone and it does not go to your Recently Deleted. Please [report problems](https://github.com/zoranmod/skyfold/issues).
 
+## A new look
+
+Version 1.6.0 has an all-new design. We went through every window in detail and made Skyfold clean and uniform: more room, thin lines instead of boxes, redrawn icons, and the same buttons, menus and spacing everywhere.
+
+<p>
+  <img src="docs/screenshots/new-look-panel.png" width="600" alt="The tray panel before (1.5.1, with cards) and now (1.6.0, thin lines and more room for recent activity)">
+</p>
+<p>
+  <img src="docs/screenshots/new-look-settings.png" width="880" alt="Settings before (1.5.1, with boxes) and now (1.6.0, without them)">
+</p>
+
 ## Screenshots
 
 <p>
@@ -93,13 +104,17 @@
    - **Firefox** → Ctrl+Shift+O → *Import and Backup* → *Import Bookmarks from HTML…*
 4. Your bookmarks appear in a **Safari Bookmarks** folder, with the same folders and order as in Safari. Deleted bookmarks, tab groups and the Reading List are left out.
 
-**Automatic refresh in Edge and Chrome.** The extension comes with the portable Skyfold, so no store is needed:
+**Automatic refresh in Edge, Chrome and Firefox.** The extension comes with the portable Skyfold, so no store is needed. Open **Settings → Bookmarks → Browser extension** and click **Install…**
 
-1. In Skyfold, open **Settings → Bookmarks → Browser extension** and click **Open folder**. This also copies the folder's path.
+**Firefox:** choose *Firefox*, then **Add** when Firefox asks. The copy is signed by Mozilla and Firefox keeps it up to date.
+
+**Edge and Chrome:**
+
+1. Choose *Edge or Chrome*. The extension's folder opens and its path is copied.
 2. In the browser, open `edge://extensions` or `chrome://extensions` and turn on **Developer mode**.
 3. Click **Load unpacked**, paste the path and choose the folder.
 
-Skyfold renews that folder when it updates itself; restart the browser afterwards. Some browsers remind you at times that a developer-mode extension is on. Firefox only keeps extensions signed by Mozilla, and Skyfold's isn't signed yet, so use the HTML file there.
+Skyfold renews that folder when it updates itself; restart the browser afterwards. Some browsers remind you at times that a developer-mode extension is on.
 
 In Edge you can instead install [Skyfold – Safari Bookmarks](https://microsoftedge.microsoft.com/addons/detail/ggcdepiimncfgfelhikkbjpdfikmfhdj) from Edge Add-ons. The [extension](extension/) reads the last copy that Skyfold saved on your PC. It checks every 30 minutes and when you click *Update now*. For the latest bookmarks, click **Sync now** in Skyfold first. Look for **Safari Bookmarks** under *Other favorites*. If you use the Microsoft Store version of Skyfold, use the HTML file instead. The extension requires the portable version.
 

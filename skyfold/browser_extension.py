@@ -1,4 +1,5 @@
-"""The browser extension that comes with portable Skyfold: Edge and Chrome load it from a folder.
+"""The browser extension that comes with portable Skyfold: Edge and Chrome load it from a folder, Firefox
+installs the copy signed by Mozilla (extension/signed) and then keeps it up to date by itself.
 
 The browser keeps reading that folder, so it is a copy at a place that stays the same when Skyfold is
 updated or moved. Skyfold renews the copy after an update."""
@@ -7,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -15,6 +17,7 @@ from .config import PRIVATE_DIR
 log = logging.getLogger(__name__)
 
 FOLDER = PRIVATE_DIR / "browser-extension"
+XPI = "skyfold-safari-bookmarks.xpi"
 
 
 def bundled() -> Path | None:
@@ -22,6 +25,45 @@ def bundled() -> Path | None:
     root = Path(getattr(sys, "_MEIPASS", "")) if getattr(sys, "frozen", False) else Path(__file__).parents[1] / "dist"
     folder = root / "extension" / "chrome"
     return folder if (folder / "manifest.json").is_file() else None
+
+
+def signed() -> Path | None:
+    """The copy for Firefox, signed by Mozilla, or None when this Skyfold has none."""
+    root = Path(getattr(sys, "_MEIPASS", "")) if getattr(sys, "frozen", False) else Path(__file__).parents[1]
+    file = root / "extension" / "signed" / XPI
+    return file if file.is_file() else None
+
+
+def _firefox() -> Path | None:
+    """firefox.exe as Windows knows it (App Paths), this user's installation first."""
+    import winreg
+
+    for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+        try:
+            exe = Path(winreg.QueryValue(hive, r"Software\Microsoft\Windows\CurrentVersion\App Paths\firefox.exe").strip('"'))
+        except OSError:
+            continue
+        if exe.name.lower() == "firefox.exe" and exe.is_file():
+            return exe
+    return None
+
+
+def open_in_firefox() -> bool:
+    """Hand the signed copy to Firefox, which asks before it adds it. False: no Firefox found."""
+    source, exe = signed(), _firefox()
+    if source is None:
+        raise FileNotFoundError("the signed extension is not part of this copy")
+    if exe is None:
+        return False
+    # (a copy outside the program folder: an update of Skyfold can replace that one while Firefox reads it)
+    PRIVATE_DIR.mkdir(parents=True, exist_ok=True)
+    target = PRIVATE_DIR / XPI
+    if not _same(source, target):
+        part = target.with_name(target.name + ".part")
+        part.write_bytes(source.read_bytes())
+        os.replace(part, target)
+    subprocess.Popen([str(exe), str(target)])
+    return True
 
 
 def _files(root: Path) -> list[Path]:

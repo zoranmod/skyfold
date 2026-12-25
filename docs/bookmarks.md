@@ -25,12 +25,21 @@ Skyfold reads your Safari bookmarks from iCloud and brings them to your browser 
 |---|---|
 | Microsoft Edge | Tested with made-up bookmarks |
 | Google Chrome | Uses the same extension; not yet checked on its own |
-| Firefox | Tested with made-up bookmarks, but Firefox only keeps extensions signed by Mozilla and Skyfold's isn't signed yet. Use the file. |
+| Firefox | Tested with made-up bookmarks. Skyfold brings the copy signed by Mozilla. |
 | Brave, Vivaldi, Opera, Opera GX | Can be chosen, not checked yet |
 
 ## Install the extension
 
-1. In Skyfold open **Settings → Bookmarks → Browser extension** and click **Open folder**. The folder's path is copied too.
+**Firefox**
+
+1. In Skyfold open **Settings → Bookmarks → Browser extension**, click **Install…** and choose **Firefox**.
+2. Firefox opens and asks whether to add *Skyfold – Safari Bookmarks*. Choose **Add**.
+
+Firefox keeps the extension up to date by itself.
+
+**Edge and Chrome**
+
+1. In Skyfold open **Settings → Bookmarks → Browser extension**, click **Install…** and choose **Edge or Chrome**. The folder with the extension opens and its path is copied.
 2. In the browser open `edge://extensions` or `chrome://extensions` and turn on **Developer mode**.
 3. Click **Load unpacked**, paste the path and choose the folder.
 
@@ -115,7 +124,7 @@ What you can do today is send **one new link** to your iPhone or iPad with **Boo
 - If your browser syncs bookmarks through its own account, changes made here travel to your other PCs too.
 - Deleted bookmarks, tab groups and the Reading List are left out.
 - **Disconnect folder**, turning Bookmarks off, changing the Apple account and signing out clear Skyfold's bookmark history and backups on this PC. The bookmarks in your browser stay.
-- Everything stays on your PC. The extension makes no internet connections. See its [privacy policy](../extension/PRIVACY.md).
+- Everything stays on your PC. The extension makes no internet connections. Firefox itself looks for new versions of it on Skyfold's website. See its [privacy policy](../extension/PRIVACY.md).
 
 ## Something isn't right?
 

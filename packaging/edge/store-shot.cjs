@@ -18,11 +18,13 @@ async function render() {
       viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1
     });
     const popup = await ctx.newPage();
-    await popup.addInitScript(() => {
+    const words = require("../../extension/_locales/en/messages.json");
+    await popup.addInitScript((words) => {
       globalThis.browser = { storage: { local: { get: async () => ({
         count: 48, updated: "2026-12-01T09:30:00Z", checked: "2026-12-01T09:41:00Z"
-      }) } } };
-    });
+      }) } }, i18n: { getUILanguage: () => "en", getMessage: (key, subs = []) => (words[key]?.message ?? "").replace(/\$(\w+)\$/g, (_, name) =>
+        [].concat(subs)[(words[key].placeholders?.[name.toLowerCase()]?.content.slice(1) ?? 1) - 1] ?? "") } };
+    }, words);
     const file = name => pathToFileURL(path.resolve(__dirname, name)).href;
     await popup.goto(file("../../dist/extension/store/popup.html"));
     await popup.getByText("48 bookmarks", { exact: true }).waitFor({ timeout: 5000 });
